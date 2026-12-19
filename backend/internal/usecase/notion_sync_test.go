@@ -1205,7 +1205,7 @@ func TestMasterNotionSyncUsecase_SkippedRowWarnFields(t *testing.T) {
 		field, _ := rec["field"].(string)
 		got[skip{int(pos), field}] = true
 	}
-	// Positions are 1 and 2, not 0 and 1: they index the deduped slice.
+	// Positions 1 and 2 index the full parsed row list before validation and deduplication.
 	want := []skip{{1, "back"}, {2, "back"}}
 	if warnCount != len(want) {
 		t.Fatalf("warn records = %d, want %d (log output:\n%s)", warnCount, len(want), buf.String())
