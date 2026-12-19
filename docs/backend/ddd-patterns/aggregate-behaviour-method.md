@@ -57,9 +57,10 @@ func (r Rating) IsValid() bool {
 }
 ```
 
-`UserCardFSRS.ApplyRating` calls `rating.IsValid()` before delegating to the
-scheduler, so an invalid rating is caught at the aggregate boundary rather than
-reaching the service layer.
+`RatingFromSwipe` is the sole validation entry point for raw swipe ratings,
+accepting Again (1), Hard (2), and Easy (4). `Rating.IsValid()` checks the full
+FSRS range (1–4) for the scheduler and repository reconstitution. The scheduler
+panics on a rating outside that range because it indicates a programming error.
 
 ### `UserCardFSRS.ApplyRating()` (issue #182 item #18)
 
@@ -70,17 +71,13 @@ from the constructor invariants if any field was missed.
 After: the aggregate owns the state-transition logic:
 
 ```go
-func (u *UserCardFSRS) ApplyRating(scheduler FSRSScheduler, rating Rating, now time.Time) error {
-    if !rating.IsValid() {
-        return eris.Errorf("user_card_fsrs: invalid rating %d", rating)
-    }
+func (u *UserCardFSRS) ApplyRating(scheduler FSRSScheduler, rating Rating, now time.Time) {
     u.State = scheduler.Apply(u.State, rating, now)
-    return nil
 }
 ```
 
-The usecase passes the concrete scheduler; the aggregate updates its own state,
-and the aggregate's invariants are maintained in one place.
+The usecase passes the concrete scheduler and the rating parsed by
+`RatingFromSwipe`. The aggregate updates its own state through the scheduler.
 
 #### The scheduler clamps a backward-reading clock
 
@@ -141,7 +138,7 @@ updated, err := u.repo.Update(ctx, id, repository.CardgroupUpdate{Name: &nameStr
 
 ```go
 // backend/internal/usecase/card_write_helpers.go, stageCardFacePatch excerpt
-frontPatch, info, err = stageCardText(front, domain.ErrCardFrontRequired, domain.ErrCardFrontTooLong,
+frontPatch, info, err = stageCardText(front, domain.ParseCardFront,
     func(text domain.CardText) (string, error) {
         if err := target.UpdateFront(text); err != nil {
             return "", wrapInfraErr(err, wrapPrefix+": update front")
@@ -177,7 +174,7 @@ func (f *CardFace) UpdateFront(front CardText) error {
 ```
 
 The guard is defense-in-depth: production callers parse the input through
-`ParseCardText` before reaching the method. The guard fires only if a future caller
+`ParseCardFront` or `ParseCardBack` before reaching the method. The guard fires only if a future caller
 bypasses the parser, which is a programmer error that classifies as `INTERNAL`, not
 `BAD_USER_INPUT`. See
 [`docs/backend/error-wrapping/defense-in-depth-classification-internal.md`](../error-wrapping/defense-in-depth-classification-internal.md).
