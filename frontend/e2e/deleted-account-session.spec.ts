@@ -20,10 +20,10 @@ test("deleted account with a live session cookie lands on /login", async ({ cont
   });
   await loginAs(context, learner);
 
-  // Not /onboarding/start alone: an empty master catalog lands on /cardgroups/new?welcome=1,
-  // so that match would race the transient /onboarding/start URL.
-  await page.goto("/");
-  await page.waitForURL(/\/(cardgroups|onboarding\/start)(\/|\?|$)/, { timeout: 10_000 });
+  // Use a page without redirects before deletion. A pending redirect can
+  // abort or replace the subsequent navigation to /.
+  await page.goto("/cardgroups");
+  await expect(page.getByTestId("cardgroups-empty")).toBeVisible();
 
   await deleteAuthUser(user.id);
 
