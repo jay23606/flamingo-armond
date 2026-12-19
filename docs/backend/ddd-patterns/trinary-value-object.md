@@ -12,80 +12,27 @@ A profile update mutation may send three distinct intents for an optional field:
 | Field present, value `""` | Explicitly clear the stored value |
 | Field present, value `"x"` | Set the stored value to `"x"` |
 
-A bare `*string` cannot distinguish "leave alone" (no pointer) from the Go zero
-value for the pointee. Using a separate `bool` flag alongside the pointer drifts
-independently — the flag can say "set" while the pointer says `nil`, or vice versa.
+A pointer can represent all three states, but dereferencing it with an empty default loses the distinction between omission and clearing. A separate flag can drift out of sync with the pointer.
 
 ## What
 
 The trinary is single-sourced in one field-agnostic value object, `trinaryText`,
-that carries a private `*string`. For non-nil inputs, `parseTrinaryText` calls
+in `backend/internal/domain/trinary_text.go`. It carries a private `*string`. For non-nil inputs, `parseTrinaryText` calls
 `rule.parse` to trim whitespace and check the grapheme cap. The usecase
 layer [translates the field-specific sentinel](caller-supplied-sentinels-in-parser.md).
-
-```go
-// domain/trinary_text.go
-
-type trinaryText struct {
-    value *string
-}
-
-func parseTrinaryText(s *string, rule textRule) (trinaryText, error) {
-    if s == nil {
-        return trinaryText{}, nil
-    }
-    trimmed, err := rule.parse(*s)
-    if err != nil {
-        return trinaryText{}, err
-    }
-    return trinaryText{value: &trimmed}, nil
-}
-
-func (t trinaryText) Ptr() *string {
-    if t.value == nil {
-        return nil
-    }
-    s := *t.value
-    return &s    // copy to prevent aliasing mutation
-}
-```
 
 `Bio` and `Description` are distinct exported types that embed `trinaryText`, so
 `Ptr()` and the trim + grapheme-cap + trinary rule are shared. Each field
 keeps its own cap constant and too-long sentinel; the `Parse*` and `*FromPtr` entry
-points stay stable so consumers do not churn:
+points stay stable. See `ParseBio` and `BioFromPtr` in `backend/internal/domain/bio.go` and `ParseDescription` in `backend/internal/domain/description.go`.
 
-```go
-// domain/bio.go
-
-type Bio struct{ trinaryText }
-
-var bioRule = textRule{max: BioMax, tooLong: ErrBioTooLong}
-
-func ParseBio(s *string) (Bio, error) {
-    t, err := parseTrinaryText(s, bioRule)
-    return Bio{t}, err
-}
-
-func BioFromPtr(p *string) Bio { return Bio{trinaryTextFromPtr(p)} }
-
-// domain/description.go — Description embeds the same trinaryText, passing
-// descriptionRule to parseTrinaryText.
-```
-
-- `ParseBio(nil)` → `Bio{}` (no change): `Ptr()` returns `nil`.
-- `ParseBio(&"")` or `ParseBio(&"   ")` → explicit clear: `Ptr()` returns a
-  pointer to `""`. Whitespace-only inputs are collapsed to the
-  explicit-clear case after trimming.
-- `ParseBio(&"hello")` → set: `Ptr()` returns a pointer to `"hello"`.
+- Omitted input leaves the zero value and `Ptr` returns nil.
+- Empty or whitespace-only input yields a pointer to an empty string, explicitly clearing the field.
+- Other valid input yields a pointer to the trimmed text.
 
 `Ptr()` returns a copy of the pointer's target so external mutation of the
 returned pointer does not alter the value object's internal state.
 
 ## Usecase guard
 
-The `if in.Bio != nil` check in `usecase/user.go` and `usecase/admin_user.go` mirrors
-the `ParseBio(nil)` no-change case in Go guard-clause form. It is a defense against
-future semantic changes to `ParseBio` (e.g. a version that validates a nil input
-differently) rather than a correction for a current bug. Both the guard and the `nil`
-pass-through inside `ParseBio` produce the same outcome today.
+Both profile update paths call `buildUserProfilePatch` in `backend/internal/usecase/user.go`. It skips `ParseBio` for an absent bio. The parser currently treats nil as no change, and the guard preserves that behavior if validation changes later.

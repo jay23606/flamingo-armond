@@ -7,27 +7,6 @@ doubles that each override only 1–2 methods, embedding a shared "panic base" s
 cuts boilerplate by ~55 lines per stub and keeps each double focused on the methods
 under test.
 
-```go
-// panicRoleRepo implements every method of repository.RoleRepository by panicking.
-// Embed it in test doubles that only need to override a subset of methods.
-type panicRoleRepo struct{}
-
-func (panicRoleRepo) Create(ctx context.Context, r *domain.Role) error {
-    panic("panicRoleRepo: Create not expected in this test")
-}
-// ... one method per interface member, all panicking ...
-
-// Stub that only cares about FindByID:
-type stubFindByIDRepo struct {
-    panicRoleRepo
-    result *domain.Role
-    err    error
-}
-func (s stubFindByIDRepo) FindByID(ctx context.Context, id string) (*domain.Role, error) {
-    return s.result, s.err
-}
-```
-
 **Why:** any call to a method that was not intentionally overridden panics
 immediately, surfacing the unexpected call in the test output rather than silently
 returning a zero value that could mask a production logic bug. The panic message

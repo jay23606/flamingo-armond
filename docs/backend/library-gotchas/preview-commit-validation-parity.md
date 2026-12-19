@@ -23,17 +23,7 @@ them, so the two silently diverged.
 
 Extract one helper that takes the parsed input and returns the violations, and
 call it from **both** paths. Re-divergence becomes structurally impossible
-because there is exactly one implementation.
-
-```go
-// validateImportRows is the single source of the two per-parse caps for BOTH
-// validateCardImport (preview) and the commit paths (importCards,
-// adminImportMasterCards). validateImportPayloadSize is its sibling for the
-// third cap, on the decoded payload's byte length; keeping that check in the
-// same layer is what lets one helper pair cover every cap.
-func validateImportRows(words []textdic.ParsedWord) ([]validatedCard, []capViolation) { ... }
-func validateImportPayloadSize(decodedBytes int) *capViolation { ... }
-```
+because there is exactly one implementation. In `backend/internal/usecase/card_import.go`, `validateImportRows` returns validated cards and violations for the row and per-side limits. Its sibling `validateImportPayloadSize` checks decoded bytes for preview, ordinary import and admin master-card import.
 
 Three properties make the parity real, not just nominal:
 

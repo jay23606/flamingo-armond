@@ -19,46 +19,12 @@ unreachable by the test — exactly the branch a reviewer flagged as unguarded.
 value (`0`) never injects, so every existing test that constructs the fake without the
 field is unaffected.
 
-```go
-type fakeUserCG struct {
-	byID              map[string]*domain.Cardgroup
-	findByIDCalls     int
-	findByIDErr       error
-	findByIDErrOnCall int // 1-based; 0 = never inject (default for all existing tests)
-}
-
-func (f *fakeUserCG) FindByID(_ context.Context, id string) (*domain.Cardgroup, error) {
-	f.findByIDCalls++
-	if f.findByIDErrOnCall != 0 && f.findByIDCalls == f.findByIDErrOnCall {
-		return nil, f.findByIDErr
-	}
-	if cg, ok := f.byID[id]; ok {
-		return cg, nil
-	}
-	return nil, repository.ErrNotFound
-}
-```
-
-Then the test injects on the call that reaches the branch under test (`findByIDErrOnCall: 2`
-= ownership gate succeeds on call 1, post-tx read fails on call 2):
-
-```go
-userCG := &fakeUserCG{
-	byID:              map[string]*domain.Cardgroup{destID: destCG},
-	findByIDErr:       context.Canceled, // or errors.New("db down")
-	findByIDErrOnCall: 2,
-}
-```
+In `backend/internal/usecase/master_deck_test.go`, `fakeUserCG.FindByID` increments the count before comparing it with `findByIDErrOnCall`. Other calls look up the fixture or return `repository.ErrNotFound`. Seed the destination and select call 2 so ownership succeeds before the post-commit read returns cancellation or a database error.
 
 Two follow-on assertions differ by error kind, because the boundary's handling differs:
 
-- **Context cancel on the post-tx read** is returned **bare** (the `isContextDone` guard
-  does `return nil, err` without wrapping), so assert *both* pointer identity
-  (`err != context.Canceled → t.Fatal`) **and** `assertCancelled`. This is unlike a
-  cancel raised **inside** the tx closure, which is `eris.Wrap`-ed before the outer
-  `isContextDone` returns it — there only `assertCancelled` (an `errors.Is` walk) holds.
-- **An infra error on the post-tx read** is wrapped, so assert the chain prefix:
-  `assertInternalChain(t, err, "usecase: master deck: merge master into cardgroup: find destination")`.
+- **Context cancel on the post-tx read** is returned **bare**. Check pointer identity against `context.Canceled` as well as `assertCancelled`. Inside the transaction closure, cancellation is already wrapped before the outer guard runs, so only the `errors.Is` check in `assertCancelled` holds.
+- **An infra error on the post-tx read** is wrapped. Use `assertInternalChain` to check for `usecase: master deck: merge master into cardgroup: find destination`.
 
 Related: [`test-stub-fatal-on-exhausted-fixture.md`](test-stub-fatal-on-exhausted-fixture.md)
 (queue-style stubs that pop per call — a different multi-call shape) and

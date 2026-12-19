@@ -13,33 +13,14 @@ Both are invisible in the SSR-prop data-loading mode; they appear only because a
 
 ## The two-condition seed guard
 
-The seed effect must gate on **both** a freshness condition and an identity condition:
-
-```tsx
-const pool = data?.practiceTodaysCards;
-const seededForRef = useRef<readonly PracticeCard[] | null>(null);
-
-useEffect(() => {
-  if (loading) return;                       // (1) never seed from retained stale data mid-refetch
-  if (!pool) return;
-  if (seededForRef.current === pool) return; // (2) never re-seed the same settled pool array
-  seededForRef.current = pool;
-  setQueue([...pool]);
-}, [pool, loading]);
-```
+The seed effect must gate on **both** a freshness condition and an identity condition. See `PracticeClient` in `frontend/src/app/learn/[cardgroupId]/practice-client.tsx`.
 
 1. **`if (loading) return`** — only settled data seeds. During an in-flight refetch `pool` still points at the old array; skipping while `loading` prevents the stale flash.
 2. **`seededForRef.current === pool`** (object identity of the result array) — each settled pool seeds exactly once. A same-reference re-render is a no-op, so the locally-shrunk queue survives until a genuinely new pool array arrives. A restart (`studyAgain` / `retry`) resets `seededForRef.current = null` so even a structurally-identical pool re-seeds the next settled round.
 
 ## Companion render rule: skeleton over stale terminal screen
 
-The same retention bites the render path. When a restart is in flight (`loading` true) and the local queue has already been cleared to `[]`, the retained stale `data` is still non-empty — so a naive fall-through reaches a data-derived terminal branch (the completion / "all caught up" screen) and the restart button looks like a no-op, inviting a double-click. Place a skeleton guard on `loading && queue.length === 0` **before** the data-derived branches and **after** the error branch:
-
-```tsx
-if (error) return <ErrorBanner onRetry={retry} />;
-if (loading && queue.length === 0) return <LearnSkeleton />; // before any data-derived branch
-// ...only now branch on (pool?.length ?? 0) === 0 and queue.length === 0
-```
+The same retention bites the render path. When a restart is in flight (`loading` true) and the local queue has already been cleared to `[]`, the retained stale `data` is still non-empty — so a naive fall-through reaches a data-derived terminal branch (the completion / "all caught up" screen) and the restart button looks like a no-op, inviting a double-click. Place a skeleton guard on `loading && queue.length === 0` **before** the data-derived branches and **after** the error branch.
 
 Error first (a failed initial load or failed restart shows Retry, never a dead end), then the loading-with-empty-queue skeleton, then the data-derived terminal states.
 

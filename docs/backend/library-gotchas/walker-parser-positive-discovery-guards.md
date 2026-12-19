@@ -9,29 +9,7 @@ Two libraries used by the `backend/cmd/schema-lint/` program return "silent zero
 
 Both failure modes look like "the lint correctly found nothing to flag" from CI's vantage point. The wrong `-schema=` flag, a truncated file, or a typo in a directory path all produce a green CI run with no signal that the walker never inspected the source it was supposed to inspect.
 
-**The rule:** guard every walker with **positive discovery** — fail loud when the input is missing or degenerate, rather than returning an empty result. The two patterns from `schemawalk.go` and `usecasewalk.go`:
-
-```go
-// schemawalk: an empty Mutation type means the schema was not what we expected.
-if mutation == nil {
-    return nil, eris.New(
-        "schemawalk: schema has no Mutation type " +
-        "(likely wrong schema path or truncated file)",
-    )
-}
-
-// usecasewalk: stat the directory before parser.ParseDir; check for zero packages after.
-if _, err := os.Stat(usecaseDir); err != nil {
-    return nil, eris.Wrap(err, "usecasewalk: usecase dir")
-}
-// ... parser.ParseDir ...
-if len(pkgs) == 0 {
-    return nil, eris.Errorf(
-        "usecasewalk: no Go packages found in %q (likely wrong dir path)",
-        usecaseDir,
-    )
-}
-```
+**The rule:** guard every walker with **positive discovery** — fail loud when the input is missing or degenerate, rather than returning an empty result. In `backend/cmd/schema-lint/schemawalk.go`, `SchemaWalk` rejects a missing Mutation type as a possible wrong path or truncated schema. In `backend/cmd/schema-lint/usecasewalk.go`, `UsecaseWalk` checks the directory before parsing and rejects zero packages afterward.
 
 **How to apply:** when adding a new walker that backs a CI gate, ask "what does this return for a missing or empty input?" If the answer is "empty slice, no error", insert a positive-discovery guard that fails fast with an actionable message (mention the wrong-flag / truncated-file hypothesis explicitly — the reader is debugging a CI failure and benefits from the most likely cause being named). The walker's unit tests must include a missing-input case that asserts the error is raised, not absorbed.
 

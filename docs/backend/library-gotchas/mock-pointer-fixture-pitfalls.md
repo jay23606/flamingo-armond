@@ -14,13 +14,7 @@ silently dead; the parallel race turns it into undefined behaviour.
 When a test mock's `findResult` field holds the same `*domain.Card` pointer
 that the outer scope uses as its fixture, and the production code mutates
 that struct in place (e.g. via the promoted `CardFace.UpdateFront` method
-called by `stageCardFacePatch`), an assertion of the form
-
-```go
-if *cardRepo.capturedPatch.Front != existingCard.Front.String() { /* fail */ }
-```
-
-asserts an equality that is tautologically true on this path. The execution
+called by `stageCardFacePatch`), comparing the captured patch with the mutated fixture checks the same value twice. The execution
 sequence is:
 
 1. The mock returns the outer-scope pointer.
@@ -43,32 +37,7 @@ then assert that the aggregate field changed *to the expected new value*. A
 regression that skipped the aggregate-mutation step leaves the field at its
 initial value, and the guard trips.
 
-```go
-existingFront := &domain.Card{
-    ID:          "card1",
-    CardgroupID: "cg1",
-    CardFace: domain.CardFace{
-        Front: "old front",
-        Back:  "old back",
-    },
-}
-cardRepo := &mockCardRepository{findResult: existingFront, updateResult: existingFront}
-uc := NewCardUsecase(cardRepo, nil, newTestLogger())
-
-newFront := " new front "
-_, _ = uc.Update(ctx, "card1", UpdateCardInput{Front: &newFront})
-
-// Tautology (do not use) — both sides equal "new front" because the mock
-// returned existingFront and the usecase mutated it in place.
-//   if *cardRepo.capturedPatch.Front != existingFront.Front.String() { ... }  // DEAD CODE
-
-// Mutation guard (load-bearing) — a bypass-the-route-through regression
-// leaves existingFront.Front at "old front" and fails this assertion.
-if existingFront.Front != domain.CardText("new front") {
-    t.Fatalf("aggregate not mutated: Front = %q, want %q",
-        existingFront.Front, "new front")
-}
-```
+See `TestCardUsecase_Update_NonOwnerAndPatch` in `backend/internal/usecase/card_test.go` for separate checks on the patch and the aggregate.
 
 The initial value `"old front"` is the anchor. If the production code ever
 stops calling the promoted `CardFace.UpdateFront` and drives the patch a
@@ -106,57 +75,7 @@ race detection is probabilistic per run.
 Declare a fresh `*domain.Card` inside the sub-test that mutates it. The
 outer-scope fixture may remain shared if and only if all readers are read-only.
 
-```go
-func TestCardUsecase_Update_NonOwnerAndPatch(t *testing.T) {
-    t.Parallel()
-
-    // outer fixture — used read-only by the "non owner" sub-test below.
-    existing := &domain.Card{
-        ID:          "card1",
-        CardgroupID: "cg1",
-        CardFace: domain.CardFace{
-            Front: "front",
-            Back:  "back",
-        },
-    }
-
-    t.Run("non owner", func(t *testing.T) {
-        t.Parallel()
-        // Reads existing only; no mutation through this pointer.
-        uc := NewCardUsecase(
-            &mockCardRepository{findResult: existing},
-            nil, newTestLogger())
-        _, err := uc.Update(ctx, "card1", UpdateCardInput{})
-        assertUnauthenticated(t, err)
-    })
-
-    t.Run("valid partial update", func(t *testing.T) {
-        t.Parallel()
-        // Isolated fixture: sharing `existing` with the sibling above and
-        // mutating through it would be a data race under -race.
-        existingFront := &domain.Card{
-            ID:          "card1",
-            CardgroupID: "cg1",
-            CardFace: domain.CardFace{
-                Front: "old front",
-                Back:  "old back",
-            },
-        }
-        cardRepo := &mockCardRepository{
-            findResult:   existingFront,
-            updateResult: existingFront,
-        }
-        uc := NewCardUsecase(cardRepo, nil, newTestLogger())
-
-        newFront := " new front "
-        _, _ = uc.Update(ctx, "card1", UpdateCardInput{Front: &newFront})
-
-        if existingFront.Front != domain.CardText("new front") {
-            t.Fatalf("aggregate not mutated: Front = %q", existingFront.Front)
-        }
-    })
-}
-```
+In the non-owner case, the test can read a shared card. Give the patch case its own card so a parallel write cannot race with that read.
 
 The same rule applies to `t.Run` siblings nested under any parallel parent,
 not only top-level test functions.

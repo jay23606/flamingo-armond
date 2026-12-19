@@ -13,17 +13,9 @@ that was processing user input. Two format choices exist when wrapping that valu
 
 ## Why `%v` is safe wire-side
 
-`gqlerr.Internal` fixes the client-visible message regardless of what error is wrapped:
-
-```go
-// backend/internal/gqlerr/recover.go  (wired via srv.SetRecoverFunc(gqlerr.RecoverFunc))
-func RecoverFunc(ctx context.Context, err any) error {
-    stack := debug.Stack()
-    return gqlerr.Internal(ctx,
-        eris.Errorf("graphql: panic recovered (%T %v)\n%s", err, err, stack),
-    )
-}
-```
+`RecoverFunc` in `backend/internal/gqlerr/recover.go` captures the stack at recovery
+and passes the panic type, value and stack to `Internal` in a wrapped error.
+`backend/cmd/server/main.go` registers the handler with `SetRecoverFunc`.
 
 The `%v` content is embedded inside the eris chain, which lands exclusively in the
 structured ERROR log (via `gqlerr.Internal` → `logging.LogError`). The JSON envelope

@@ -32,7 +32,8 @@ const NewCardRatioDenMax = DefaultLearnSessionSize
 
 // NewCardRatioMaxNewShareNum / NewCardRatioMaxNewShareDen cap the new-card
 // share at 4/5 (80%) so the review share stays at or above 20% while
-// review cards remain.
+// review cards remain. Above this cap, review slots starve and the review
+// backlog grows.
 const (
 	NewCardRatioMaxNewShareNum = 4
 	NewCardRatioMaxNewShareDen = 5

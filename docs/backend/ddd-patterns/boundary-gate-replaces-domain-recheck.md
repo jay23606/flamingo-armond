@@ -14,8 +14,7 @@ the usecase boundary already enforces is twofold:
   input. It is exercised only by domain unit tests that construct invalid
   shapes deliberately.
 - **Drift risk.** The boundary gate and the domain re-check express the same
-  invariant in two languages (e.g. `ucerr.NewValidationError("cardgroupId", ...)`
-  at the boundary, `eris.New("card: cardgroup id is required")` in the domain).
+  invariant as a field validation error at the boundary and a plain domain error.
   When the message text on one side changes, the other drifts unnoticed.
 
 The right shape is: the boundary enforces caller-input invariants; the
@@ -26,54 +25,18 @@ the domain.
 ## What — `Card.CardgroupID`
 
 `Card.CardgroupID` originates exclusively from caller input (a GraphQL mutation
-argument). Every usecase entry point that mutates a `Card` runs
-`authorizeCardgroupOrBadInput` before constructing the aggregate:
-
-```go
-// backend/internal/usecase/card.go — CardUsecase.Create
-if err := authorizeCardgroupOrBadInput(ctx, u.cardgroupRepo, in.CardgroupID, user.Sub); err != nil {
-    return CreateCardOutcome{}, err
-}
-// ... Card is constructed only after the gate has passed.
-```
-
-```go
-// backend/internal/usecase/ownership.go
-func authorizeCardgroupOrBadInput(ctx context.Context, repo CardgroupOwnershipFinder, id, userID string) error {
-    cg, err := repo.FindByID(ctx, id)
-    if err != nil {
-        if errors.Is(err, repository.ErrNotFound) {
-            return ucerr.NewValidationError("cardgroupId", "cardgroup not found")
-        }
-        return eris.Wrap(err, "usecase: authorize cardgroup: find by id")
-    }
-    if !cg.IsOwnedBy(userID) {
-        return ucerr.ErrUnauthenticated
-    }
-    return nil
-}
-```
+argument). In `backend/internal/usecase/card.go`, `Create` calls `authorizeCardgroupOrBadInput` before constructing the aggregate. The gate in `backend/internal/usecase/ownership.go` maps missing groups to field validation errors, rejects non-owners as unauthenticated and wraps infrastructure failures.
 
 An empty `CardgroupID` reaches `repo.FindByID`, where PostgreSQL reports the
 malformed UUID bind as SQLSTATE `22P02`. The repository classifies that error as
 `ErrNotFound`, which the gate translates into
-`BAD_USER_INPUT(field=cardgroupId)`. The GraphQL caller sees a typed validation
+`BAD_USER_INPUT` for `cardgroupId`. The GraphQL caller sees a typed validation
 error before any `Card` is constructed.
 
-A domain-side `if c.CardgroupID == ""` check inside `NewCard` would
+A domain-side empty-ID check inside `NewCard` would
 have been unreachable for every production caller. The check was removed
 along with its `ErrCardCardgroupIDRequired` sentinel; the aggregate's
-docstring documents the boundary contract instead:
-
-```go
-// backend/internal/domain/card.go
-// Card is an aggregate root. ...
-//
-// CardgroupID ownership is enforced at the usecase boundary via
-// authorizeCardgroupOrBadInput before a Card is constructed; the domain
-// aggregate therefore does not re-check CardgroupID presence in NewCard.
-type Card struct { ... }
-```
+docstring documents the boundary contract instead.
 
 ## Front and Back stay enforced in NewCard
 
@@ -106,4 +69,4 @@ no boundary gate has it), the domain enforces it.
 
 - `backend/internal/domain/card.go` — `NewCard` enforces `Front`/`Back` but not `CardgroupID` presence; docstring notes the boundary contract.
 - `backend/internal/usecase/ownership.go` — `authorizeCardgroupOrBadInput`, the gate that owns the invariant.
-- `backend/internal/usecase/card.go` — `Create` / `Update` call the gate before constructing the aggregate.
+- `backend/internal/usecase/card.go` — `Create` calls the gate before constructing the aggregate.

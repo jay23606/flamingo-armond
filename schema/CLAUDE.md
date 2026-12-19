@@ -19,8 +19,8 @@ pnpm lint:schema   # from the repo root
 
 Two rules bite new types most often:
 
-- **`@graphql-eslint/require-description`** — every `type` / `enum` / `input` needs a leading `"""description"""`. Field-level descriptions are optional.
-- **`@graphql-eslint/no-typename-prefix`** — a field whose name starts with its parent type's name is rejected. A foreign-key id like `MasterCard.masterCardgroupId` (names the related type, not a stutter) must carry a `"""description"""` plus an inline `# eslint-disable-next-line @graphql-eslint/no-typename-prefix` on the line above the field — mirror `Card.cardgroupId` in `schema/card.graphql`.
+- **`@graphql-eslint/require-description`** — every `type` / `enum` / `input` needs a leading triple-quoted description. Field-level descriptions are optional.
+- **`@graphql-eslint/no-typename-prefix`** — a field whose name starts with its parent type's name is rejected. When a foreign key such as `MasterCard.masterCardgroupId` names the related type, add a triple-quoted description and disable this rule for the next line immediately above the field. See `Card.cardgroupId` in `schema/card.graphql`.
 
 ## Topic docs
 

@@ -4,13 +4,7 @@
 
 A factory whose output has semantically distinct shapes — e.g. "navigate to a cardgroup form", "navigate to a card form with a pre-selected cardgroup id", "open a role-creation sheet" — has two encodings available: (a) a flat DTO with a string `href` plus runtime introspection (`href.startsWith("/cards/new")`), or (b) a discriminated union with a `kind` tag. The flat DTO erases an invariant the factory already knows; the union preserves it.
 
-```ts
-// frontend/src/components/nav/header-create-action.ts
-export type HeaderCreateAction =
-  | { kind: "cardgroup"; label: "Add new cardgroup"; href: "/cardgroups/new" }
-  | { kind: "card-with-group"; href: string; label: "Add new card"; cardgroupId: string }
-  | { kind: "role"; label: "Add new role" };
-```
+Give each action a literal label. A cardgroup action has a fixed destination, a card action carries the selected group ID and its destination, and a role action opens a sheet without a URL.
 
 **Why:** runtime-introspection (`startsWith`, `includes`, regex on the `href`) rots silently as new variants are added. A future `/cards/new/bulk` action would be silently picked up by `href.startsWith("/cards/new")` and routed through the wrong branch with no compile-time warning. The discriminant check forces every branching consumer to acknowledge the new variant during code review (see also "Positive allowlist over negative exclusion" below).
 

@@ -10,7 +10,7 @@ When a field is removed from `schema/*.graphql`, the **schema is the source of t
 
 `gqlgen generate` reads the schema and then validates any hand-written mapper or model code against it. If `backend/graph/resolver/mapper.go` still references `model.SwipeResponse.NextCards` after `nextCards` is removed from the schema, `gqlgen` emits a compile-time error on the struct literal:
 
-```
+```text
 unknown field NextCards in struct literal of type model.SwipeResponse
 ```
 
@@ -20,7 +20,7 @@ The generator cannot proceed because the struct literal is invalid Go after the 
 
 `pnpm codegen` validates GraphQL operation documents (`.graphql` files under `frontend/src/`) against the schema. If a query or mutation still selects `nextCards` on `SwipeResponse`, the validator reports:
 
-```
+```text
 Cannot query field "nextCards" on type "SwipeResponse".
 ```
 
@@ -28,15 +28,10 @@ The codegen tool fails before writing any output file.
 
 ## Prescribed ordering
 
-```
-1. Edit schema/*.graphql  — remove the field declaration
-2. Fix production code    — remove the reference BY HAND, without regenerating
-   a. backend/graph/resolver/mapper.go  — drop the struct field assignment
-   b. frontend/src/**/*.graphql          — drop the field from the selection set
-   c. Any other file that references the dropped field (grep first)
-3. Run gqlgen generate   — now succeeds; model type no longer has the field
-4. Run pnpm codegen      — now succeeds; selection set matches schema
-```
+1. Remove the field declaration from `schema/*.graphql`.
+2. Search both layers and manually remove the assignment in `backend/graph/resolver/mapper.go`, the selection in `frontend/src/**/*.graphql` and any other hand-written references.
+3. Regenerate the backend model with `go tool gqlgen generate` from `backend/`.
+4. Run `pnpm codegen` from `frontend/` against the corrected selection set.
 
 The key constraint is step 2: the hand-edit must happen **before** either generator runs. There is no way to read the "new" generated types to guide the fix because the generators refuse to produce output until the fix is already in place.
 
@@ -61,14 +56,14 @@ The `nextCards` field was removed from the `SwipeResponse` type in `schema/schem
 
 **First `gqlgen generate` attempt (before fixing mapper.go):**
 
-```
+```text
 backend/graph/resolver/mapper.go:42:3: unknown field NextCards in struct literal of type model.SwipeResponse
 exit status 1
 ```
 
 **First `pnpm codegen` attempt (before fixing the frontend operation document):**
 
-```
+```text
 [FAILED] documents: frontend/src/generated/graphql.ts
   Cannot query field "nextCards" on type "SwipeResponse". (line 7, column 5)
 ```

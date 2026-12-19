@@ -9,18 +9,6 @@ exported-field capitalization implies a public API contract that does not exist.
 Readers unfamiliar with the package may introduce linting exceptions or assume
 cross-package use is intended, which erodes the design signal of unexported types.
 
-```go
-// WRONG — unexported type with exported fields
-type serverConfig struct {
-    ShutdownTimeout time.Duration // exported, but type is unexported
-}
-
-// CORRECT — field visibility matches type visibility
-type serverConfig struct {
-    shutdownTimeout time.Duration
-}
-```
-
 **When this matters most:** binary-only packages (`cmd/`) where the type is never
 embedded or accessed via reflection by external code. Library packages
 (`internal/`, exported packages) use exported fields on unexported types in two

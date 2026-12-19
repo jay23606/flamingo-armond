@@ -4,37 +4,11 @@
 
 React 19.2 `useEffectEvent` is the preferred replacement for the old `useRef` mirror pattern when a callback is owned by an Effect or by a callback registered from an Effect.
 
-Use it when you need a subscription callback to read the latest committed values without forcing the subscription effect to re-register on every state change:
-
-```tsx
-const requestNextPageFromObserver = useEffectEvent(() => {
-  fetchNextPage({ hasNextPage, endCursor, searchQuery });
-});
-
-useEffect(() => {
-  const observer = new IntersectionObserver((entries) => {
-    if (!entries[0]?.isIntersecting) return;
-    requestNextPageFromObserver();
-  });
-  observer.observe(sentinelRef.current!);
-  return () => observer.disconnect();
-}, [hasNextPage, fetchMoreError]);
-```
+Use it when you need a subscription callback to read the latest committed values without forcing the subscription effect to re-register on every state change. In `useConnectionPagination` in `frontend/src/lib/pagination/use-connection-pagination.ts`, the Effect watches page availability and fetch errors, observes the sentinel and disconnects on cleanup. Intersection triggers `requestNextPageFromObserver`, which reads the current cursor, search term and page availability.
 
 `useEffectEvent` reads the latest committed state and props, but it is not a stable callback identity. That is acceptable here because the callback is created and consumed inside the Effect-owned subscription path. Do not pass an Effect Event to UI handlers, memoized children, or other places that need stable identity.
 
-For pagination, keep the real request logic in a normal parameterized helper:
-
-```tsx
-const fetchNextPage = useCallback(
-  ({ hasNextPage, endCursor, searchQuery }: FetchNextPageArgs) => {
-    if (fetchingRef.current || !hasNextPage) return;
-    fetchingRef.current = true;
-    // call fetchMore, clear/record fetchMoreError, finally release fetchingRef
-  },
-  [fetchMore],
-);
-```
+For pagination, keep the real request logic in a normal parameterized helper. Skip busy or exhausted connections, take the lock before calling `fetchMore`, clear or record the error on settlement and release the lock in `finally`.
 
 Use that helper directly from Retry buttons and other UI event handlers. UI handlers must not call the Effect Event.
 

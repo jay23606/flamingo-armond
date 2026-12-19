@@ -6,12 +6,7 @@
 
 The `textdic` grammar has no `error` production. Every token the lexer emits (`WORD`, `DEFINITION`, `NEWLINE`) is accepted by one of the `entry` alternatives. `Process` returns an `empty payload` diagnostic for empty or whitespace-only input before calling the parser, so a token-less stream never reaches it. Recovery from malformed text happens one layer down, in the lexer.
 
-In the `textdic` grammar, all parser-level "expected this, got that" cases the design cares about — a lone WORD without a paired DEFINITION, and a lone DEFINITION without a preceding WORD — are handled by explicit skip productions:
-
-```yacc
-entry: WORD { /* record skip */ }
-     | DEFINITION { /* record skip */ }
-```
+In the `textdic` grammar, all parser-level "expected this, got that" cases the design cares about — a lone WORD without a paired DEFINITION, and a lone DEFINITION without a preceding WORD — are handled by explicit skip productions.
 
 Those productions match cleanly at the token level and emit a validation message before continuing. Because they are explicit alternatives, the parser never enters error-recovery mode for them.
 
@@ -25,52 +20,13 @@ When the lexer meets a rune it cannot tokenise it still has to return *some* tok
 
 `textdic` instead consumes the rest of the malformed line and returns `NEWLINE`. Only the bad line is discarded; subsequent lines parse normally and their `ValidationError` entries accumulate alongside any well-formed results.
 
-Note what does *not* happen: the emitted `NEWLINE` does not put the parser into error mode. `backend/internal/textdic/grammar.y` declares the `entry: NEWLINE { $$ = node{} }` blank-line production, so `NEWLINE` is shiftable in the state the parser is in and reduces to an empty entry. Recovery works because the *lexer* has already swallowed the malformed line; there is no grammar-level error rule to fire. Dropping or narrowing the blank-line production would turn the emitted `NEWLINE` into a hard syntax error, so keep it.
+Note what does *not* happen: the emitted `NEWLINE` does not put the parser into error mode. `backend/internal/textdic/grammar.y` declares the `NEWLINE` blank-line production, so `NEWLINE` is shiftable in the state the parser is in and reduces to an empty entry. Recovery works because the *lexer* has already swallowed the malformed line; there is no grammar-level error rule to fire. Dropping or narrowing the blank-line production would turn the emitted `NEWLINE` into a hard syntax error, so keep it.
 
 ## Pattern
 
-Extract the recovery into a small helper that reads forward to the end of the malformed line, returns the consumed text so the caller can attach it to the diagnostic, and returns `NEWLINE` on **both** exits — line terminator found, and EOF reached before one:
+Extract the recovery into a small helper that reads forward to the end of the malformed line, returns the consumed text so the caller can attach it to the diagnostic, and returns `NEWLINE` on **both** exits — line terminator found, and EOF reached before one. Include the first offending rune and exclude the terminator. Record non-EOF read errors. Advance the line count only after consuming a terminator, preserving the original line number for the diagnostic.
 
-```go
-func (l *lexer) recoverLineForUnrecognized(first rune) (string, int) {
-    var b strings.Builder
-    b.WriteRune(first)
-    for {
-        r, _, err := l.input.ReadRune()
-        if err != nil {
-            if err != io.EOF {
-                l.Error("read: " + err.Error())
-            }
-            // EOF: do not advance lineNo — there is no subsequent token to
-            // attribute, and the next Lex call returns 0 on its own.
-            return b.String(), NEWLINE
-        }
-        if l.isNewLine(r) {
-            // consume \n of a \r\n pair explicitly (see CRLF note below)
-            if r == '\r' && l.Peek() == '\n' {
-                l.input.ReadRune() //nolint:errcheck
-            }
-            l.tokenLine = l.lineNo
-            l.lineNo++
-            return b.String(), NEWLINE
-        }
-        b.WriteRune(r)
-    }
-}
-```
-
-Call it from the lexer's unrecognised-rune branch instead of returning `0`, and record the returned snippet on the structured error rather than folding it into a message string:
-
-```go
-snippet, tok := l.recoverLineForUnrecognized(r)
-l.errors = append(l.errors, parseError{
-    Line:    l.tokenLine,
-    Message: fmt.Sprintf("unrecognized character %q", r),
-    Kind:    SkipKindUnrecognized,
-    Snippet: snippet,
-})
-return tok
-```
+Call it from the lexer's unrecognised-rune branch instead of returning `0`, and record the returned snippet on the structured error rather than folding it into a message string. Keep the line, offending character, skip kind and snippet together.
 
 Returning `NEWLINE` rather than `0` at EOF matters when the malformed line is the last in the payload and carries no trailing newline: the grammar still receives a shiftable token for that line, and the *next* `Lex` call reports EOF by itself. Returning `0` there does not lose any entry — `$end` follows `start`, so the parser reduces `entries` and every previously accepted entry survives — but when the malformed line is the *only* content there is nothing to reduce yet, and the parser emits a second, spurious `syntax error: unexpected $end` HARD diagnostic on top of the UNRECOGNIZED one. The `unrecognized-eof` case in `backend/internal/textdic/service_test.go` pins that: the payload `"@broken no nl"` must produce exactly one validation error.
 

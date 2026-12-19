@@ -21,7 +21,7 @@ that embedding all of this derived data is acceptable.
 
 ## Format
 
-Each file contains one or more `## <LEVEL>` headings followed by `- <key>`
+Each file contains one or more level-two CEFR headings followed by
 bullets, one normalized key per line. `oxford-3000.md` covers A1–B2;
 `oxford-5000.md` covers B2–C1; `cambridge-c2.md` covers C2. Keys are already
 lowercased, with curly apostrophes folded to straight, sense disambiguators
@@ -63,95 +63,17 @@ python3 -m venv /tmp/pdfvenv && /tmp/pdfvenv/bin/pip install pypdf
 
 ### Oxford 3000/5000
 
-From a scratch directory, fetch both PDFs and run the generator:
+From within the repository, set the repository root, then fetch both PDFs and run the generator from a scratch directory.
 
 ```bash
+REPO=$(git rev-parse --show-toplevel)
 cd /tmp/pdfvenv
 curl -sSL -A "Mozilla/5.0" -o oxford-3000.pdf "https://www.oxfordlearnersdictionaries.com/external/pdf/wordlists/oxford-3000-5000/The_Oxford_3000_by_CEFR_level.pdf"
 curl -sSL -A "Mozilla/5.0" -o oxford-5000.pdf "https://www.oxfordlearnersdictionaries.com/external/pdf/wordlists/oxford-3000-5000/The_Oxford_5000_by_CEFR_level.pdf"
-/tmp/pdfvenv/bin/python3 generate_wordlists.py   # script below
+/tmp/pdfvenv/bin/python3 "$REPO/backend/internal/cefr/data/generate_wordlists.py"
 ```
 
-`generate_wordlists.py`:
-
-```python
-from pypdf import PdfReader
-import re
-
-POS = {"n.", "v.", "adj.", "adv.", "prep.", "pron.", "det.", "conj.", "exclam.",
-       "number", "article", "modal", "auxiliary", "indefinite", "definite",
-       "ordinal", "infinitive", "symbol", "marker"}
-LEVELS = ["A1", "A2", "B1", "B2", "C1"]
-ORDER = {l: i for i, l in enumerate(LEVELS, 1)}
-
-
-def is_pos(tok):
-    tok = tok.strip().rstrip(",")
-    return bool(tok) and all(p in POS for p in re.split(r"/", tok) if p)
-
-
-def norm_key(form):
-    form = re.sub(r"\s*\([^)]*\)", "", form)            # drop (sense)
-    form = form.replace("’", "'").replace("‘", "'")  # curly -> straight
-    form = form.strip().lower()
-    toks = form.split()
-    while len(toks) > 1 and is_pos(toks[-1]):           # drop trailing POS remnants
-        toks.pop()
-    return " ".join(toks)
-
-
-def parse(path):
-    reader = PdfReader(path)
-    current = None
-    out = []
-    for page in reader.pages:
-        for line in page.extract_text().splitlines():
-            line = line.replace("\xa0", " ").strip()
-            if not line:
-                continue
-            if line in LEVELS:
-                current = line
-                continue
-            if line.startswith(("©", "The Oxford")) or "important words" in line \
-                    or "useful words" in line or "in English" in line:
-                continue
-            if current is None:
-                continue
-            line = re.sub(r"(?<=[A-Za-z])[\d¹²³]+", "", line)  # homograph digits
-            line = re.sub(r",(?=[A-Za-z])", ", ", line)                       # missing space
-            toks = line.split()
-            i = len(toks)
-            while i > 1 and is_pos(toks[i - 1]):
-                i -= 1
-            for form in " ".join(toks[:i]).split(","):
-                key = norm_key(form)
-                if key and not is_pos(key):
-                    out.append((current, key))
-    return out
-
-
-def write(path, rows):
-    best = {}
-    for level, key in rows:
-        if key not in best or ORDER[level] > ORDER[best[key]]:
-            best[key] = level
-    buckets = {l: sorted(k for k, lv in best.items() if lv == l) for l in LEVELS}
-    with open(path, "w") as f:
-        for level in LEVELS:
-            if not buckets[level]:
-                continue
-            f.write(f"## {level}\n")
-            for key in buckets[level]:
-                f.write(f"- {key}\n")
-            f.write("\n")
-    return len(best)
-
-
-n3 = write("oxford-3000.md", parse("oxford-3000.pdf"))
-n5 = write("oxford-5000.md", parse("oxford-5000.pdf"))
-print("oxford-3000.md keys:", n3)
-print("oxford-5000.md keys:", n5)
-```
+`backend/internal/cefr/data/generate_wordlists.py` is the source of truth for the parsing rules (functions `parse`, `norm_key`, `is_pos`, and `write`). For each duplicate key within a PDF, keep the highest level.
 
 Move the two generated `.md` files into this directory.
 
@@ -165,24 +87,17 @@ curl -sSL -A "Mozilla/5.0" -o /tmp/cambridge-c2.pdf "https://cambridge.buckcente
 
 The EVP PDF front matter occupies pages 1–6; the alphabetical word body starts
 at page 7 (zero-based index 6). For every page from index 6 onward, each text
-line is normalized (`\xa0` → space, trimmed) and matched against the
-headword-before-IPA pattern
-
-```text
-^([A-Za-z][A-Za-z '’\-]*?)\s+/
-```
-
-which captures the headword that precedes the IPA transcription (`/.../`). A
+line is trimmed after replacing nonbreaking spaces. Capture the headword before the whitespace and slash that start the IPA transcription. Require an initial ASCII letter and allow only ASCII letters, spaces, straight or curly apostrophes and hyphens. A
 match is skipped when the captured headword ends with `:`, exceeds 30
 characters, or has more than four words. Each headword is normalized to the
 canonical key form (NFC-normalize; lowercase; NFC-normalize again; fold curly
 `‘ ’` to straight `'`; strip leading/trailing whitespace, Unicode punctuation,
 and symbols, collapsing each internal whitespace run to one space) — identical
-to `domain.NormalizeWord` so the keys align with the Oxford keys and the
+to `domain.NormalizeWord` in `backend/internal/domain/cefr_level.go` so the keys align with the Oxford keys and the
 classifier.
 
-The same normalization is applied to the `- key` bullets parsed from
+The same normalization is applied to the key bullets parsed from
 `oxford-3000.md` and `oxford-5000.md`. The diff `EVP_headwords − Oxford_keys`
 yields the C2 candidate set; the scrutiny pass above removes the non-C2 leaks;
-the surviving keys are written sorted ascending under a single `## C2` heading,
-one `- <key>` bullet per line.
+the surviving keys are written sorted ascending under a single level-two C2 heading,
+one key bullet per line.

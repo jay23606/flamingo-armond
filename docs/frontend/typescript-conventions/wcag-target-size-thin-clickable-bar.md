@@ -6,19 +6,7 @@ WCAG 2.5.8 (Target Size — Minimum) requires interactive controls to have a tar
 
 ## The fix: transparent padding with negative-margin compensation
 
-Expand the click/tap area without moving the visual bar by adding vertical padding on the button and compensating with a negative vertical margin so the surrounding layout is unaffected:
-
-```tsx
-<button
-  type="button"
-  onClick={onBack}
-  disabled={importing}
-  aria-label="Paste & review"
-  className="-my-2 py-2 disabled:cursor-not-allowed disabled:opacity-50 ..."
->
-  <span className="block h-1 w-10 rounded-full bg-brand-primary" />
-</button>
-```
+Expand the click/tap area without moving the visual bar by adding vertical padding on the button and compensating with a negative vertical margin so the surrounding layout is unaffected. Keep the visible bar inside the button and retain the accessible name and disabled state during import.
 
 `-my-2` pulls the button's top and bottom margins inward by 8 px each; `py-2` adds 8 px of transparent padding above and below the visual `span`. The combined effect is a ~20 px tall touch/click zone centered on the 4 px bar, with no change to the bar's visual position or the surrounding flex gap.
 

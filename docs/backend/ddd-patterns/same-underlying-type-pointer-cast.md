@@ -10,39 +10,17 @@ same value is `*<DomainStringNewtype>` — the domain side wants the type
 discipline of `DisplayName`, but the wire-shape contract (NULL → nil) is the
 same as for the raw pointer.
 
-The two types are not identical (one is `*string`, the other is `*domain.DisplayName`),
-but their **underlying types** are identical (`*string`). Go's conversion
-rules permit a direct pointer conversion between named pointer types whose
-underlying types are identical, without an intermediate string copy and
-without a nil check at the boundary:
-
-```go
-// backend/internal/repository/user.go — userToDomain
-return &domain.User{
-    ID:          g.ID,
-    DisplayName: (*domain.DisplayName)(g.DisplayName),   // <- straight cast
-    Bio:         domain.BioFromPtr(g.Bio),
-    AvatarURL:   g.AvatarURL,
-    // ...
-}
-```
+The pointer types differ, but their base types share the same underlying
+string type. Go permits a direct conversion between these unnamed pointers.
+In `backend/internal/repository/user.go`, `userToDomain` converts the display
+name pointer directly, preserving nil without copying the string.
 
 The alternatives are strictly worse:
 
-- **Helper function (`displayNameFromPtr`)**: introduces a function call, an
+- **Helper function**: introduces a function call, an
   extra symbol to find and read, and a nil-check that the cast does not need.
   Zero behavioural benefit because the conversion has no validation step.
-- **Inline if-nil-else dereference**:
-  ```go
-  var dn *domain.DisplayName
-  if g.DisplayName != nil {
-      v := domain.DisplayName(*g.DisplayName)
-      dn = &v
-  }
-  ```
-  Five lines of stutter for the same outcome, and the `domain.DisplayName(*g.DisplayName)`
-  step allocates a new string-header (technically harmless given immutable
-  strings, but visually noisy).
+- **Explicit nil check and dereference** adds a branch and copies the string header into a temporary value just to take its address.
 
 The same cast applies in the other direction (`(*string)(domainPtr)`) if a
 repository write path ever needs to thread the domain pointer back out

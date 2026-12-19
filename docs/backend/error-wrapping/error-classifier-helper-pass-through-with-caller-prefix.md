@@ -7,26 +7,7 @@
 ## Why
 
 When multiple usecase methods share a common gate check, each caller needs
-infrastructure errors wrapped with its own per-module prefix:
-
-```
-"usecase: admin role: check admin"
-"usecase: admin user: check admin"
-```
-
-A naive approach embeds a fixed `eris.Wrap` inside the helper:
-
-```go
-// BAD: helper buries caller attribution in the chain.
-func checkAdmin(ctx context.Context, ...) (string, error) {
-    // ...
-    if err != nil {
-        return "", eris.Wrap(err, "usecase: admin gate: check admin") // wrong prefix for every caller
-    }
-}
-```
-
-Every caller now gets `"usecase: admin gate: check admin"` in the log chain
+infrastructure errors wrapped with its own per-module prefix. If the helper hardcodes `usecase: admin gate: check admin`, every caller logs that prefix
 regardless of which file or operation triggered the failure. The caller-specific
 module ("admin role", "admin user") is gone; `grep -n 'usecase: admin role:'`
 returns nothing for these paths, and `assertInternalChain` cannot pin a stable
@@ -40,69 +21,23 @@ errors with the caller-supplied string. This eliminates the "forgot the
 classifier wrap" footgun: the wrap is unconditionally applied inside `Require`,
 so there is no separate step the caller can omit.
 
-`AdminGate.Require` in `backend/internal/usecase/admin_gate.go` is the current
-implementation:
+`AdminGate.Require` in `backend/internal/usecase/admin_gate.go` requires a nonempty prefix.
+A missing caller or empty subject yields `ucerr.ErrUnauthenticated`. The gate passes
+through cancellation, deadline expiry, unauthenticated errors and typed forbidden
+errors from `IsAdmin`. It wraps all other checker errors once with the supplied prefix.
+A negative result yields a forbidden error with the reason `admin only`. Success
+returns the caller's subject as the user ID.
 
-```go
-// AdminGate consolidates admin-authorization for usecase entry points.
-type AdminGate struct {
-    checker AdminChecker
-}
-
-// Require returns the caller's user ID after confirming the bearer is an admin.
-// Return paths:
-//
-//   - ucerr.ErrUnauthenticated — no caller on the context.
-//   - context.Canceled / context.DeadlineExceeded — propagated unwrapped.
-//   - ucerr.ErrUnauthenticated / *ucerr.ForbiddenError — passed through from IsAdmin.
-//   - eris.Wrap(err, callerPrefix) — every other IsAdmin error.
-//   - *ucerr.ForbiddenError("admin only") — bearer is not an admin.
-//   - nil — bearer is confirmed admin; callerID == caller.Sub.
-//
-// callerPrefix MUST be non-empty (e.g. "usecase: admin role: check admin").
-func (g *AdminGate) Require(ctx context.Context, callerPrefix string) (callerID string, err error) {
-    caller := auth.UserFrom(ctx)
-    if caller == nil || caller.Sub == "" {
-        return "", ucerr.ErrUnauthenticated
-    }
-    isAdmin, err := g.checker.IsAdmin(ctx, caller.Sub)
-    if err != nil {
-        if isContextDone(err) || errors.Is(err, ucerr.ErrUnauthenticated) {
-            return "", err
-        }
-        if _, ok := errors.AsType[*ucerr.ForbiddenError](err); ok {
-            return "", err
-        }
-        return "", eris.Wrap(err, callerPrefix)
-    }
-    if !isAdmin {
-        return "", ucerr.NewForbiddenError("admin only")
-    }
-    return caller.Sub, nil
-}
-```
-
-Each caller passes its own prefix in one line:
-
-```go
-// admin_role.go — (*adminRoleUsecase).List
-if _, err := u.adminGate.Require(ctx, "usecase: admin role: check admin"); err != nil {
-    return ..., err
-}
-
-// admin_user.go — (*adminUserUsecase).List
-if _, err := u.adminGate.Require(ctx, "usecase: admin user: check admin"); err != nil {
-    return ..., err
-}
-```
+The `List` methods in `backend/internal/usecase/admin_role.go` and
+`backend/internal/usecase/admin_user.go` supply `usecase: admin role: check admin`
+and `usecase: admin user: check admin` respectively.
 
 ## Design principles
 
 1. **Sentinels and typed errors always pass through.** `ucerr.ErrUnauthenticated`,
    `*ucerr.ForbiddenError`, `context.Canceled`, and `context.DeadlineExceeded`
    must reach the resolver layer unchanged so `gqlerr.FromUsecaseError` can
-   classify them correctly. An additional wrap would defeat `errors.Is` /
-   `errors.AsType` matching.
+   classify them correctly.
 2. **Caller owns the prefix.** The prefix encodes the caller's module and
    operation (`"usecase: admin role: check admin"`), not the helper's identity.
    This preserves the two-segment prefix convention and keeps `grep` and
@@ -114,7 +49,7 @@ if _, err := u.adminGate.Require(ctx, "usecase: admin user: check admin"); err !
 ## Anti-pattern: helper-internal fixed-prefix wrap causes double-wrapping
 
 If a future refactor embeds a fixed prefix inside the helper and callers wrap
-again with their own prefix, the chain carries both messages:
+again with their own prefix, both prefixes appear before the database error.
 
 ```
 "usecase: admin role: check admin": "usecase: admin gate: check admin": <db error>

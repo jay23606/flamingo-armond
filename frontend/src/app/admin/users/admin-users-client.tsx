@@ -87,8 +87,6 @@ export function AdminUsersClient() {
   const { data: rolesData, error: rolesError } = useQuery(AdminRolesQuery, {
     fetchPolicy: "cache-first",
   });
-  // Fan out into three render branches: forbidden, unauthenticated, banner.
-  // See `classifyQueryError` for the source of the discriminated kinds.
 
   const allRoles = useFragment(AdminRoleFieldsFragment, rolesData?.roles ?? []);
   const rolesBannerError = getBackendErrorBanner(rolesError);

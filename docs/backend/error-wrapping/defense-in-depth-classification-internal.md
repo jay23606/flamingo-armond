@@ -43,17 +43,6 @@ If `UpdateFront` or `UpdateBack` still rejects the parsed VO, a programmer
 error has violated the invariant. `INTERNAL` is the honest classification
 because surfacing the failure as `BAD_USER_INPUT` would mislead the client.
 
-```go
-// backend/internal/usecase/card_write_helpers.go, stageCardFacePatch excerpt
-frontPatch, info, err = stageCardText(front, domain.ParseCardFront,
-    func(text domain.CardText) (string, error) {
-        if err := target.UpdateFront(text); err != nil {
-            return "", wrapInfraErr(err, wrapPrefix+": update front")
-        }
-        return text.String(), nil
-    })
-```
-
 `wrapInfraErr` passes the zero-value sentinel to `eris.Wrap` with the
 caller-supplied prefix. For `CardUsecase.Update`, the front update error is
 wrapped as `usecase: card: update front`, following the canonical layer

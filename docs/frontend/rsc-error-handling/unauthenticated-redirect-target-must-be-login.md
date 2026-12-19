@@ -6,14 +6,6 @@ When a GraphQL query returns `UNAUTHENTICATED`, the RSC must redirect to `/login
 
 The failure is subtle because it looks correct during development: the final destination is always `/login`. The problem surfaces in staging metrics (double redirect latency), in log correlation (the two-hop leaves the request-ID chain split across two route entries), and occasionally in browser-tab history (the user sees the intermediate URL flicker in the address bar before landing on `/login`).
 
-```tsx
-// WRONG — /cardgroups also requires auth, so this produces a 2-hop chain.
-redirectIfAuthError(err, "/cardgroups");
-
-// CORRECT — goes directly to the unauthenticated entry point.
-redirectIfAuthError(err, "/login");
-```
-
 **Why the target must be `/login` specifically:** the routing topology in [`routing-topology.md` § "HomePage redirect chain"](../routing-topology.md#homepage-redirect-chain) establishes `/login` as the canonical unauthenticated entry. After sign-in, `/login` redirects through `/auth/verify-session` (a backend re-check that signs out a session the backend rejects) to `/` (HomePage), which then routes the user to the correct post-login destination based on their current state (`lastViewedCardgroup`, cardgroup count, onboarding status). Sending a mid-session UNAUTHENTICATED directly to `/cardgroups` bypasses that decision chain and may land the user in a loop or on the wrong screen.
 
 **How to apply:** never hand-roll the classify-and-redirect arm. Two named helpers own the decision, and both take the redirect target as an explicit argument so a wrong target is a reviewable diff rather than a copy-paste typo:

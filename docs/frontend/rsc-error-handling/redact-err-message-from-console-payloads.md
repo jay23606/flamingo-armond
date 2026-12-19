@@ -2,28 +2,7 @@
 
 > Part of the [frontend RSC error handling](../../../.claude/rules/frontend-rsc-error-handling.md) rules.
 
-Backend GraphQL error messages can echo user-authored content (a card front, a search query, a profile bio) verbatim — the resolver's `gqlerr.BadUserInput` constructors typically assemble the `message` field from input parameters. A `console.warn(...)` or `console.error(...)` payload that includes the raw `err.message` re-leaks that content into operator logs, browser devtools history, and any Sentry-style collector that ingests `console` calls. The rule is to omit `err.message` and log only stable identifiers — `err.name` for the JS class, plus domain context like `cardgroupId` or `endCursor` that operators need for triage:
-
-```ts
-// frontend/src/features/learn/use-mark-last-viewed-cardgroup.ts
-.catch((err) => {
-  // err.message is omitted — backend messages may echo user-authored content.
-  console.warn(`${logScope} setLastViewedCardgroup failed`, {
-    cardgroupId,
-    name: err instanceof Error ? err.name : "unknown",
-    codes: liftGraphQLCodes(err),
-  });
-});
-
-// frontend/src/app/cardgroups/cardgroups-client.tsx — fetchMore catch
-.catch((err) => {
-  console.warn("[cardgroups] fetchMore failed", {
-    name: err instanceof Error ? err.name : "unknown",
-    searchQuery: search,
-    endCursor: cursor,
-  });
-});
-```
+Backend GraphQL error messages can echo user-authored content (a card front, a search query, a profile bio) verbatim — the resolver's `gqlerr.BadUserInput` constructors typically assemble the `message` field from input parameters. A `console.warn(...)` or `console.error(...)` payload that includes the raw `err.message` re-leaks that content into operator logs, browser devtools history, and any Sentry-style collector that ingests `console` calls. The rule is to omit `err.message` and log only stable identifiers — `err.name` for the JS class, plus domain context like `cardgroupId` or `endCursor` that operators need for triage. See `useMarkLastViewedCardgroup` in `frontend/src/features/learn/use-mark-last-viewed-cardgroup.ts` for logging the cardgroup ID, error name and GraphQL codes.
 
 The `err instanceof Error ? err.name : "unknown"` widening handles non-Error rejections (a plain string thrown from a third-party library, a `Promise.reject(undefined)`) without crashing the log call site. The structured payload includes domain context (`cardgroupId`, `searchQuery`, `endCursor`) so operators can correlate the warn with the request without seeing the message body.
 

@@ -12,15 +12,7 @@ without reading any `--sidebar-width` CSS variable.
 
 ## Correct class structure
 
-```tsx
-{/* outer — sticky positioning, pointer passthrough for overflow areas */}
-<div className="pointer-events-none sticky bottom-0 z-40 flex justify-center px-4 pt-3 pb-safe">
-  {/* inner — the interactive bar; pointer-events restored here */}
-  <div className="pointer-events-auto flex items-center gap-4">
-    {/* buttons */}
-  </div>
-</div>
-```
+Keep sticky positioning, centering, stacking order and safe-area padding on the outer wrapper. Group the interactive buttons in a narrower inner container.
 
 The outer `pointer-events-none` paired with inner `pointer-events-auto` is **load-bearing**, not vestigial:
 

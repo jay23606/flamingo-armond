@@ -11,28 +11,7 @@ mutation occurred.
 
 ## Symptom
 
-A mock repository stores the pointer returned by `FindByID`:
-
-```go
-type mockCardgroupRepository struct {
-    lastFoundCardgroup *domain.Cardgroup // captured in FindByID
-    // ...
-}
-
-func (m *mockCardgroupRepository) FindByID(
-    ctx context.Context, id string,
-) (*domain.Cardgroup, error) {
-    m.lastFoundCardgroup = m.findResult
-    return m.findResult, m.findErr
-}
-```
-
-The test then asserts the aggregate's `Name` field after the usecase returns:
-
-```go
-// WRONG — always passes regardless of where Rename was called
-require.Equal(t, "New", string(repo.lastFoundCardgroup.Name))
-```
+A mock repository stores the pointer returned by `FindByID`. The test checks its `Name` field only after the usecase returns.
 
 This assertion passes even if `Rename` were called after `repo.Update`, or
 removed entirely and the name were set by a direct field assignment anywhere
@@ -49,37 +28,10 @@ usecase share the same memory location; the mock has no independent snapshot.
 
 ## Fix
 
-Capture the field **value** (not the pointer) inside the mock's `Update` method
-at the moment it is called:
-
-```go
-type mockCardgroupRepository struct {
-    lastFoundCardgroup *domain.Cardgroup
-    nameAtUpdateCall   domain.CardgroupName // snapshot taken inside Update
-    // ...
-}
-
-func (m *mockCardgroupRepository) Update(
-    ctx context.Context,
-    id string,
-    patch repository.CardgroupUpdate,
-) (*domain.Cardgroup, error) {
-    if m.lastFoundCardgroup != nil {
-        m.nameAtUpdateCall = m.lastFoundCardgroup.Name // value copy, not pointer
-    }
-    return m.updateResult, m.updateErr
-}
-```
-
-The assertion changes to:
-
-```go
-// RIGHT — fails if Rename is moved after repo.Update OR removed
-require.Equal(t, domain.CardgroupName("New"), repo.nameAtUpdateCall)
-```
-
-Now the test pins the exact value of `Name` at the moment `repo.Update` was
-invoked, proving that `Rename` (which sets `Name`) was called before `Update`.
+Inside the mock's `Update`, copy the name from the saved aggregate into
+`nameAtUpdateCall` if the pointer is non-nil. Assert that the snapshot contains
+the new name. A late or missing rename now fails the test. The snapshot proves
+when the value changed, though a direct assignment before the call would also pass.
 
 ## Caveats
 

@@ -64,7 +64,7 @@ These values target a public API on Render. Revisit if the threat model or deplo
 | `DB_MAX_CONN_IDLE_TIME` | no | `5m` | Maximum idle time before a connection is evicted |
 | `PING_TOKEN` | yes | — | Bearer token for `POST /internal/ping`. Server refuses to start if empty. |
 | `NOTION_TOKEN` | no\* | — | Notion integration token used by the internal Notion sync job. |
-| `NOTION_PAGE_IDS` | no\* | — | Comma-separated Notion page IDs to fetch. Empty entries are ignored. |
+| `NOTION_PAGE_IDS` | no\* | — | Comma-separated Notion page IDs to fetch. Empty entries are ignored. Use only page IDs. The backend does not validate whether an ID refers to a block or database. |
 | `NOTION_MASTER_CARDGROUP_NAME` | no\* | — | Name of the master cardgroup in the `master_cardgroups` table that the sync job targets. |
 | `NOTION_SYNC_TOKEN` | no\* | — | Bearer token for `POST /internal/notion-sync`. |
 | `NOTION_MAX_ATTEMPTS` | no | `5` | Retry attempt cap for Notion 429/5xx responses. Must be positive when set. |
@@ -139,18 +139,7 @@ A repository `Update` that receives a no-op patch (all fields nil or unchanged) 
 
 ### Context cancellation propagation
 
-When a resolver calls a downstream service (DB, JWKS, role lookup) and the caller's context is cancelled, the returned error wraps `context.Canceled` or `context.DeadlineExceeded`. **Forward those errors as-is** rather than wrapping them with `gqlerr.Internal` — wrapping them logs an ERROR line and emits an `INTERNAL` envelope for what is actually a client-driven cancellation (browser closed, navigation away, deadline hit). Blocking admin checks live in the usecase layer (see [Inject `AdminChecker` for admin-exempt business logic](backend/library-gotchas/admin-checker-inject-for-admin-exempt-business-logic.md)); `AdminGate.Require` in `backend/internal/usecase/admin_gate.go` shows the pattern:
-
-```go
-isAdmin, err := g.checker.IsAdmin(ctx, caller.Sub)
-if err != nil {
-    if isContextDone(err) || errors.Is(err, ucerr.ErrUnauthenticated) {
-        return "", err
-    }
-    // ...
-    return "", eris.Wrap(err, callerPrefix)
-}
-```
+When a resolver calls a downstream service (DB, JWKS, role lookup) and the caller's context is cancelled, the returned error wraps `context.Canceled` or `context.DeadlineExceeded`. **Forward those errors as-is** rather than wrapping them with `gqlerr.Internal` — wrapping them logs an ERROR line and emits an `INTERNAL` envelope for what is actually a client-driven cancellation (browser closed, navigation away, deadline hit). Blocking admin checks live in the usecase layer (see [Inject `AdminChecker` for admin-exempt business logic](backend/library-gotchas/admin-checker-inject-for-admin-exempt-business-logic.md)); `AdminGate.Require` in `backend/internal/usecase/admin_gate.go` forwards cancellation, unauthenticated and forbidden errors unchanged and wraps other checker failures with the caller prefix.
 
 Applies to every resolver or usecase that performs a blocking external call. At the resolver layer, `classifyLoaderErr` in `backend/graph/resolver/helpers.go` is the equivalent form: it maps `context.Canceled` / `context.DeadlineExceeded` to `gqlerr.Cancelled` and wraps only the remaining errors with `gqlerr.Internal`. Without this guard, `slog.ErrorContext` and any downstream alerting (Sentry, dashboards) get polluted by client cancellations that are not server bugs.
 
@@ -209,37 +198,15 @@ The middleware lives at `backend/internal/middleware/request_id.go` and reads `X
 
 **Do not replace the fallback with `uuid.NewString()`.** `uuid.NewString` calls `Must(uuid.NewRandom())` internally, which panics on the same `crypto/rand` failure that caused `NewV7` to fail — it is not a safe fallback.
 
-**Middleware position.**
+**Middleware position.** In `backend/cmd/server/main.go`, `newRouter` registers `RequestID`, `Recover` and `RequestLogger` in that order. `RequestID` is registered **first** so the request ID is established before any other middleware runs. Because `Recover` and `RequestLogger` are registered after it, both see the ID already in context — panic-recovery error responses and request log lines all carry it. It applies globally — `/health`, `/playground`, and `/query` all receive it. The middleware sets `X-Request-ID` on the **response** before calling `next(c)`, so error paths also expose the header to callers.
 
-```go
-e.Use(internalmw.RequestID())     // first — establishes the request ID for everything downstream
-e.Use(middleware.Recover())        // second — its panic-recovery context already carries the ID
-e.Use(middleware.RequestLogger())  // third — logs with the ID already in context
-```
-
-`RequestID` is registered **first** so the request ID is established before any other middleware runs. Because `Recover` and `RequestLogger` are registered after it, both see the ID already in context — panic-recovery error responses and request log lines all carry it. It applies globally — `/health`, `/playground`, and `/query` all receive it. The middleware sets `X-Request-ID` on the **response** before calling `next(c)`, so error paths also expose the header to callers.
-
-**slog integration.** `main()` wires the request-aware logger:
-
-```go
-logger := slog.New(
-    logging.NewContextHandler(
-        slog.NewJSONHandler(os.Stderr, nil),
-        internalmw.RequestIDFromContext,
-    ),
-)
-slog.SetDefault(logger)
-```
+**slog integration.** `main()` in `backend/cmd/server/main.go` installs a request-aware JSON logger writing to standard error as the default logger.
 
 `logging.NewContextHandler` wraps any `slog.Handler`. On every `Handle` call it reads the request ID from the record's context via the supplied `ContextLookup` function and appends it as `"request_id"` before delegating to the inner handler.
 
 **Decoupling via `ContextLookup`.** `logging` does not import `middleware`. The wiring above passes `internalmw.RequestIDFromContext` as a plain `func(context.Context) string` so the two packages remain independent of each other's import graph.
 
-**Helper.**
-
-```go
-id := internalmw.RequestIDFromContext(ctx) // returns "" when not present
-```
+**Helper.** `RequestIDFromContext` in `backend/internal/middleware/request_id.go` returns an empty string when no ID is present.
 
 **Shutdown ordering.** The graceful-shutdown goroutine shuts down in this order:
 

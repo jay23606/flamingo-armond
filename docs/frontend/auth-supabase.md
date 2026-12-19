@@ -50,17 +50,7 @@ This is a deliberate split: the **middleware + layout** reads the JWT claim as a
 
 ### Role-change propagation copy: bound by token refresh, not a hardcoded interval
 
-Role changes take effect when the user's JWT is re-minted — at sign-in or at the next token refresh. The refresh cadence is the `jwt_expiry` value in `supabase/config.toml` and the Supabase dashboard, which is operator-tunable (default `3600`). UI copy that informs a user (or an admin editing a user) about the propagation delay MUST NOT hardcode the time bound:
-
-```tsx
-// Correct — durable phrasing.
-<p>Role changes take effect at the user's next sign-in or token refresh.</p>
-
-// Incorrect — couples copy to a config value.
-<p>Role changes take effect within one hour.</p>
-```
-
-Reference: `frontend/src/app/admin/users/admin-user-profile-sheet.tsx` (the role-multiselect helper text).
+Tell users and admins that role changes take effect at the next sign-in or token refresh. Promising an update within one hour ties the copy to the default `jwt_expiry` of 3600 seconds, which operators can change in `supabase/config.toml` or the Supabase dashboard.
 
 ### Gotchas
 

@@ -6,24 +6,7 @@
 
 When a function (a) classifies a slice of errors by inspecting every element, and (b) a subsequent pipeline step appends new errors to the same slice, the classification MUST happen before the append. Running the classifier after the append causes it to see elements it was not meant to classify, silently changing its verdict.
 
-```go
-// Good — classify first, then mutate.
-if allCardImportErrorsSkipped(parseErrs) {
-    return SyncFromNotionOutput{ParseErrors: parseErrs}, nil
-}
-candidates, skips := masterCardsFromParsedRows(masterCardgroupID, rows, now)
-key := func(candidate masterCardCandidate) string { return candidate.Card.Front.MatchKey() }
-kept, dupErrs := dedupeByKey(candidates, key, notionDuplicateFrontDiagnostic)
-parseErrs = append(parseErrs, dupErrs...)  // adds non-skip warnings
-
-// Bad — dedupe runs first and adds "duplicate front" warnings (Kind: "DUPLICATE").
-// allCardImportErrorsSkipped then returns false for a genuinely skip-only payload.
-candidates, skips := masterCardsFromParsedRows(masterCardgroupID, rows, now)
-key := func(candidate masterCardCandidate) string { return candidate.Card.Front.MatchKey() }
-kept, dupErrs := dedupeByKey(candidates, key, notionDuplicateFrontDiagnostic)
-parseErrs = append(parseErrs, dupErrs...)
-if allCardImportErrorsSkipped(parseErrs) { ... }
-```
+For Notion sync, return the original diagnostics without an error when every parse issue is a skip. Otherwise, build candidates, deduplicate by the front match key and append duplicate warnings.
 
 Reference: `backend/internal/usecase/notion_sync.go` — `Sync` method, the skip-only short-circuit comment.
 
@@ -44,33 +27,7 @@ When the order constraint is non-obvious (because the classify call and the muta
 
 A subtler form of the same constraint applies when the classifier consumes a partial-map lookup — typically a repository's `FindByIDs(ctx, ids) (map[ID]*T, error)` that silently returns a map smaller than `len(ids)` when some IDs are unknown. A policy-level classifier that iterates `ids` and reads `out[id]` sees a zero / `false` for the missing slot, which then silently flows into the policy verdict.
 
-Concrete failure mode in `backend/internal/usecase/admin_user.go` (`EditUser` self-edit branch). Before the fix:
-
-```go
-roles, _ := u.roles.FindByIDsTx(ctx, tx, roleIDs)  // partial map for unknown IDs
-keepsAdmin := false
-for _, roleID := range roleIDs {
-    if role, ok := roles[roleID]; ok && role.Name == domain.AdminRoleName {
-        keepsAdmin = true
-        break
-    }
-}
-if !keepsAdmin {
-    return AdminEditUserOutcome{CannotRevokeOwnAdmin: true}, nil  // wrong outcome for unknown roleId
-}
-```
-
-When the caller sends an unknown roleId for a self-edit, `roles[id]` is absent, `keepsAdmin` stays `false`, and the caller sees `CannotRevokeOwnAdmin` — a misleading classification of "you cannot revoke your own admin role" when the real issue is "you sent an invalid role ID". The fix is to validate input-integrity before the policy loop:
-
-```go
-roles, _ := u.roles.FindByIDsTx(ctx, tx, roleIDs)
-if len(roles) != len(roleIDs) {
-    return AdminEditUserOutcome{
-        Validation: NewInputValidationInfo("roleIds", "role not found"),
-    }, nil
-}
-// keepsAdmin loop runs only when every input ID resolved.
-```
+In `backend/internal/usecase/admin_user.go`, `EditUser` validates role IDs before applying the self-edit policy. Previously, an unknown role ID could leave `keepsAdmin` false and produce a misleading `CannotRevokeOwnAdmin` outcome. If `FindByIDsTx` returns fewer roles than requested, return the “role not found” validation error on `roleIds`. Check for a retained admin role only after all IDs resolve.
 
 The generalisation: whenever a classifier or policy decision iterates an input slice and looks each element up in a partial-map return, the call site MUST first verify `len(input) == len(returnedMap)` (or filter to known IDs) before computing the policy outcome. Otherwise unknown inputs masquerade as the absence of a property and trigger the wrong classifier branch.
 

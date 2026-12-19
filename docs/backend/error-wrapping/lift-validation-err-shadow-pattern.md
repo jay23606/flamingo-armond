@@ -10,19 +10,7 @@
 `liftValidationErr` (declared in `backend/internal/usecase/validators.go`) is the
 shared helper that bridges a validator returning `error` into the outcome-union
 shape: it unwraps a `*ucerr.ValidationError` into an `*InputValidationInfo`
-carrier and passes every other error through unchanged. Its return contract is:
-
-```go
-func liftValidationErr(err error) (*InputValidationInfo, error) {
-    if err == nil {
-        return nil, nil
-    }
-    if ve, ok := errors.AsType[*ucerr.ValidationError](err); ok {
-        return NewInputValidationInfo(ve.Field, ve.Message), nil
-    }
-    return nil, err
-}
-```
+carrier and passes every other error through unchanged.
 
 Two consequences of the contract matter at every promoted call site, and both
 are easy to get wrong:
@@ -49,26 +37,7 @@ are easy to get wrong:
 
 ## What
 
-The correct shape, from `backend/internal/usecase/swipe.go` (the
-`authorizeCardgroup` branch and the post-tx-closure branch share the same
-local pattern):
-
-```go
-if err := u.authorizeCardgroup(ctx, in.CardgroupID, user.Sub); err != nil {
-    // authorizeCardgroup returns ucerr.NewValidationError("cardgroupId", ...) for
-    // not-found and ucerr.ErrUnauthenticated for non-owner. The not-found case
-    // is a validation variant; the non-owner case stays on the error channel.
-    info, err := liftValidationErr(err)
-    if err != nil {
-        return HandleSwipeOutcome{}, err
-    }
-    if info != nil {
-        return HandleSwipeOutcome{Validation: info}, nil
-    }
-    // No trailing `return XOutcome{}, err` here — both branches above are
-    // exhaustive when liftValidationErr is called with a non-nil input.
-}
-```
+In `backend/internal/usecase/swipe.go`, both the `authorizeCardgroupOrBadInput` check and the post-transaction check return residual errors first, then validation outcomes. A missing cardgroup produces a field error for `cardgroupId`. A non-owner gets an authentication error through the error channel.
 
 The same two-branch shape appears in `card.go` (`Update`), `cardgroup.go`
 (`Create`, `Update`), and `user.go` (`buildUserProfilePatch`, the shared

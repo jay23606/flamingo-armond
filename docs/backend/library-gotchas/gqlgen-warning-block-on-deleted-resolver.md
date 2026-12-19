@@ -47,10 +47,14 @@ orphaned. The body that contained the working logic is discarded entirely.
 
 In a multi-commit promotion sequence ordered as (1) schema → (2) usecase → (3)
 resolver-wiring → (4) regen, this is not a problem in the final landed state.
-The risk surfaces when an intermediate agent runs regen between commits 1 and
-3 — for example, a verification subagent that runs `go tool gqlgen generate &&
-go build ./...` as a sanity check after the schema commit but before the
-resolver-wiring commit. The regen step silently replaces the working resolver
+A verification subagent might run this sanity check between the schema change
+and the resolver-wiring commit.
+
+```bash
+go tool gqlgen generate && go build ./...
+```
+
+The regen step silently replaces the working resolver
 with a panic stub; the build then passes (the stub is valid Go); the
 resolver-wiring commit on top of the stub looks like net-new code in the diff,
 masking the loss of the prior body.

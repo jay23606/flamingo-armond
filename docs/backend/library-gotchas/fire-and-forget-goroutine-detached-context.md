@@ -6,23 +6,7 @@ When launching a goroutine from inside an HTTP handler or GraphQL resolver for a
 
 ## Pattern
 
-The snippet below is a hypothetical notifier, not a production call site.
-
-```go
-// Capture closure-captured locals BEFORE go func() to avoid races
-// with later mutation of the receiver's fields.
-payload  := buildPayload(item)
-itemID   := item.ID
-notifier := s.notifier
-
-go func() {
-    ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-    defer cancel()
-    if err := notifier.Notify(ctx, payload); err != nil {
-        slog.WarnContext(ctx, "item notify failed", "item_id", itemID, "err", err)
-    }
-}()
-```
+For a notification, capture the payload, item ID and notifier before starting the goroutine. Inside it, create the detached timeout context and defer cancellation. If delivery fails, log a warning with the item ID and error.
 
 ## Why capture before `go func()`
 
@@ -30,7 +14,7 @@ Copying the relevant fields into local variables before the goroutine starts pre
 
 ## Timeout budget
 
-The timeout must be short enough to avoid leaking goroutines under sustained request load, and long enough for the side-effect call to succeed under normal network conditions. The sample above uses 15 seconds. Size the timeout for the specific downstream call; do not reuse this constant across unrelated goroutines.
+The timeout must be short enough to avoid leaking goroutines under sustained request load, and long enough for the side-effect call to succeed under normal network conditions. A notification might have a 15-second budget. Size the timeout for the specific downstream call; do not reuse this constant across unrelated goroutines.
 
 ## Panic policy
 

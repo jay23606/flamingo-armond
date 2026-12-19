@@ -5,29 +5,13 @@
 A ratio-based interleave like `OrderingPolicy.Apply` (4 new per 1 review,
 largest remainder) has two trailing-append paths that the main
 `for i < len(newC) && j < len(reviewC)` loop never executes — one for each
-bucket that runs empty first. Both paths must be exercised by fixtures whose
-bucket sizes do NOT drain both buckets on the same slot.
+bucket that runs empty first. In `backend/internal/domain/service/due_card_ordering.go`, `interleave`
+takes one card per slot from the bucket furthest behind its share, subject
+to the new-card cap. When one bucket empties, the other drains in repository order.
 
-```go
-// production: interleave fills each slot from whichever bucket is furthest
-// behind its share, then drains whichever bucket has cards left.
-for i < len(newC) && j < len(reviewC) {
-    if targetNewCount(len(out)+1, nRatio, den) > i {
-        out = append(out, newC[i].Card); i++
-    } else {
-        out = append(out, reviewC[j].Card); j++
-    }
-}
-// trailing-review path: only executes when newC empties first
-for ; j < len(reviewC); j++ { out = append(out, reviewC[j].Card) }
-// trailing-new path: only executes when reviewC empties first
-for ; i < len(newC); i++ { out = append(out, newC[i].Card) }
-```
-
-A fixture that splits evenly — e.g. 16 new + 4 review at ratio 4:1 — drains
-both buckets on the same slot. Neither trailing loop runs. A test built around
-that fixture proves the ratio pattern but does NOT prove that either
-trailing-append path emits cards in their repository order.
+Even a balanced 16-new, 4-review fixture at 4:1 exhausts reviews on slot 16,
+leaving four new cards. It cannot verify the trailing-review path. Use a
+multi-card surplus in each direction to test that both tails preserve order.
 
 ### Two fixtures per interleave
 
@@ -38,21 +22,7 @@ To cover both trailing paths, two distinct fixtures are required:
 | `1 new + 7 review` | new bucket empties on slot 2, review bucket has trailing surplus | trailing-review append |
 | `10 new + 2 review` | review bucket empties on slot 6, then new bucket has trailing surplus | trailing-new append |
 
-```go
-// Trailing-review: 1N + 7R at 4:1 → slot 1 is review (cap), slot 2 takes new-0
-// and empties the new bucket; the main loop exits and trailing emits rev-1..rev-6.
-in := []domain.DueCard{
-    dueCard("rev-0", ..., t0), ..., dueCard("rev-6", ..., t6),
-    dueCard("new-0", ..., t100),
-}
-
-// Trailing-new: 10N + 2R at 4:1 → slots 1 and 6 go to the review bucket and
-// empty it; the main loop exits and trailing emits new-4..new-9.
-in := []domain.DueCard{
-    dueCard("rev-0", ..., t0), dueCard("rev-1", ..., t1),
-    dueCard("new-0", ..., t100), ..., dueCard("new-9", ..., t109),
-}
-```
+The 80% cap reserves slot 1 for review. With one new card, slot 2 consumes it and the tail emits reviews 1 through 6. With two reviews, slots 1 and 6 consume them and the tail emits new cards 4 through 9. Both ranges use zero-based card indices.
 
 ### Phase zero-value collapses the partition
 
@@ -62,12 +32,7 @@ zero-value fixtures exercises ONLY the new-bucket branch of `partition` —
 the review-bucket branch is never entered, and no interleave path runs at
 all because the review bucket is empty. Any fixture intended to exercise
 the review-bucket path or the interleave loop MUST set
-`Phase: FSRSPhaseReview` (or `Learning` / `Relearning`) explicitly:
-
-```go
-// Exercises review-bucket: required for interleave coverage.
-domain.DueCard{Card: &domain.Card{ID: "next-1"}, Phase: domain.FSRSPhaseReview}
-```
+`Phase: FSRSPhaseReview` (or `Learning` / `Relearning`) explicitly.
 
 **Reference:** `backend/internal/domain/service/due_card_ordering_test.go` —
 `TestInterleave_TrailingReviewAppend` (1N+7R fixture) and

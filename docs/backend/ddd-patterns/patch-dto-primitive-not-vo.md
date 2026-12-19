@@ -23,8 +23,7 @@ struct VO (e.g. `Bio` instead of `*string`) does not add safety here:
   already enforced by the upstream `Parse*` call in the usecase.
 - The repository's `Updates(map)` site takes `any` values and writes them
   verbatim. A struct VO would have to be translated back to `*string` at
-  this site (`if p := bio.Ptr(); p != nil { updates["bio"] = *p }`), adding two
-  lines per field for no semantic gain.
+  this site, adding a pointer check and conversion for each field.
 - The DTO retains its role as a *data carrier* — it does not validate, it
   does not enforce, it just describes the patch.
 
@@ -39,44 +38,15 @@ out (write request to the repository).
 back to `*string` at the patch construction site. That construction site is the
 shared `buildUserProfilePatch` helper in `backend/internal/usecase/user.go`,
 used by both `userUsecase.UpdateUser` (self-service) and
-`adminUserUsecase.EditUser` (admin):
+`adminUserUsecase.EditUser` (admin). The helper validates supplied values,
+translates validation failures, and stores primitive pointers in the patch.
 
-```go
-// backend/internal/usecase/user.go — buildUserProfilePatch
-func buildUserProfilePatch(displayName *string, bio *string) (repository.UserUpdate, *InputValidationInfo, error) {
-    patch := repository.UserUpdate{}
-    if displayName != nil {
-        // ... liftValidationErr / translateDisplayNameErr branch
-        patch.DisplayName = &name
-    }
-    if bio != nil {
-        b, err := domain.ParseBio(bio)
-        if err != nil {
-            // ... liftValidationErr / translateBioErr branch
-        }
-        patch.Bio = b.Ptr()   // <- VO → primitive at the DTO boundary
-    }
-    return patch, nil, nil
-}
-```
-
-The `if bio != nil` guard is the patch contract's "field absent" branch:
-the input field is a `*string` because the input itself is a patch (the GraphQL
-mutation `UpdateProfileInput.Bio` is `*string`). Keeping the same shape on the
-DTO side keeps the translation trivial.
+An omitted bio skips parsing and leaves the patch field nil. Both the
+GraphQL input and the DTO use `*string` to preserve that distinction.
 
 If `UserUpdate.Bio` were retyped to `Bio`, the repository site would have to
-demote it back:
-
-```go
-// HYPOTHETICAL — what the retyping would force at the repository.
-if p := patch.Bio.Ptr(); p != nil {
-    updates["bio"] = *p
-}
-```
-
-…with no validation, no extra safety, just a per-field demote. The primitive
-shape keeps the repository unaware of the VO.
+convert it back for each update without gaining any validation. The
+primitive shape keeps the repository unaware of the VO.
 
 ## What — `CardUpdate.Front` / `CardUpdate.Back`
 
@@ -85,16 +55,7 @@ The same shape applies to `repository.CardUpdate`: `Front` and `Back` are
 passes the parser for each side to `stageCardText`. The callback applies
 the validated `CardText` and returns its string representation.
 
-```go
-// backend/internal/usecase/card_write_helpers.go, stageCardFacePatch excerpt
-frontPatch, info, err = stageCardText(front, domain.ParseCardFront,
-        func(text domain.CardText) (string, error) {
-            if err := target.UpdateFront(text); err != nil {
-                return "", wrapInfraErr(err, wrapPrefix+": update front")
-            }
-            return text.String(), nil
-        })
-```
+See `stageCardFacePatch` in `backend/internal/usecase/card_write_helpers.go`.
 
 `stageCardText` returns a pointer to that string for the patch. An omitted
 side yields a nil pointer and leaves the aggregate unchanged.

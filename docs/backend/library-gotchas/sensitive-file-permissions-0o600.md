@@ -6,15 +6,7 @@
 
 Files written by CLI tools that contain PII must use permission mode `0o600` (owner-read-write only). Using `0o644` (owner-read-write, group-read, other-read) makes the file readable by any process or user on the same system.
 
-```go
-// CORRECT
-if err := os.WriteFile(outPath, data, 0o600); err != nil {
-    return eris.Wrapf(err, "write output file %s", outPath)
-}
-
-// WRONG — world-readable
-if err := os.WriteFile(outPath, data, 0o644); err != nil { ... }
-```
+Include the output path when wrapping write failures.
 
 ## What counts as PII in this codebase
 
@@ -29,15 +21,6 @@ On a shared CI runner or a developer machine with multiple accounts, a file writ
 
 ## Creating parent directories
 
-When the output path may not exist yet, create the parent directory with `0o700` before writing the file:
-
-```go
-if err := os.MkdirAll(filepath.Dir(outPath), 0o700); err != nil {
-    return eris.Wrapf(err, "create output directory")
-}
-if err := os.WriteFile(outPath, data, 0o600); err != nil {
-    return eris.Wrapf(err, "write output file %s", outPath)
-}
-```
+When the output path may not exist yet, create the parent directory with `0o700` before writing the file. Report directory creation failures separately from write failures.
 
 Using `0o700` for the directory (owner-execute only) prevents other users from listing directory contents even if they can guess the path.

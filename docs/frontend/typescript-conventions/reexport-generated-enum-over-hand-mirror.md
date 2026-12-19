@@ -5,12 +5,7 @@
 ## The problem
 
 When a GraphQL schema defines an enum and a component layer needs to type a
-prop or local variable with it, a hand-written mirror is tempting:
-
-```ts
-// frontend/src/components/learn/types.ts — ANTI-PATTERN
-export type LearnDisplayMode = "FLIP_TO_REVEAL" | "ALWAYS_VISIBLE";
-```
+prop or local variable with it, a hand-written mirror is tempting. A local union of the two current `LearnDisplayMode` values duplicates the schema.
 
 This compiles and passes type-checks — for now. The mirror is assignable to
 the codegen-generated union by structural coincidence because the string
@@ -29,23 +24,14 @@ literals happen to match. Two silent failure modes follow:
 
 ## The fix: re-export the generated type
 
-```ts
-// frontend/src/components/learn/types.ts — CORRECT
-export type { LearnDisplayMode } from "@/generated/graphql";
-```
+Use the type-only re-export of `LearnDisplayMode` in `frontend/src/components/learn/types.ts`.
 
 The generated module (`@/generated/graphql`) is not a route client; importing
 from it respects the [type-placement rule](type-placement-in-component-trees.md)
 that low-level UI primitives must not depend on route-level components.
 
 Every consumer that previously imported from `types.ts` continues to work with
-no import-path change:
-
-```ts
-// swipe-card-stack.tsx, learn-client.tsx, learn-client.test.tsx
-import type { LearnDisplayMode } from "@/components/learn/types";
-// LearnDisplayMode resolves to the codegen union — schema is the single source of truth.
-```
+no import-path change.
 
 The re-export also preserves the component layer's JSDoc docblock placement:
 the schema-authored doc comment in `graphql.ts` travels with the type, and
@@ -55,13 +41,7 @@ duplicating prose.
 
 ## When NOT to apply this rule
 
-A type that has no schema counterpart must stay hand-written. The contrast case
-in the same `types.ts` file:
-
-```ts
-// Reveal phase of the active card — local state, no schema counterpart.
-export type LearnCardPhase = "front_only" | "revealed";
-```
+A type that has no schema counterpart must stay hand-written. This applies to `LearnCardPhase` in the same file.
 
 `LearnCardPhase` is pure client state: `"front_only"` and `"revealed"` never
 appear in the GraphQL schema. Re-exporting from `@/generated/graphql` would
@@ -81,8 +61,7 @@ required a manual diffing step that was easy to skip; the re-export approach
 makes the same discovery automatic.
 
 Reference: `frontend/src/components/learn/types.ts` (the re-export),
-`frontend/src/generated/graphql.ts` (the `LearnDisplayMode` string-union type
-at line 63), `frontend/src/components/learn/swipe-card-stack.tsx` and
+`frontend/src/generated/graphql.ts` (the `LearnDisplayMode` string-union type), `frontend/src/components/learn/swipe-card-stack.tsx` and
 `frontend/src/app/learn/[cardgroupId]/learn-client.tsx` (consumers).
 
 Related: [Consume the string-union enum from `@/generated/graphql`, not the

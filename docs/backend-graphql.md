@@ -35,37 +35,9 @@ When renaming a Go type that is referenced in `schema/*.graphql` doc-comments, u
 
 ### `resolver: true` field binding
 
-Mark a field in `gqlgen.yml` as `resolver: true` to make gqlgen generate a dedicated resolver method instead of populating the struct field directly. This is required for cross-aggregate references resolved via DataLoader:
+Mark a field in `gqlgen.yml` as `resolver: true` to make gqlgen generate a dedicated resolver method instead of populating the struct field directly. This is required for cross-aggregate references resolved via DataLoader. See `Card.fields.userCardState` in `backend/gqlgen.yml`.
 
-```yaml
-# gqlgen.yml
-models:
-  Card:
-    fields:
-      userCardState:
-        resolver: true
-```
-
-gqlgen generates a `cardResolver.UserCardState(ctx, obj)` method. The struct field stays in the generated model for JSON marshalling but is left `nil` by the `toCardModel` mapper; the resolver populates it lazily via the per-viewer UserCardFSRS DataLoader. Any resolver that calls a loader must classify the error before returning — bare loader errors lack `extensions.code`. `classifyLoaderErr` (`backend/graph/resolver/helpers.go`) maps a cancelled or deadline-exceeded context to `CANCELLED` and everything else to a labelled `INTERNAL`. The resolver in `backend/graph/resolver/card.resolvers.go`:
-
-```go
-func (r *cardResolver) UserCardState(ctx context.Context, obj *model.Card) (*model.UserCardState, error) {
-    user := auth.UserFrom(ctx)
-    if user == nil {
-        return nil, gqlerr.Unauthenticated()
-    }
-    loaders := loader.For(ctx)
-    if loaders == nil || loaders.UserCardFSRS == nil {
-        return nil, gqlerr.Internal(ctx, eris.New("loader: user card fsrs loader not installed for /query"))
-    }
-    ucs, err := loaders.UserCardFSRS.Load(ctx, obj.ID)()
-    if err != nil {
-        return nil, classifyLoaderErr(ctx, err, "resolver: user card state")
-    }
-    ucs = domain.UserCardFSRSOrNew(ucs, domain.UserID(user.Sub), obj.ID, obj.CreatedAt)
-    return toUserCardStateModel(ucs), nil
-}
-```
+gqlgen generates a `cardResolver.UserCardState(ctx, obj)` method. The struct field stays in the generated model for JSON marshalling but is left `nil` by the `toCardModel` mapper; the resolver populates it lazily via the per-viewer UserCardFSRS DataLoader. Any resolver that calls a loader must classify the error before returning — bare loader errors lack `extensions.code`. `classifyLoaderErr` (`backend/graph/resolver/helpers.go`) maps a cancelled or deadline-exceeded context to `CANCELLED` and everything else to a labelled `INTERNAL`. In `backend/graph/resolver/card.resolvers.go`, `cardResolver.UserCardState` rejects anonymous callers, reports missing loader wiring as an internal error and synthesizes initial state for an unseen card.
 
 ### Resolver field-name collision
 
@@ -73,13 +45,7 @@ For every type that has at least one field resolver (`resolver: true` in `gqlgen
 
 ### `Time` scalar binding
 
-`gqlgen.yml` binds the `Time` scalar to `github.com/99designs/gqlgen/graphql.Time`, which wraps `time.Time` with RFC-3339 marshalling. No custom scalar implementation is needed:
-
-```yaml
-models:
-  Time:
-    model: github.com/99designs/gqlgen/graphql.Time
-```
+`gqlgen.yml` binds the `Time` scalar to `github.com/99designs/gqlgen/graphql.Time`, which wraps `time.Time` with RFC-3339 marshalling. No custom scalar implementation is needed.
 
 ### Why `graph/model/doc.go` exists
 
@@ -97,15 +63,11 @@ gqlgen deletes `graph/model/models_gen.go` at the start of every run before rege
 
 ### Returning GraphQL errors from resolvers
 
-Use `*gqlerror.Error` (from `github.com/vektah/gqlparser/v2/gqlerror`) as the error type returned from resolvers and usecases. It is the only type that gqlgen's transport layer encodes into the `{"errors":[...]}` envelope. Plain `errors.New(...)` values are also transported, but they lose the ability to carry `extensions` (e.g. `code`, `field`). `errors.Is`/`errors.As` work on `*gqlerror.Error` as usual.
+Resolvers translate usecase errors to `*gqlerror.Error` (from `github.com/vektah/gqlparser/v2/gqlerror`) to carry structured extensions in the GraphQL response. Plain `errors.New(...)` values are also transported, but they lose the ability to carry `extensions` (e.g. `code`, `field`). `errors.Is`/`errors.As` work on `*gqlerror.Error` as usual.
 
 ### `me` query and `updateProfile` mutation
 
-Both operations require an authenticated caller. When `auth.UserFrom(ctx)` returns `nil` (no valid JWT), the usecase layer returns a `*gqlerror.Error` with `extensions.code = "UNAUTHENTICATED"`. gqlgen translates this into the standard GraphQL error envelope:
-
-```json
-{ "errors": [{ "message": "unauthenticated", "extensions": { "code": "UNAUTHENTICATED" } }], "data": null }
-```
+Both operations require an authenticated caller. When `auth.UserFrom(ctx)` returns `nil` (no valid JWT), the usecase returns an authentication error. The resolver maps it through `FromUsecaseError` in `backend/internal/gqlerr/from_usecase.go`. The GraphQL response includes the message `unauthenticated` and the extension code `UNAUTHENTICATED`.
 
 `data` is `null` — not omitted — because the field is non-nullable in the schema.
 
@@ -141,44 +103,14 @@ Resolvers are intentionally thin: extract `model.UpdateProfileInput`, map it to 
 
 ### DI pattern
 
-`backend/graph/resolver/resolver.go` holds:
+In `backend/graph/resolver/resolver.go`, `Resolver` stores usecase dependencies with a `UC` suffix to avoid collisions with field resolver methods.
 
-```go
-type Resolver struct {
-    UserUC      usecase.UserUsecase       // "UC" suffix avoids collision with resolver methods
-    CardgroupUC usecase.CardgroupUsecase
-    CardUC      usecase.CardUsecase       // (e.g. the Card() field resolver)
-    // ... plus LearnUC, SwipeUC, CardImportUC, AdminUserUC,
-    //     AdminRoleUC, LastViewedCardgroupUC — see resolver.go for the full set.
-}
-```
-
-`cmd/server/main.go::run()` constructs each usecase with its real dependency
+`buildResolver` in `backend/cmd/server/main.go` constructs each usecase with its real dependency
 shape (a `*gorm.DB` and/or one or more repositories, a service, and a
-`*slog.Logger`), then hands them all to `resolver.NewResolver`. The constructor
-signatures are wider than this overview shows — read `cmd/server/main.go` for
-the authoritative argument lists:
-
-```go
-userRepo      := repository.NewUserRepository(db.GORM)
-cardgroupRepo := repository.NewCardgroupRepository(db.GORM)
-cardRepo      := repository.NewCardRepository(db.GORM)
-userRoleRepo  := repository.NewUserRoleRepository(db.GORM)
-// ... additional repositories, authSvc, adminGate, etc.
-
-userUC      := usecase.NewUserUsecase(db.GORM, userRepo, userRoleRepo, authSvc, logger)
-cardgroupUC := usecase.NewCardgroupUsecase(db.GORM, cardgroupRepo, userRoleRepo)
-cardUC      := usecase.NewCardUsecase(cardRepo, cardgroupRepo, logger)
-// ... swipeUC, cardImportUC, adminUserUC, adminRoleUC, lastViewedCardgroupUC, learnUC
-
-resolvers := resolver.NewResolver(
-    userUC, cardgroupUC, cardUC, swipeUC, cardImportUC,
-    adminUserUC, adminRoleUC, lastViewedCardgroupUC, learnUC,
-)
-```
+`*slog.Logger`), then hands them all to `resolver.NewResolver`. See `buildResolver` for the complete constructor arguments and wiring order.
 
 Adding a new feature: build a usecase, add a field to `Resolver` (and a
-parameter to `NewResolver`), wire it in `run()`. See [Resolver field-name collision](#resolver-field-name-collision) if the entity's GraphQL type has (or will get) a field resolver.
+parameter to `NewResolver`), wire it in `buildResolver`. See [Resolver field-name collision](#resolver-field-name-collision) if the entity's GraphQL type has (or will get) a field resolver.
 
 ### Aggregate boundary policy
 
@@ -359,29 +291,7 @@ The resolver layer for these operations lives in `backend/graph/resolver/card_im
 
 **Schema docstrings describe result semantics, not parser mechanics.** A docstring like `"""Null when the parser rejected the line before extracting front/back"""` ties the documentation to a specific implementation path. Prefer result-oriented phrasing: `"""Absent (null) for syntax errors, where front/back were never extracted"""`. Result-oriented docstrings stay accurate when the implementation evolves; mechanism-oriented docstrings rot as soon as the code path changes.
 
-**Schema descriptions document error semantics as a client contract.** When a query or mutation can return well-known error codes, declare them in the field description so client implementors do not have to read the resolver source to discover the failure modes. `learnNextDueCards` is the canonical example:
-
-```graphql
-"""
-Next batch of cards for a learning session: never-seen cards, newest-added first,
-interleaved with review cards at the caller's own `User.newCardRatio` setting
-(see `updateNewCardRatio`), which defaults to 1/5 — one new card per five
-slots — until the caller changes it. Slots are filled by largest-remainder
-distribution, so the ratio holds on every prefix rather than only on whole
-cycles: any `limit` yields the nearest whole number of new cards to
-`limit * numerator / denominator`, but never more than 80% of `limit` while
-review cards remain, subject to how many of each kind are due.
-The review side is every card whose due time falls before the end of today's
-JST learn day, served highest FSRS retrievability first (the cards most likely
-to still be remembered come first). Cards already reviewed today (JST) or on
-the current UTC date are excluded from the review group.
-Returns an empty list when the cardgroup has no eligible cards.
-Limit defaults to 20 (clamped to 100). Returns UNAUTHENTICATED if the caller does not own
-the cardgroup; BAD_USER_INPUT if the cardgroup does not exist.
-A limit of zero, a negative limit, and an explicit null are all treated as omitted and fall back to the default.
-"""
-learnNextDueCards(cardgroupId: ID!, limit: Int = 20): [Card!]!
-```
+**Schema descriptions document error semantics as a client contract.** When a query or mutation can return well-known error codes, declare them in the field description so client implementors do not have to read the resolver source to discover the failure modes. See `learnNextDueCards` in `schema/card.graphql` for the queue ordering, review exclusions, limit defaults and authorization contract.
 
 The description is the contract, not a comment. It covers: normal return shape
 (empty list for caught-up state), clamping behaviour, the degenerate-limit fallback,
@@ -414,32 +324,14 @@ separate `SELECT` statements. DataLoader collapses those into a single
 `backend/internal/loader/` exposes a per-request `Loaders` struct. Production
 wiring uses `loader.Middleware(...)`, which also builds the per-viewer
 `UserCardFSRS` loader from the authenticated viewer. The middleware is
-registered on the `/query` group after `authMW`:
-
-```go
-q := e.Group("/query", authMW, loader.Middleware(
-    userRepo, userRoleRepo, cardgroupRepo, cardRepo,
-    userPreferenceRepo, userCardFSRSRepo,
-))
-```
+registered on the `/query` group after `authMW`. See `newRouter` in `backend/cmd/server/main.go` for the repository dependencies.
 
 `Middleware` reads the authenticated viewer from the request context and builds a
 `UserCardFSRS` loader scoped to that viewer.
 
 A fresh `Loaders` instance is created for every request so the per-request
 cache never bleeds across authenticated users. Resolvers pull it out of `ctx`
-(`cardResolver.Cardgroup` in `backend/graph/resolver/card.resolvers.go`):
-
-```go
-loaders, gqlErr := loadersOrInternal(ctx)
-if gqlErr != nil {
-    return nil, gqlErr
-}
-cg, err := loaders.Cardgroup.Load(ctx, obj.CardgroupID)()
-if err != nil {
-    return nil, classifyLoaderErr(ctx, err, "resolver: cardgroup")
-}
-```
+(`cardResolver.Cardgroup` in `backend/graph/resolver/card.resolvers.go`).
 
 `loader.For` returns `nil` when the middleware was not installed. Resolvers
 therefore go through `loadersOrInternal` (`backend/graph/resolver/helpers.go`),
@@ -486,7 +378,7 @@ batch timer expires. Keep `t.Parallel()` in the outer test.
 
 **Why:** Raw `&gqlerror.Error{...}` literals scattered across resolvers and
 usecases make `extensions.code` values inconsistent and hard to grep. The
-`gqlerr` package centralises them behind three typed constructors.
+`gqlerr` package centralises them behind typed constructors.
 
 | Helper | `extensions.code` | Notes |
 |---|---|---|
@@ -498,22 +390,9 @@ usecases make `extensions.code` values inconsistent and hard to grep. The
 
 **Logging convention.** `Internal(ctx, err)` and `Cancelled(ctx, err)` are the constructors that log — `Internal` at ERROR via `logging.LogError` (server bugs must surface), `Cancelled` at WARN via `logging.LogWarn` (client cancellation should not page the operator but the eris chain is still useful). The 4xx constructors (`Unauthenticated`, `BadUserInput`, `NewForbidden`) deliberately do **not** log: they describe expected client-side faults, and emitting an ERROR/WARN line on every malformed request would drown the signal. Call sites that want 401/403/400 observability must log themselves before constructing the error using `logging.LogWarn` so the `error_chain` JSON shape stays consistent with `Cancelled` and `auth/middleware.go` `reject()`.
 
-Usage in the usecase layer:
+At the resolver boundary, use `FromUsecaseError` in `backend/internal/gqlerr/from_usecase.go` to distinguish missing authentication, field-specific validation failures and internal repository errors.
 
-```go
-if user == nil {
-    return nil, gqlerr.Unauthenticated()
-}
-if n > domain.DisplayNameMax {
-    return nil, gqlerr.BadUserInput("displayName",
-        fmt.Sprintf("displayName must be at most %d characters", domain.DisplayNameMax))
-}
-if err := repo.Update(ctx, id, patch); err != nil {
-    return nil, gqlerr.Internal(ctx, err)
-}
-```
-
-**Do not** write `&gqlerror.Error{Extensions: map[string]any{"code": "..."}}` in
+**Do not** construct GraphQL errors with inline extension maps in
 resolvers or usecases. The `Code` type in `gqlerr` is a string alias that
 makes ad-hoc code strings a compile error, and grep should always return zero
 raw `gqlerror.Error` literals outside the `gqlerr` package itself.
@@ -534,11 +413,7 @@ the production surface.
 calls. A fixed limit caps the worst-case DB load without per-field tuning.
 
 The gqlgen `extension.FixedComplexityLimit(100)` extension is registered
-inside `newGraphQLServer`:
-
-```go
-srv.Use(extension.FixedComplexityLimit(100))
-```
+inside `newGraphQLServer` in `backend/cmd/server/main.go`.
 
 Each scalar field costs 1 point by default. When a query exceeds 100 points,
 gqlgen rejects it during validation and returns an HTTP 200 with an

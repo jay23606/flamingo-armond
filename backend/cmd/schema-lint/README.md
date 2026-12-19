@@ -13,7 +13,7 @@ promotion checklist and design rationale.
 
 Run from `backend/`:
 
-```
+```bash
 go run ./cmd/schema-lint
 ```
 

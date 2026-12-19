@@ -22,25 +22,7 @@ produces typed variants the client can switch on safely.
 
 Declare the error type with `implements UserError` (the existing `UserError`
 interface declared in `schema/schema.graphql`) so all business-error types
-share a `message: String!` field:
-
-```graphql
-interface UserError {
-  message: String!
-}
-
-type CardDuplicateFrontError implements UserError {
-  message: String!
-  existingCardId: ID!
-  existingBack: String!
-}
-
-type CreateCardSuccess {
-  card: Card!
-}
-
-union CreateCardResult = CreateCardSuccess | CardDuplicateFrontError
-```
+share a `message: String!` field. See `UserError` in `schema/schema.graphql` and `CreateCardResult` in `schema/card.graphql`.
 
 Adding a new variant to an existing union is non-breaking for clients that
 handle unrecognised `__typename` values with a `default` branch. Removing a
@@ -52,21 +34,7 @@ The usecase returns a **usecase-owned outcome type** and MUST NOT import
 `backend/graph/model`. The layering rule: the graph package depends on the
 usecase package, never the reverse.
 
-```go
-// CreateCardOutcome is the usecase-level result. Exactly one of Card or
-// Duplicate is non-nil.
-type CreateCardOutcome struct {
-    Card      *domain.Card
-    Duplicate *DuplicateCardInfo
-}
-
-// DuplicateCardInfo identifies the existing card that collided with the
-// (cardgroup_id, front) unique index.
-type DuplicateCardInfo struct {
-    ExistingID   string
-    ExistingBack string
-}
-```
+In `backend/internal/usecase/card.go`, exactly one field of `CreateCardOutcome` is populated. A collision on the cardgroup and front yields `DuplicateCardInfo` with the existing card ID and back text. Success yields the new card.
 
 The duplicate case is a typed value, not an `error`. Returning it as data
 (rather than wrapping it in `gqlerr.BadUserInput`) is what allows the resolver
@@ -76,27 +44,7 @@ to map it to a union variant instead of a top-level error entry.
 
 The resolver maps `CreateCardOutcome` to the GraphQL union. The second return
 value (`error`) is reserved for real failures — auth, internal, validation
-errors that should NOT produce union variants:
-
-```go
-func (r *mutationResolver) CreateCard(ctx context.Context, input model.NewCardInput) (model.CreateCardResult, error) {
-    outcome, err := r.CardUC.Create(ctx, usecase.CreateCardInput{...})
-    if err != nil {
-        return nil, err
-    }
-    if outcome.Duplicate != nil {
-        return model.CardDuplicateFrontError{
-            Message:        "A card with this front already exists in this cardgroup",
-            ExistingCardID: outcome.Duplicate.ExistingID,
-            ExistingBack:   outcome.Duplicate.ExistingBack,
-        }, nil
-    }
-    if outcome.Card == nil {
-        return nil, gqlerr.Internal(ctx, eris.New("resolver: CreateCardOutcome has no variant set"))
-    }
-    return model.CreateCardSuccess{Card: toCardModel(outcome.Card)}, nil
-}
-```
+errors that should NOT produce union variants. In `backend/graph/resolver/card.resolvers.go`, `CreateCard` converts these through `gqlerr.FromUsecaseError`, maps duplicates to `CardDuplicateFrontError` and returns `CreateCardSuccess` for a created card.
 
 The exhaustiveness guard (`outcome.Card == nil`) converts an unset outcome into
 an internal error rather than silently returning `nil, nil`, which GraphQL
@@ -104,34 +52,9 @@ serialises as a null result and confuses clients.
 
 ## Frontend — query and branching
 
-The mutation selection set requests `__typename` plus per-variant inline fragments:
+The mutation selection set requests `__typename` plus per-variant inline fragments. See `CreateCard` in `frontend/src/features/cards/documents.ts`.
 
-```graphql
-mutation CreateCard($input: NewCardInput!) {
-  createCard(input: $input) {
-    __typename
-    ... on CreateCardSuccess {
-      card { id front back due state cardgroupId }
-    }
-    ... on CardDuplicateFrontError {
-      message
-      existingCardId
-      existingBack
-    }
-  }
-}
-```
-
-Branch on `__typename`, never on `extensions.code`:
-
-```ts
-const payload = result.data?.createCard;
-if (payload?.__typename === "CardDuplicateFrontError") {
-  // render "overwrite?" dialog using payload.existingCardId / payload.existingBack
-  return;
-}
-// happy path: payload.__typename === "CreateCardSuccess"
-```
+Branch on `__typename`, never on `extensions.code`. Use the duplicate’s existing ID and back text for the overwrite prompt. Continue the success flow only for `CreateCardSuccess`.
 
 The `extensions.code` / `extensions.reason` approach is not needed when the
 discriminator comes directly from the schema. Do not add extension-code parsing

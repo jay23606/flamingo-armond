@@ -8,13 +8,7 @@ Two envelopes exist. Mutable-key connections use v2; cards also use v2 to share 
 
 ## v1 envelope format
 
-The v1 envelope carries only the entity id:
-
-```
-v1:<RawURLBase64(entityUUID)>
-```
-
-where `RawURLBase64` is `encoding/base64.RawURLEncoding` — no padding characters (`=`), URL-safe alphabet (`-` and `_` instead of `+` and `/`).
+In `backend/internal/cursor/cursor.go`, `Encode` prefixes the encoded entity ID with `v1:`. It uses `encoding/base64.RawURLEncoding` — no padding characters (`=`), URL-safe alphabet (`-` and `_` instead of `+` and `/`).
 
 Example: entity UUID `f47ac10b-58cc-4372-a567-0e02b2c3d479` encodes to
 `v1:ZjQ3YWMxMGItNThjYy00MzcyLWE1NjctMGUwMmIyYzNkNDc5`.
@@ -23,11 +17,7 @@ Because the payload is id-only, the server must re-read the row at serve time to
 
 ## v2 envelope format
 
-The v2 envelope additionally carries the ordering the page was served under plus the ordering-key value the row held at that moment:
-
-```
-v2:<RawURLBase64(JSON{"i":id,"o":orderBy,"d":direction,"k":orderKey})>
-```
+In `backend/internal/cursor/cursor.go`, `EncodeV2` prefixes the URL-safe, unpadded Base64 encoding of a JSON object with `v2:`. The object records the page ordering and the row’s ordering key at the time the page was served.
 
 - `i` — the raw entity id, as in v1.
 - `o` / `d` — opaque sort key and direction tokens. Each connection defines its ordering once as a `repository.PageOrder`. The repository derives SQL from that value, and the usecase maps it to stable v2 tokens with `cursorOrderingOf`. Renaming a database column leaves these tokens unchanged.

@@ -50,8 +50,7 @@ style a constructive action (Save, Create, Login, Import, Publish) with `destruc
 
 Danger is expressed at two emphasis levels:
 
-- **Trigger** — `variant="destructiveGhost"` (`bg-transparent text-destructive
-  hover:bg-destructive/10`) + a `Trash2` icon. Red text, transparent, faint red hover —
+- **Trigger** — `variant="destructiveGhost"` + a `Trash2` icon. Red text, transparent, faint red hover —
   **never** a filled red row. The trigger only opens the confirm. Where the trigger stands
   alone with no interactive neighbours (a Danger-zone section, a selection toolbar), use
   `variant="destructiveOutline"` — the same transparent red plus a `border-destructive/45`

@@ -8,58 +8,15 @@ This is deterministic: any rogue goroutine produces an immediate `t.Fatal`. A `t
 
 ## Stub skeleton
 
-The stub below is a hypothetical notifier, not a production type.
-
-```go
-type stubNotifier struct {
-    mu     sync.Mutex
-    calls  []notifyCall
-    err    error
-    called chan struct{} // nil in tests that do not need synchronization
-}
-
-func (s *stubNotifier) Notify(_ context.Context, payload string) error {
-    s.mu.Lock()
-    s.calls = append(s.calls, notifyCall{payload})
-    s.mu.Unlock()
-    if s.called != nil {
-        close(s.called) // safe: each test initializes a fresh channel
-    }
-    return s.err
-}
-```
+For a hypothetical notifier, record each call under a mutex. Release the lock before closing the optional notification channel, then return the configured error.
 
 ## Negative assertion (must NOT be called)
 
-```go
-stub := &stubNotifier{called: make(chan struct{})}
-
-// ... exercise the code under test ...
-
-select {
-case <-stub.called:
-    t.Fatal("notifier should not be invoked")
-case <-time.After(50 * time.Millisecond):
-    // ok: no call observed within the window
-}
-```
+Fail immediately on notification. A 50 ms timeout means only that no call was observed during that window.
 
 ## Positive assertion (must be called)
 
-The same `chan struct{}` does double duty for the positive case — block until the goroutine fires or the timeout expires:
-
-```go
-stub := &stubNotifier{called: make(chan struct{})}
-
-// ... exercise the code under test ...
-
-select {
-case <-stub.called:
-    // ok: method was called
-case <-time.After(2 * time.Second):
-    t.Fatal("expected Notify call within timeout")
-}
-```
+The same `chan struct{}` does double duty for the positive case — pass when the channel closes and fail if it remains open for the full timeout, for instance two seconds.
 
 ## Close-once safety
 

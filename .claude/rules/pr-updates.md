@@ -10,23 +10,10 @@ When rewriting PR titles or bodies, always:
 
 ## Why `--body-file` over HEREDOC
 
-HEREDOC bodies repeatedly leak literal backslashes (`\n`, `\\\``) into rendered PR bodies because the shell, `gh`, and Markdown each have their own escape rules and the layers compose unpredictably. Writing the body to a file (e.g. `/tmp/pr-body.md`) and passing `--body-file` bypasses every shell-escape layer — what's in the file is what GitHub renders.
+HEREDOC bodies repeatedly leak literal backslashes before newlines or backticks into rendered PR bodies because the shell, `gh`, and Markdown each have their own escape rules and the layers compose unpredictably. Writing the body to a file (e.g. `/tmp/pr-body.md`) and passing `--body-file` bypasses every shell-escape layer — what's in the file is what GitHub renders.
 
 ```bash
-# Correct
-cat > /tmp/pr-body.md <<'TEMPLATE'
-## Summary
-...
-
-Closes #42
-TEMPLATE
 gh pr edit 123 --title "feat(scope): short title" --body-file /tmp/pr-body.md
-
-# Incorrect — escape bugs leak into rendered body
-gh pr edit 123 --body "$(cat <<'EOF'
-...
-EOF
-)"
 ```
 
-The `'TEMPLATE'` quoting on the heredoc opener is still important for the file-write step (it prevents `$VAR` expansion in the file content), but the failure mode this rule guards against is the second invocation, where the body is piped through another layer of shell quoting on its way to `gh`.
+If you use a heredoc to write the temporary file, quote its delimiter to prevent variable expansion. Pass the file path directly to `gh`. Substituting the heredoc into an inline body argument adds another layer of shell quoting and risks leaking escape characters.

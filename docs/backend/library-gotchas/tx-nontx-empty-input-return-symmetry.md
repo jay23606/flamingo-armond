@@ -4,27 +4,6 @@
 
 When a repository exposes both `FindXxx` and `FindXxxTx` variants that accept a slice key, both must return the **same empty container** (not `nil`) when the input slice is empty. Asymmetric returns invite nil-check drift downstream: a caller that branches on `result == nil` vs `len(result) == 0` produces different behavior depending on which variant it called.
 
-```go
-// Correct — both variants return an empty map, never nil.
-func (r *userCardFSRSRepo) FindByUserAndCardIDs(
-    ctx context.Context, userID string, cardIDs []string,
-) (map[string]*domain.UserCardFSRS, error) {
-    if len(cardIDs) == 0 {
-        return map[string]*domain.UserCardFSRS{}, nil
-    }
-    // ...
-}
-
-func (r *userCardFSRSRepo) FindByUserAndCardIDsTx(
-    ctx context.Context, tx *gorm.DB, userID string, cardIDs []string,
-) (map[string]*domain.UserCardFSRS, error) {
-    if len(cardIDs) == 0 {
-        return map[string]*domain.UserCardFSRS{}, nil
-    }
-    // ...
-}
-```
-
 ## Why this matters
 
 - **Nil-check drift.** A `nil` map and an empty map both read as the zero value for unknown keys, so most callers tolerate either. But a single defensive `if result == nil` branch — added later by a different author — silently diverges between the Tx and non-Tx variants. The asymmetry is invisible at the call site and only surfaces as a behavioral difference in production.
@@ -33,36 +12,7 @@ func (r *userCardFSRSRepo) FindByUserAndCardIDsTx(
 
 ## How to test the contract
 
-Add a `_EmptySlice` test for each variant. The non-Tx test calls the method directly; the Tx test wraps the call in a `Transaction` callback:
-
-```go
-func TestUserCardFSRSRepository_FindByUserAndCardIDs_EmptySlice(t *testing.T) {
-    t.Parallel()
-    ctx := context.Background()
-    ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
-
-    got, err := ucsRepo.FindByUserAndCardIDs(ctx, "00000000-0000-0000-0000-000000000001", nil)
-    require.NoError(t, err)
-    require.NotNil(t, got)  // load-bearing: pins the empty-map contract
-    require.Empty(t, got)
-}
-
-func TestUserCardFSRSRepository_FindByUserAndCardIDsTx_EmptySlice(t *testing.T) {
-    t.Parallel()
-    ctx := context.Background()
-    ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
-
-    var got map[string]*domain.UserCardFSRS
-    err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-        var inner error
-        got, inner = ucsRepo.FindByUserAndCardIDsTx(ctx, tx, "00000000-0000-0000-0000-000000000001", nil)
-        return inner
-    })
-    require.NoError(t, err)
-    require.NotNil(t, got)  // load-bearing: pins the empty-map contract
-    require.Empty(t, got)
-}
-```
+Add an `_EmptySlice` test for each variant with nil input. Call the non-Tx method directly. Run the Tx method inside a `Transaction` callback and propagate its error. In both tests, check for success and require a non-nil, empty result.
 
 `require.NotNil` is the load-bearing assertion. `require.Empty` alone tolerates `nil`.
 

@@ -4,26 +4,7 @@
 
 ## The two formulas
 
-**`steps.go` defines two non-equivalent elapsed-day formulas.** In
-go-fsrs/v4 v4.0.0, their implementations are:
-
-```go
-func dateDiffInDays(last, cur time.Time) uint64 {
-	lr := last.UTC()
-	utc1 := time.Date(lr.Year(), lr.Month(), lr.Day(), 0, 0, 0, 0, time.UTC)
-	n := cur.UTC()
-	utc2 := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC)
-	hours := utc2.Sub(utc1).Hours()
-	if hours < 0 {
-		return 0
-	}
-	return uint64(math.Floor(hours / 24))
-}
-
-func dateDiffRaw(last, cur time.Time) float64 {
-	return math.Floor(cur.Sub(last).Hours() / 24)
-}
-```
+**`steps.go` defines two non-equivalent elapsed-day formulas.** In go-fsrs/v4 v4.0.0, `dateDiffInDays` counts UTC midnight boundaries and clamps negative differences to zero. `dateDiffRaw` rounds the elapsed duration down to whole 24-hour periods without that clamp.
 
 `Scheduler.elapsedDays` in `scheduler.go` calls `dateDiffInDays` for the
 review-scheduling path reached from `FSRS.Next` and `FSRS.Repeat` in `fsrs.go`.
@@ -51,11 +32,7 @@ applied the resulting stability change.
 ## The Z3 relationship
 
 **The mismatch is bounded and predictable for ordered reviews.** Z3 proves the
-relationship between `dateDiffInDays` and `dateDiffRaw` in `steps.go` exactly:
-
-```text
-0 <= calendar - raw <= 1
-```
+relationship between `dateDiffInDays` and `dateDiffRaw` in `steps.go` exactly. The calendar count equals the raw count or exceeds it by one.
 
 The difference is 1 if and only if the review's UTC time-of-day precedes the
 previous review's UTC time-of-day; otherwise it is 0. This follows from
@@ -100,12 +77,7 @@ rather than treating zero scheduling credit as a safe repeat.
 
 **The raw interval conversion is the identity only when
 `RequestRetention == 0.9`.** `stabilityToInterval` and
-`Parameters.decayAndFactor` in `arithmetic.go` define:
-
-```text
-stabilityToInterval(s, R) = s / factor * (R^(1/decay) - 1)
-factor = 0.9^(1/decay) - 1
-```
+`Parameters.decayAndFactor` in `arithmetic.go` scale stability by a ratio. Raise the requested retention and the reference retention (0.9) to the reciprocal of the decay parameter, subtract one from each, then divide the first result by the second.
 
 At `R = 0.9`, the factor cancels for any decay, so the raw interval equals
 stability exactly. Z3 proves the identity, and a numeric replay over

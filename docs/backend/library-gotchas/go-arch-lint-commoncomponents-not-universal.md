@@ -8,21 +8,7 @@ implicitly importable by every other component without an explicit
 "cross-cutting" (`logging`, `telemetry`, `cursor`) — must be listed explicitly
 in the `mayDependOn` of each component that imports it.
 
-```yaml
-# Correct: only generated DTOs in commonComponents
-commonComponents:
-  - graph_generated
-  - graph_model
-
-deps:
-  # Each component that uses logging must say so explicitly:
-  auth:               { mayDependOn: [logging, repository] }
-  handler_notionsync: { mayDependOn: [logging, notion, usecase] }
-
-  # A component that does NOT list logging cannot import it, even though
-  # logging "feels" cross-cutting:
-  cursor:             { anyVendorDeps: true }   # no logging here — intentional
-```
+In `backend/.go-arch-lint.yml`, `commonComponents` contains only `graph_generated` and `graph_model`. The vendor dependency permission for `cursor` does not grant access to internal logging.
 
 ## Why this matters
 

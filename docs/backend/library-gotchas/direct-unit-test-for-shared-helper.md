@@ -13,29 +13,7 @@ whose generator reaches every edge in the checklist below.
 
 ## Example: `TrimAndDetect`
 
-```go
-func TestTrimAndDetect_Property_TrimsOnlyOverflow(t *testing.T) {
-    t.Parallel()
-    rapid.Check(t, func(t *rapid.T) {
-        items := rapid.SliceOfN(rapid.Int(), 0, 30).Draw(t, "items")
-        if rapid.IntRange(0, 9).Draw(t, "nil") == 0 {             // nil one draw in ten
-            items = nil
-        }
-        want := rapid.IntRange(-3, 35).Draw(t, "want")                // covers want<=0, len<want, len==want, len==want+1
-        got, more := TrimAndDetect(items, want)
-        if want > 0 && len(items) > want {
-            require.True(t, more)
-            require.Equal(t, items[:want], got)
-            return
-        }
-        require.False(t, more)
-        require.Equal(t, items == nil, got == nil)
-        require.Equal(t, items, got)
-    })
-}
-```
-
-The full test is in `backend/internal/usecase/page_property_test.go`.
+In `backend/internal/usecase/page_property_test.go`, `TestTrimAndDetect_Property_TrimsOnlyOverflow` generates slices of up to 30 integers, selects nil on one draw in ten and varies the requested size from −3 to 35. Cover nonpositive sizes, underfilled and exact pages, and one extra item. Only overflow with a positive limit should trim the slice and signal more results. Otherwise preserve the input, including nil.
 
 ## Directionality assertion for symmetric helpers
 

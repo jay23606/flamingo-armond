@@ -137,14 +137,7 @@ The `?welcome=1` query parameter makes `/cardgroups/new` (already the cardgroup-
 
 ### Sign-in page layout (`/login`)
 
-`/login` uses a split-screen shell:
-
-```tsx
-<main data-testid="login-grid" className="relative grid h-svh lg:grid-cols-2">
-  <div className="max-lg:hidden ... bg-brand-tint">{/* brand panel */}</div>
-  <div className="flex flex-col">{/* form column: h1, error banner, OAuth button, footer */}</div>
-</main>
-```
+`LoginPage` in `frontend/src/app/login/page.tsx` uses a full-height grid. Large screens show the brand panel beside the form column. Smaller screens hide the panel and retain the heading, error banner, OAuth button and footer.
 
 Three rules apply to any future page that adopts this shell (e.g. `/signup`, `/reset-password`):
 

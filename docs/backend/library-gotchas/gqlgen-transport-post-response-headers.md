@@ -5,15 +5,7 @@
 `transport.POST` is a struct, not an interface. Its `ResponseHeaders http.Header` field
 overrides the default `Content-Type: application/json` header that gqlgen emits for every
 GraphQL POST response. There is no setter method — the field must be populated when the
-struct is constructed and passed to `srv.AddTransport`:
-
-```go
-srv.AddTransport(transport.POST{
-    ResponseHeaders: http.Header{
-        "Content-Type": []string{"application/graphql-response+json; charset=utf-8"},
-    },
-})
-```
+struct is constructed and passed to `srv.AddTransport`. Set the response media type to `application/graphql-response+json; charset=utf-8`.
 
 When `ResponseHeaders` is nil (the zero value), gqlgen falls back to
 `Content-Type: application/json`.
@@ -41,14 +33,7 @@ both exercise the same POST transport configuration as the running server.
 
 ## Integration test assertion
 
-Assert the response header in a dedicated test rather than relying on ad-hoc inspection:
-
-```go
-ct := res.Header.Get("Content-Type")
-if !strings.Contains(ct, "application/graphql-response+json") {
-    t.Errorf("Content-Type = %q, want it to contain application/graphql-response+json", ct)
-}
-```
+Assert the response header in a dedicated test rather than relying on ad-hoc inspection. Check that the content type includes the GraphQL response media type.
 
 `strings.Contains` is intentional: the header value may include `; charset=utf-8`, and
 a strict equality check would break when charset is added or removed.

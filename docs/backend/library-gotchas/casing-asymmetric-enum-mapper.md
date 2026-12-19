@@ -11,8 +11,8 @@ pair of explicit mappers, and the two directions are deliberately asymmetric.
 
 | Layer | Type / values | Source |
 |---|---|---|
-| Domain (persisted) | `domain.LearnDisplayFlipToReveal = "flip_to_reveal"`, `domain.LearnDisplayAlwaysVisible = "always_visible"` | `backend/internal/domain/learn_display_mode.go` |
-| Wire (GraphQL) | `model.LearnDisplayModeFlipToReveal = "FLIP_TO_REVEAL"`, `model.LearnDisplayModeAlwaysVisible = "ALWAYS_VISIBLE"` | `backend/graph/model/models_gen.go`, `schema/learn_display_mode.graphql` |
+| Domain (persisted) | `domain.LearnDisplayFlipToReveal` (`flip_to_reveal`), `domain.LearnDisplayAlwaysVisible` (`always_visible`) | `backend/internal/domain/learn_display_mode.go` |
+| Wire (GraphQL) | `model.LearnDisplayModeFlipToReveal` (`FLIP_TO_REVEAL`), `model.LearnDisplayModeAlwaysVisible` (`ALWAYS_VISIBLE`) | `backend/graph/model/models_gen.go`, `schema/learn_display_mode.graphql` |
 
 Because the underlying strings differ (`flip_to_reveal` ≠ `FLIP_TO_REVEAL`), the
 same-underlying-type pointer cast used for matching-casing newtypes (see
@@ -22,7 +22,7 @@ does **not** apply. Two `switch`-based mappers in
 
 ## Read direction (domain → wire): exhaustive switch with a fail-safe default
 
-`toLearnDisplayModeModel(domain.LearnDisplayMode) model.LearnDisplayMode` is an
+`toLearnDisplayModeModel` is an
 explicit `switch` over every domain value, mirroring the style of
 `toCEFRLevelModel` in the same file — **not** an `if/else` funnel that silently
 coerces unknowns. The `default` arm returns the flip fallback rather than an
@@ -33,7 +33,7 @@ documented inline as deliberately unreachable, not as a guess.
 
 ## Write direction (wire → domain): error on unknown
 
-`fromLearnDisplayModeModel(model.LearnDisplayMode) (domain.LearnDisplayMode, error)`
+`fromLearnDisplayModeModel`
 returns an `eris.Errorf` for any unrecognized value. This is **defense-in-depth**:
 gqlgen's generated `LearnDisplayMode.UnmarshalGQL` already rejects any value not in
 the schema enum before the resolver runs, so the error branch is reachable only via
@@ -49,13 +49,9 @@ is a bug worth surfacing.
 
 ## A table-driven round-trip test pins both casings
 
-A small test asserts `from(to(d)) == d` for every domain member, which catches a
-casing typo in either mapper at test time without a running database:
-
-```go
-got, err := fromLearnDisplayModeModel(toLearnDisplayModeModel(tc.domainMode))
-// require err == nil && got == tc.domainMode for each domain enum member
-```
+Convert each domain member to its wire value and back. Require a successful
+conversion and the original value. This catches casing typos in either
+mapper without a running database.
 
 See `TestLearnDisplayModeMapper_RoundTrip` in
 `backend/graph/resolver/mapper_test.go`. The round-trip is the cheapest guard

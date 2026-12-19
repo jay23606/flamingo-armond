@@ -9,22 +9,7 @@ methods — even tests that never exercise the new usecase.
 
 Instead, declare a local interface in the usecase file that lists only what *this*
 usecase calls. Go's structural typing satisfies the interface automatically without
-any change to the concrete repository:
-
-```go
-// backend/internal/usecase/learn.go
-
-// CardRepoForLearn is the minimal card-repository surface that LearnUsecase needs.
-// The concrete *repository.cardRepo satisfies it automatically.
-type CardRepoForLearn interface {
-    FindDueCardsForUser(ctx context.Context, userID, cardgroupID string, now, reviewedBefore time.Time, limit int) ([]domain.DueCard, error)
-}
-
-// CardgroupRepoForLearn is the minimal cardgroup-repository surface.
-type CardgroupRepoForLearn interface {
-    FindByID(ctx context.Context, id string) (*domain.Cardgroup, error)
-}
-```
+any change to the concrete repository. In `backend/internal/usecase/learn.go`, `CardRepoForLearn` covers due and practice card reads, while `CardgroupRepoForLearn` requires only `FindByID`.
 
 The shared `CardRepository` in `backend/internal/repository/card.go` keeps its full
 surface (`FindByID`, `FindByIDs`, `FindPageByCardgroup`, `FindDueCardsForUser`,
@@ -71,20 +56,7 @@ helper functions**, not just usecase struct fields. When a helper accepts only a
 subset of a repository's surface, declare the interface at the helper's site,
 not at the consumer struct.
 
-Worked example from `backend/internal/usecase/ownership.go`:
-
-```go
-// CardgroupOwnershipFinder is the narrow repo surface ownership checks need.
-type CardgroupOwnershipFinder interface {
-    FindByID(ctx context.Context, id string) (*domain.Cardgroup, error)
-}
-
-func authorizeCardgroupOrBadInput(
-    ctx context.Context,
-    repo CardgroupOwnershipFinder, // narrow, not full repo
-    id, userID string,
-) error { ... }
-```
+In `backend/internal/usecase/ownership.go`, `authorizeCardgroupOrBadInput` accepts `CardgroupOwnershipFinder`, which requires only `FindByID`.
 
 The helper is package-internal but the interface keeps it independently
 mockable, and prevents accidental expansion of the helper's repository

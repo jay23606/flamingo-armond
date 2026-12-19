@@ -15,6 +15,12 @@ L2 architecture and topic docs. Tier conventions: see [`doc-organization.md`](do
 - Re-check inbound references after deletion or rename ([`.claude/rules/scope-discipline.md`](../.claude/rules/scope-discipline.md)).
 - All committed text is English (`language-policy.md`); chat replies in Japanese.
 
+## No code examples
+
+Documentation contains no code examples. The code is the single source of truth.
+Name the file and symbol in backticks instead, without line numbers.
+Commands and diagrams are allowed.
+
 ## Layout
 
 - `docs/frontend/` — frontend topic docs (indexed by `frontend/CLAUDE.md`).

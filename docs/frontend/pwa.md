@@ -44,7 +44,7 @@ The generated `frontend/public/sw.js` is **gitignored** (`.gitignore`) and **exc
 
 ## Next 16 metadata placement
 
-In `frontend/src/app/layout.tsx`, `appleWebApp` belongs in the `metadata` export, but `themeColor` MUST live in a **separate `viewport` export** (`export const viewport: Viewport = { themeColor }`), not inside `metadata`. Next 15+/16 moved `themeColor` (and other viewport fields) out of `Metadata` into `Viewport`; placing it in `metadata` is silently ignored. See the [`Metadata` / `Viewport` import-and-placement entry in `gotchas-encountered.md`](gotchas-encountered.md).
+In `frontend/src/app/layout.tsx`, `appleWebApp` belongs in the `metadata` export, but `themeColor` MUST live in a **separate `viewport` export**, not inside `metadata`. Next 15+/16 moved `themeColor` (and other viewport fields) out of `Metadata` into `Viewport`; placing it in `metadata` is silently ignored. See the [`Metadata` / `Viewport` import-and-placement entry in `gotchas-encountered.md`](gotchas-encountered.md).
 
 ## Registration and the iOS install hint
 
@@ -76,10 +76,10 @@ The app currently renders light-only — no `ThemeProvider` or `prefers-color-sc
 
 Declare the scheme as light in two places, both correct for a light-only app:
 
-- `frontend/src/app/layout.tsx` — sets `colorScheme: "light"` in the `viewport` export, which emits `<meta name="color-scheme" content="light">`. The meta is parsed in `<head>` before first paint, so it governs the pre-paint canvas appearance — the exact interval where the black flash occurs.
-- `frontend/src/app/globals.css` — `:root { color-scheme: light; }`, the CSS-level declaration that keeps the canvas, scrollbars, and form controls light once styles apply.
+- `frontend/src/app/layout.tsx` — sets the light color scheme in the `viewport` export, which emits the corresponding meta tag. The meta is parsed in `<head>` before first paint, so it governs the pre-paint canvas appearance — the exact interval where the black flash occurs.
+- `frontend/src/app/globals.css` — the root color scheme keeps the canvas, scrollbars, and form controls light once styles apply.
 
-This is correct precisely because the app is light-only; it never wants the dark canvas. `frontend/src/app/layout.test.tsx` pins `viewport.colorScheme === "light"` so the meta cannot silently regress.
+This is correct precisely because the app is light-only; it never wants the dark canvas. `frontend/src/app/layout.test.tsx` pins the light viewport color scheme so the meta cannot silently regress.
 
 ### Why not the apple-touch-startup-image
 
@@ -97,31 +97,7 @@ Adding `app/loading.tsx` alone does **not** fix this. `loading.tsx` wraps the `p
 
 The layout now returns `<html><body>` synchronously. Auth identity (`shellUser`, `isAdmin`) is resolved by the middleware and forwarded to the RSC render via request headers, so the layout reads it from a fast in-memory map that Next.js pre-populates before the component runs — no async Supabase await remains in the layout function body.
 
-The layout has a single render path: it reads the forwarded headers via `readAuthContext` and passes the resolved values synchronously into the client `ConditionalShell` wrapper. `ConditionalShell` reads `usePathname()` and decides per route whether to mount the navigation shell — bare `children` (no shell, no nav) on the bare routes `/`, `/login`, `/onboarding`, `/onboarding/start`, `/terms`, and `/privacy` (`/` is bare because it is a redirect-only dispatcher whose shell would merely flash the nav rail before it redirects — see [`routing-topology.md` § "Bare-shell routes (no `AppShell`)"](./routing-topology.md#bare-shell-routes-no-appshell)), the full `AppShell` (plus `AppleInstallHint`) everywhere else. The decision lives in a client component because the server layout does not re-render on soft navigations, so a server-side branch would leave the shell from the previously-rendered route in place (see [`frontend/src/components/conditional-shell.tsx`](../../frontend/src/components/conditional-shell.tsx)):
-
-```tsx
-// frontend/src/app/layout.tsx (simplified)
-const headersList = await headers();
-const auth = readAuthContext(headersList);
-const shellUser = auth.status === "authenticated" ? { email: auth.email } : null;
-const isAdmin = auth.status === "authenticated" && auth.isAdmin;
-
-// ...
-<body suppressHydrationWarning>
-  <NextIntlClientProvider>
-    <Providers nonce={nonce}>
-      {/* Client wrapper: mounts AppShell (+ AppleInstallHint) only on
-          full-shell routes; renders bare children on /login, /onboarding,
-          /terms, /privacy. */}
-      <ConditionalShell user={shellUser} isAdmin={isAdmin}>
-        {children}
-      </ConditionalShell>
-    </Providers>
-  </NextIntlClientProvider>
-  <SpeedInsights />
-  <SwRegister />
-</body>
-```
+The layout has a single render path: it reads the forwarded headers via `readAuthContext` and passes the resolved values synchronously into the client `ConditionalShell` wrapper. `ConditionalShell` reads `usePathname()` and decides per route whether to mount the navigation shell — bare `children` (no shell, no nav) on the bare routes `/`, `/login`, `/onboarding`, `/onboarding/start`, `/terms`, and `/privacy` (`/` is bare because it is a redirect-only dispatcher whose shell would merely flash the nav rail before it redirects — see [`routing-topology.md` § "Bare-shell routes (no `AppShell`)"](./routing-topology.md#bare-shell-routes-no-appshell)), the full `AppShell` (plus `AppleInstallHint`) everywhere else. The decision lives in a client component because the server layout does not re-render on soft navigations, so a server-side branch would leave the shell from the previously-rendered route in place (see [`frontend/src/components/conditional-shell.tsx`](../../frontend/src/components/conditional-shell.tsx)). Only authenticated sessions supply a user email and can enable admin navigation.
 
 The layout returns `<html><body>` synchronously because auth state is read from request headers set by middleware before the RSC render; no streaming-blocking await remains in the layout. The page skeleton streams immediately on every navigation.
 

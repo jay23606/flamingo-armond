@@ -13,40 +13,13 @@ test regression.
 
 ## The pattern
 
-Introduce a package-private `var` that holds the real function. Tests swap it
-via `t.Cleanup`; production code is unchanged.
+In `backend/internal/domain/ids.go`, `NewID` calls the private `newV7`
+variable, which defaults to `uuid.NewV7`. On failure it returns an empty ID
+and wraps the error with the operation name.
 
-```go
-// newV7 is the indirection seam for tests; production code calls uuid.NewV7.
-var newV7 = uuid.NewV7
-
-func NewID() (string, error) {
-    id, err := newV7()
-    if err != nil {
-        return "", eris.Wrap(err, "domain: new uuid v7")
-    }
-    return id.String(), nil
-}
-```
-
-Test:
-
-```go
-// Swaps the package-level seam to simulate crypto/rand unavailability;
-// must not run in parallel because it mutates a package-level variable.
-t.Run("failure path: wrap prefix present in error chain", func(t *testing.T) {
-    orig := newV7
-    newV7 = func() (uuid.UUID, error) {
-        return uuid.UUID{}, errors.New("rand: unavailable")
-    }
-    t.Cleanup(func() { newV7 = orig })
-
-    _, err := NewID()
-    require.Error(t, err)
-    require.True(t, strings.Contains(err.Error(), "domain: new uuid v7"),
-        "error chain must contain wrap prefix %q, got: %v", "domain: new uuid v7", err)
-})
-```
+In `backend/internal/domain/ids_test.go`, `TestNewID` saves the original
+function, substitutes a stub that simulates unavailable randomness and registers
+`t.Cleanup` to restore it. Assert both failure and the expected wrap prefix.
 
 ## Constraints
 

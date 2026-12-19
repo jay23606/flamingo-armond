@@ -8,93 +8,16 @@ DDD's ubiquitous language principle says different operations deserve different 
 
 ## The antipattern
 
-```go
-// AVOID: the bool encodes two separate business operations.
-// Call sites reveal nothing about intent.
-func authorizeCardgroup(
-    ctx context.Context,
-    repo CardgroupOwnershipFinder,
-    id, userID string,
-    missingAsBadInput bool,
-) error {
-    cg, err := repo.FindByID(ctx, id)
-    if err != nil {
-        if errors.Is(err, repository.ErrNotFound) {
-            if missingAsBadInput {
-                return ucerr.NewValidationError("cardgroupId", "cardgroup not found")
-            }
-            return ucerr.ErrUnauthenticated
-        }
-        return eris.Wrap(err, "usecase: authorize cardgroup")
-    }
-    if cg.UserID != userID {
-        return ucerr.ErrUnauthenticated
-    }
-    return nil
-}
-
-// Call sites — intent is opaque:
-authorizeCardgroup(ctx, repo, id, userID, true)
-authorizeCardgroup(ctx, repo, id, userID, false)
-```
+A boolean on a cardgroup authorization call hides whether a missing row means invalid user input or an unauthenticated request. Both calls look alike, and reversing the flag changes the error the client sees.
 
 ## The fix: two functions with expressive names
 
-```go
-// PREFER: each function name expresses what it does on not-found.
-
-// authorizeCardgroupOrBadInput is used when the caller received the
-// cardgroup ID from user-supplied input (e.g. a mutation argument) and a
-// missing ID is a validation error the client can correct.
-func authorizeCardgroupOrBadInput(
-    ctx context.Context,
-    repo CardgroupOwnershipFinder,
-    id, userID string,
-) error {
-    cg, err := repo.FindByID(ctx, id)
-    if err != nil {
-        if errors.Is(err, repository.ErrNotFound) {
-            return ucerr.NewValidationError("cardgroupId", "cardgroup not found")
-        }
-        if isContextDone(err) {
-            return err // pass through unwrapped — resolver's errors.Is must work
-        }
-        return eris.Wrap(err, "usecase: authorize cardgroup: find by id")
-    }
-    if !cg.IsOwnedBy(userID) {
-        return ucerr.ErrUnauthenticated
-    }
-    return nil
-}
-
-// authorizeCardgroupOrUnauthenticated is used when the caller derives the
-// cardgroup ID from a trusted path (e.g. an existing card's FK) and a
-// missing ID means the session is stale or the resource was deleted.
-func authorizeCardgroupOrUnauthenticated(
-    ctx context.Context,
-    repo CardgroupOwnershipFinder,
-    id, userID string,
-) error {
-    cg, err := repo.FindByID(ctx, id)
-    if err != nil {
-        if errors.Is(err, repository.ErrNotFound) {
-            return ucerr.ErrUnauthenticated
-        }
-        if isContextDone(err) {
-            return err // pass through unwrapped — resolver's errors.Is must work
-        }
-        return eris.Wrap(err, "usecase: authorize cardgroup: find by id")
-    }
-    if !cg.IsOwnedBy(userID) {
-        return ucerr.ErrUnauthenticated
-    }
-    return nil
-}
-
-// Call sites — intent is explicit:
-authorizeCardgroupOrBadInput(ctx, repo, id, userID)
-authorizeCardgroupOrUnauthenticated(ctx, repo, id, userID)
-```
+In `backend/internal/usecase/ownership.go`, `authorizeCardgroupOrBadInput`
+reports a missing user-supplied ID as a correctable validation error on
+`cardgroupId`. Use `authorizeCardgroupOrUnauthenticated` for a trusted
+foreign key whose missing target suggests stale state or deletion.
+Both delegate to `findOwnedCardgroup`, which rejects a foreign owner as
+unauthenticated and succeeds for the owner.
 
 ## Context pass-through is mandatory between sentinel and infra-wrap arms
 
@@ -106,10 +29,10 @@ still detects the wrapped sentinel, but the returned error is no longer the bare
 sentinel, violating the identity-pin rule in
 [`pin-unwrapped-context-error-with-identity-check.md`](../../backend/error-wrapping/pin-unwrapped-context-error-with-identity-check.md).
 
-Both siblings need the guard independently. The bool-flag refactor that produces the
-pair is the right moment to add the guard to both — adding it to only one sibling
-leaves the other with an identity-level regression that will be caught only by a
-dedicated context-cancellation test on that sibling.
+Cover both entry points with cancellation tests. When the implementations
+are separate, each needs its own guard. Here the shared lookup calls
+`wrapInfraErr` in `backend/internal/usecase/context.go` after the missing-row
+check, so both paths preserve error identity.
 
 ## When the split is warranted
 
@@ -152,4 +75,4 @@ default. Two named methods keep the asymmetry visible at every call site
 ## References
 
 - [`.claude/rules/error-wrapping.md`](../../../.claude/rules/error-wrapping.md) — typed errors (`ucerr.*`) returned by usecase code.
-- [`consumer-defined-narrow-repo-interface.md`](consumer-defined-narrow-repo-interface.md) — the `CardgroupOwnershipFinder` interface used in the examples above.
+- [`consumer-defined-narrow-repo-interface.md`](consumer-defined-narrow-repo-interface.md) — the `CardgroupOwnershipFinder` interface used by the shared lookup.

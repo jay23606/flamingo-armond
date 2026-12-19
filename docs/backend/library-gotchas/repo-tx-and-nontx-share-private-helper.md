@@ -4,33 +4,7 @@
 
 When a repository needs to expose both a standalone version and a transactional
 version of the same query, do not copy the body. Extract a private helper that
-accepts `*gorm.DB` directly and call it from both public methods:
-
-```go
-// backend/internal/repository/card.go
-
-// FindByID is the standalone version — uses the repo's default DB handle.
-func (r *cardRepo) FindByID(ctx context.Context, id string) (*domain.Card, error) {
-    return findCardByID(ctx, r.db, id)
-}
-
-// FindByIDForUpdateTx is the transaction-aware version — operates on the caller's tx,
-// adding a row lock so the caller can read-modify-write inside the transaction.
-func (r *cardRepo) FindByIDForUpdateTx(ctx context.Context, tx *gorm.DB, id string) (*domain.Card, error) {
-    return findCardByID(ctx, tx.Clauses(clause.Locking{Strength: "UPDATE"}), id)
-}
-
-// findCardByID holds the shared implementation.
-// db is either the default handle (from FindByID) or a transaction handle
-// (from FindByIDForUpdateTx) — the lock clause is applied by the caller, not here.
-func findCardByID(ctx context.Context, db *gorm.DB, id string) (*domain.Card, error) {
-    var row gormCard
-    if err := db.WithContext(ctx).Where("id = ?", id).Take(&row).Error; err != nil {
-        // ... map gorm.ErrRecordNotFound to repository.ErrNotFound, wrap others ...
-    }
-    // ... build *domain.Card from row ...
-}
-```
+accepts `*gorm.DB` directly and call it from both public methods. Pass the repository handle for standalone reads and the caller's transaction for locked reads. `findCardByID` converts the row to a domain card, maps missing rows and malformed IDs to `ErrNotFound`, and wraps other database failures.
 
 **Why this matters:** a copy-pasted body will eventually drift. The standalone
 version might receive an index hint or a filter clause that the Tx version misses,
@@ -39,7 +13,7 @@ shared helper is the single source of truth — fix it once, both callers benefi
 
 **Naming convention:** the private helper is named after the operation,
 accepting `*gorm.DB` as one of its leading arguments. Two naming forms coexist
-in `card.go`: the `find<Aggregate>ByID` form shown above (`findCardByID`), and
+in the repository package. Use the aggregate name in `findCardByID` or
 an `On`-suffix form (`findDueCardsOn`) used when the operation name alone would
 be ambiguous — the `On` suffix reads as "run this query *on* the supplied
 handle".
@@ -59,8 +33,7 @@ The drift-avoidance argument is not limited to a Tx / non-Tx pair. It applies to
 any set of queries that must share a SELECT/JOIN so their projection can never
 diverge. `findDueCardsOn` (the learn window) and `findPracticeCardsOn` (the
 inverse practice window) both call the same `dueRowsOn` helper, which owns the
-`SELECT cards.* , ucs.state, ucs.due` column list and the `LEFT JOIN
-user_card_fsrs ucs` clause. Each window passes its own WHERE predicate, ORDER
+card columns, FSRS state and due date, and the left join to `user_card_fsrs`. Each window passes its own WHERE predicate, ORDER
 BY, and LIMIT; the columns and join can never drift between them because there
 is one source. If the practice window inlined its own copy of the SELECT, a
 later column addition to the learn window would silently skip practice.
@@ -70,23 +43,14 @@ message as a parameter.** `dueRowsOn` serves three window queries (review, new, 
 operations whose `eris.Wrap` layer prefixes differ (`repository: card: find due cards` vs.
 `repository: card: find practice cards`). A shared helper must not hardcode a
 fixed prefix — that would displace the caller-specific module attribution from
-the error chain. The prefix travels as a `wrapMsg` argument the caller supplies:
-
-```go
-func dueRowsOn(db *gorm.DB, userID, where string, whereArgs []any, order clause.Expression, limit int, wrapMsg string) ([]dueCardRow, error) {
-    // ... run the shared LEFT JOIN query ...
-    if err := db. /* ... */ .Find(&rows).Error; err != nil {
-        return nil, eris.Wrap(err, wrapMsg)
-    }
-    return rows, nil
-}
-```
+the error chain. The prefix travels as a `wrapMsg` argument the caller supplies. The helper wraps query errors with that message and returns the rows on success.
 
 See [`error-classifier-helper-pass-through-with-caller-prefix.md`](../error-wrapping/error-classifier-helper-pass-through-with-caller-prefix.md)
 for the full caller-supplied-prefix pattern and its double-wrap failure mode.
 
 **Reference:** `backend/internal/repository/card.go` — `FindByID`,
-`FindByIDForUpdateTx`, and `findCardByID`. The `On`-suffix variant of the same idea is
+`FindByIDForUpdateTx`, and `findCardByID`. The window helpers live in `backend/internal/repository/card_due.go`.
+These include
 `findDueCardsOn` (the shared body behind `FindDueCardsForUser`) and
 `findPracticeCardsOn` (behind `FindPracticeCardsForUser`); both delegate to the
 shared `dueRowsOn`.

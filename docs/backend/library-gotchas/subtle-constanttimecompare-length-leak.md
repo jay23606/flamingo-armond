@@ -8,18 +8,6 @@ The `/internal/ping` handler pairs `ConstantTimeCompare` with a per-IP rate limi
 
 ## Alternative: pre-hash both inputs to a fixed-width digest
 
-A second valid mitigation is to pass both inputs through `sha256.Sum256` *before* `ConstantTimeCompare`. The comparison then runs on two `[32]byte` digests, so the input length is no longer observable through the early-return channel — the timing channel is closed off at the type level rather than in policy. The `/internal/notion-sync` handler uses this pattern:
-
-```go
-func validBearer(authHeader, expected string) bool {
-    got, ok := strings.CutPrefix(authHeader, "Bearer ")
-    if !ok {
-        return false
-    }
-    gotHash := sha256.Sum256([]byte(got))
-    expectedHash := sha256.Sum256([]byte(expected))
-    return subtle.ConstantTimeCompare(gotHash[:], expectedHash[:]) == 1
-}
-```
+A second valid mitigation is to pass both inputs through `sha256.Sum256` *before* `ConstantTimeCompare`. The comparison then runs on two `[32]byte` digests, so the input length is no longer observable through the early-return channel — the timing channel is closed off at the type level rather than in policy. For `/internal/notion-sync`, `validBearer` in `backend/internal/handler/notionsync/handler.go` rejects a missing bearer prefix, strips it from valid headers and compares the digests of the supplied and expected tokens.
 
 The two mitigations are complementary, not redundant. Pre-hashing closes the length channel at the comparison boundary; the rate limiter caps the attacker's iteration budget. An endpoint that handles a long-lived secret token (i.e. one a brute-force attacker would still want to guess byte-by-byte) should still pair pre-hashing with a rate limiter, because pre-hash alone does not bound how many attempts the attacker can make per second.

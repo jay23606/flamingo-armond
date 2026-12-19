@@ -19,7 +19,7 @@ wire shapes:
   `extensions.message` — the rich shape the frontend needs to render field-scoped
   hints.
 - A REST handler (`internal/handler/notionsync/handler.go`) may surface the same
-  error as a generic HTTP 400 body for API contract simplicity. The structured
+  error as a generic HTTP 422 body for API contract simplicity. The structured
   detail is not missing; it lives in the `error_chain` log attribute written by
   `LogWarn`, where operators can triage it.
 
@@ -29,53 +29,17 @@ error in both cases.
 
 ## Pattern
 
-The usecase produces typed errors and chains sentinels with `errors.Join`:
+Return the first validation failure with both its identity and its field detail.
+In `backend/internal/usecase/notion_sync.go`, `Sync` uses `errors.Join` to
+preserve `ErrNotionSyncInvalidInput` for `errors.Is` and the translated
+validation error for typed consumers.
 
-```go
-// usecase/swipe.go
-
-// validate returns nil or a typed error describing the first constraint violation.
-func (u *SwipeUsecase) validate(input SomeInput) error {
-    if input.Field == "" {
-        // sentinel carries domain identity; ValidationError carries the wire detail
-        return errors.Join(domain.ErrFieldRequired,
-            translateFieldErr(ucerr.NewValidationError("field", "field is required")))
-    }
-    return nil
-}
-```
-
-The `errors.Join` call preserves both the domain sentinel (for `errors.Is` branching
-by callers that need to dispatch on identity) and the typed `*ucerr.ValidationError`
-(for `gqlerr.FromUsecaseError` and any `errors.As` consumer).
-
-The **GraphQL resolver** extracts the rich shape:
-
-```go
-// graph/resolver/schema.resolvers.go
-return nil, gqlerr.FromUsecaseError(ctx, u.UC.DoSomething(ctx, input))
-// → BAD_USER_INPUT with extensions.field + extensions.message
-```
-
-The **REST handler** chooses a generic response and logs the detail:
-
-```go
-// internal/handler/notionsync/handler.go
-if err := u.uc.DoSomething(ctx, input); err != nil {
-    logging.LogWarn(ctx, err, "notionsync: handler: do something")
-    // structured detail in error_chain; wire body is intentionally generic
-    return echo.NewHTTPError(http.StatusBadRequest, "invalid input")
-}
-```
-
-A **CLI or analytics consumer** can extract the typed payload directly:
-
-```go
-var ve *ucerr.ValidationError
-if errors.As(err, &ve) {
-    fmt.Fprintf(os.Stderr, "field %q: %s\n", ve.Field, ve.Message)
-}
-```
+- For GraphQL, `FromUsecaseError` in `backend/internal/gqlerr/from_usecase.go`
+  maps a validation error to `BAD_USER_INPUT` with the field and message.
+- For REST, `handleError` in `backend/internal/handler/notionsync/handler.go`
+  logs the chain and returns a generic 422 for invalid input.
+- A CLI can extract the typed error with `errors.As` and print the field and
+  message to standard error. Analytics consumers can read the same fields.
 
 ## Design principles
 
@@ -86,7 +50,7 @@ if errors.As(err, &ve) {
 
 2. **Wire shape is a Presentation decision.** Each handler chooses independently
    how much of the typed detail to surface. A REST handler that returns a generic
-   400 body is not a bug; it is a deliberate API contract choice. A 1-2 line `// WHY`
+   422 body is not a bug; it is a deliberate API contract choice. A 1-2 line `// WHY`
    comment at the `errors.Join` site is sufficient documentation.
 
 3. **Structured detail is preserved for operators via logging.** Even when the
@@ -95,22 +59,13 @@ if errors.As(err, &ve) {
    operators can triage without a code change.
 
 4. **`errors.Join` is the right tool when domain sentinel + wire detail coexist.**
-   `errors.Join(domainSentinel, translateErr(ucerr.NewValidationError(...)))` keeps
-   both the `errors.Is`-matchable sentinel and the `errors.As`-extractable typed
-   value in the same chain. Neither is discarded.
+   The chain retains both the `errors.Is`-matchable sentinel and the `errors.As`-extractable typed
+   value.
 
 ## Anti-pattern: usecase returning a consumer-specific shape
 
 A usecase that constructs a `*gqlerror.Error` (or any transport-specific type)
-to satisfy a GraphQL contract couples business logic to the presentation protocol:
-
-```go
-// BAD: usecase returns a wire-format type.
-func (u *SwipeUsecase) DoSomething(ctx context.Context, input SomeInput) error {
-    // ...
-    return gqlerr.BadUserInput("field", "field is required") // gqlerr import in usecase
-}
-```
+to satisfy a GraphQL contract couples business logic to the presentation protocol.
 
 This breaks the import-graph invariant enforced by `go-arch-lint`
 ([`backend-layering.md`](../../../.claude/rules/backend-layering.md)) and makes

@@ -38,15 +38,9 @@ A rule belongs in **on-demand** (`docs/`) when 4 or more of:
 
 **Tier 1 — auto-load as-is**: universal invariants with a small token footprint (e.g. `language-policy.md`).
 
-**Tier 2 — split**: a large rule file whose top section meets the auto-load criteria but whose depth content does not. Keep the short core in `.claude/rules/<file>.md` and move each subsection to a chapter file under `docs/<destination>/`. Replace the cut content with a pointer list:
+**Tier 2 — split**: a large rule file whose top section meets the auto-load criteria but whose depth content does not. Keep the short core in `.claude/rules/<file>.md` and move each subsection to a chapter file under `docs/<destination>/`. List relative links to the chapters under “Detailed cases (on-demand)”, using each section title as the link text.
 
-```md
-## Detailed cases (on-demand)
-
-- [Section title](../../docs/<destination>/<chapter>.md)
-```
-
-When a topic-area heading already exists (e.g. `## Server-side design`) and you are inlining a handful of stubs underneath it, do **not** add a sibling `## Server-side design (on-demand)` for the pointer list — the two headings collide on the topic and produce two anchor slugs (`server-side-design` and `server-side-design-on-demand`) that fragment incoming links. Use a single `##` heading for the topic and put the pointer list under a `### Further reading (on-demand)` subsection inside it. A doc-cleanup pass that inlined stubs first produced the duplicate-heading shape before being normalized to the single-heading + subsection form now used in `pagination.md`.
+When a topic already has a level-two heading such as “Server-side design”, put chapter links under a level-three “Further reading (on-demand)” subsection. A sibling heading with the same topic and an “on-demand” suffix creates a second anchor and fragments incoming links. A doc-cleanup pass that inlined stubs first produced the duplicate-heading shape before being normalized to the single-heading + subsection form now used in `pagination.md`.
 
 **Tier 3 — move entirely**: files where no section meets the auto-load criteria. Move all content to `docs/` and replace the `.claude/rules/` file with a 4-line pointer stub.
 
@@ -63,8 +57,8 @@ This extends the rule in [`.claude/rules/language-policy.md` § "Markdown anchor
 Doc references to source lines (`see lines 22–28`, `the throw at line 81`) rot every time the file is edited. The reader following the doc lands in the wrong place silently — GitHub will not warn that the cited line range no longer reflects the cited content. Phrase locations structurally:
 
 - Name the function: "the `hasAuthError` helper".
-- Cite the guard or branch: "after the `if (json.data != null)` guard".
-- Reference the surrounding section: "near the top of the `if (json.errors)` block".
+- Cite the guard or branch: "after the non-null data guard".
+- Reference the surrounding section: "near the top of the error handling block".
 
 Each of these survives line shifts. Line numbers belong in commit messages or diff comments, not in committed docs.
 
@@ -85,7 +79,7 @@ Two carve-outs, both structural rather than per-file allowlists:
 
 When a single rule file is split into chapters, prose references like "§ section above" or "see the rule below" become meaningless — the referenced section now lives in a sibling file, not the same document. Two compliant postures:
 
-1. **Rewrite**: replace `§ "Foo bar" above` with a relative link `[§ "Foo bar"](./foo-bar.md)`.
+1. **Rewrite**: replace the directional reference with a relative link to the chapter.
 2. **Accept and document**: note in the chapter's opening comment that some cross-references still use prose form from before the split.
 
 Leaving them unchanged silently rots the navigation — a reader following the prose is told to look "above" but the section no longer exists in the same file.
@@ -169,20 +163,4 @@ The check is scoped to area `CLAUDE.md` files. It deliberately does **not** vali
 The initial implementation hit two macOS-incompatible idioms under `set -euo pipefail`. Both are documented here so future maintainers do not reintroduce them:
 
 - **`find -printf` is GNU-only.** `find` on BSD/macOS does not support `-printf`. The portable substitute is `find ... -exec basename {} \;`, which works on both GNU and BSD `find`.
-- **`grep | sed | while ... exit 1` is silently swallowed.** A subshell `exit 1` terminates only the subshell, not the parent script. Additionally, when the leading `grep` in a pipeline returns exit code 1 for a no-match (a legitimate outcome when a file contains zero Markdown links), `set -euo pipefail` aborts the entire script before the `while` body runs. The fix is process substitution with an error counter:
-
-  ```bash
-  # Correct — process substitution avoids the subshell + pipefail trap
-  while IFS= read -r link; do
-    # ... validate $link ...
-    link_errors=$((link_errors + 1))
-  done < <(grep -oE '\]\(([^)]+)\)' "$f" 2>/dev/null | sed -E '...' || true)
-  if [[ $link_errors -ne 0 ]]; then exit 1; fi
-
-  # Incorrect — exit 1 in the while body terminates only the subshell
-  grep ... | sed ... | while ...; do
-    exit 1   # silently swallowed
-  done
-  ```
-
-  The `|| true` after the `sed` invocation prevents `pipefail` from aborting when `grep` finds no matches; the `while` loop then correctly iterates over zero lines.
+- **Pipeline loops can hide failures.** A loop at the end of a pipeline runs in a subshell, so exiting there can leave the parent running. Strict pipeline handling can also abort the script when a file legitimately contains no links. In `scripts/check-claude-md-hierarchy.sh`, process substitution feeds the loop in the parent shell. Allow an empty search to yield zero iterations, count invalid targets in `link_errors` and fail in the parent after checking all links.

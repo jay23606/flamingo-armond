@@ -4,69 +4,13 @@
 
 When a route uses `loading.tsx` + `<Suspense>` to stream the shell before the data fetch resolves, auth validation must run in the outer RSC (`page.tsx`) before the `<Suspense>` element is returned. If the redirect runs from within the suspended subtree, the skeleton fallback flashes to the user before the navigation fires — because Next.js streams the fallback immediately while the suspended component awaits its async work.
 
-The structural split is:
-
-```tsx
-// frontend/src/app/cardgroups/page.tsx
-import { redirectIfAuthError } from "@/lib/apollo/graphql-errors";
-import { requireAuthenticated } from "@/lib/supabase/auth-status";
-
-export default async function CardgroupsPage() {
-  // Auth runs OUTSIDE the Suspense boundary so an unauthenticated request
-  // redirects to /login before any streaming starts.
-  await requireAuthenticated("/login");
-
-  return (
-    <Suspense fallback={<CardgroupsSkeleton />}>
-      <CardgroupsContent />     {/* GraphQL fetch lives here */}
-    </Suspense>
-  );
-}
-
-export async function CardgroupsContent() {
-  // gqlFetch happens inside the boundary. A second UNAUTHENTICATED check
-  // is still required — the middleware-forwarded status confirms the Supabase
-  // session, but the GraphQL JWT may be independently revoked (clock skew,
-  // JWKS rotation, short-lived edge token).
-  try {
-    const data = await gqlFetch(MyCardgroupsConnectionQuery, { revalidate: 0 });
-    return <CardgroupsClient initialConnection={data.myCardgroupsConnection} />;
-  } catch (err) {
-    redirectIfAuthError(err, "/login");
-    console.error("[cardgroups] gqlFetch failed:", {
-      name: err instanceof Error ? err.name : "unknown",
-    });
-    throw err;
-  }
-}
-```
+In `frontend/src/app/cardgroups/page.tsx`, `CardgroupsPage` awaits authentication and redirects unauthenticated visitors to `/login` before returning the boundary. `CardgroupsContent` fetches the connection inside it while the skeleton renders.
 
 **Why the inner component still needs its own auth check:** the outer gate validates the middleware-forwarded session status. The inner `gqlFetch` validates the GraphQL JWT issued from that session. Clock skew, JWKS rotation, or a short-lived edge token can make the session status valid while the backend rejects the JWT. If the inner component omits the `redirectIfAuthError` arm, a revoked JWT throws into the `<Suspense>` boundary's nearest `error.tsx`, showing an error page rather than redirecting to `/login`.
 
 ## Named export `CardgroupsContent` for testability
 
-The inner async server component is exported as a named export — not the page default — so the RSC test can call it directly. React's Suspense renderer cannot resolve a suspended subtree synchronously inside Vitest; exporting `CardgroupsContent` separately lets the test render the data layer in isolation while a sibling test verifies the outer `<Suspense>` boundary and skeleton fallback:
-
-```ts
-// In the test file
-import CardgroupsPage, { CardgroupsContent } from "./page";
-
-// Outer shell test — asserts Suspense structure without resolving gqlFetch
-it("returns a <Suspense> boundary with <CardgroupsSkeleton /> as fallback", async () => {
-  const jsx = await CardgroupsPage();
-  expect(jsx.type).toBe(Suspense);
-  expect(jsx.props.fallback.type).toBe(CardgroupsSkeleton);
-  expect(jsx.props.children.type).toBe(CardgroupsContent);
-});
-
-// Inner content test — invokes CardgroupsContent directly, gqlFetch is mocked
-it("passes connection edges to CardgroupsClient", async () => {
-  vi.mocked(gqlFetch).mockResolvedValue(makeConnection([...]) as never);
-  const jsx = await CardgroupsContent();
-  render(jsx);
-  expect(screen.getByText("Spanish Vocab")).toBeInTheDocument();
-});
-```
+The inner async server component is exported as a named export — not the page default — so the RSC test can call it directly. React's Suspense renderer cannot resolve a suspended subtree synchronously inside Vitest; exporting `CardgroupsContent` separately lets the test render the data layer in isolation while a sibling test verifies the outer `<Suspense>` boundary and skeleton fallback. Check the shell and child types without resolving the fetch. Then invoke the child directly with a mocked connection and verify the rendered cardgroups.
 
 Apply this split to every page that uses `loading.tsx` + `<Suspense>`: outer `page.tsx` handles auth and returns the Suspense shell; inner `*Content` handles data and is named-exported for direct test invocation. The `loading.tsx` file renders the skeleton that Next.js displays automatically during navigation to the route, so the `<Suspense fallback={...}>` covers in-page streaming while `loading.tsx` covers the initial route transition.
 

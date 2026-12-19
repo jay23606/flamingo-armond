@@ -4,23 +4,7 @@
 
 A repository method shaped like `masterCardgroupRepo.EnsureByName(ctx, name) (*X, error)` (lookup → create-when-absent) has a check-then-act race: two callers entering the function with the same name can both observe `gorm.ErrRecordNotFound` and both insert, producing duplicate rows. The race window survives `WithContext` and `Transaction` because the `SELECT` and the `INSERT` are separate statements — the transaction isolation level alone does not serialize them.
 
-The fix used by `masterCardgroupRepo.EnsureByName` is `pg_advisory_xact_lock(hashtext(?), hashtext(?))` taken at the top of the transaction:
-
-```go
-err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-    if err := tx.Exec(
-        "SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
-        "master", canonical,
-    ).Error; err != nil {
-        return eris.Wrap(err, "...: advisory lock")
-    }
-
-    var row gormMasterCardgroup
-    err := tx.Where("name = ?", canonical).Take(&row).Error
-    // existing-row branch …
-    // create branch …
-})
-```
+In `backend/internal/repository/master_cardgroup.go`, `masterCardgroupRepo.EnsureByName` takes `pg_advisory_xact_lock` before looking up the canonical name in the transaction. Wrap and return a lock failure immediately. Only after acquiring the lock may the method return an existing row or create a missing one.
 
 The two `hashtext` arguments encode the lock key — a fixed `'master'` namespace plus the parsed (trimmed) name — so concurrent callers with different names don't serialize against each other. The `_xact_` variant releases the lock at transaction commit, so callers cannot leak locks by forgetting to release.
 

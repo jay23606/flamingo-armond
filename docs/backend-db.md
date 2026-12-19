@@ -20,7 +20,7 @@ Migration files live under `backend/internal/database/migrations/`. Go's `//go:e
 
 When a migration fails mid-run, `schema_migrations.dirty=true` is set. Recovery requires an operator to run `migrate force <version>`. The `run()` function treats any migration error as fatal and returns immediately (fail-fast). See [`docs/playbook-patterns.md` § "Recovering from a dirty migration"](playbook-patterns.md#recovering-from-a-dirty-migration) for the operator runbook.
 
-**`UPDATE schema_migrations SET dirty = false` alone is not enough.** A failed up migration leaves both `dirty = true` AND `version` pointing at the failed migration. Clearing only the dirty flag leaves the version pointing at the failed file, so the next `Steps(1)` call goes looking for migration `<failed+1>` and fails with `os.ErrNotExist`. The idiomatic recovery is `m.Force(<predecessor_version>)` — it rewrites both fields atomically and lets `Steps(1)` re-apply the original migration. The same gotcha applies to test code that simulates a dirty state via the migrate Go API; see `MigrateForceForTest` in `internal/database/export_test.go`.
+**Clearing the dirty flag alone is not enough.** A failed up migration leaves both `dirty = true` AND `version` pointing at the failed migration. Clearing only the dirty flag leaves the version pointing at the failed file, so the next `Steps(1)` call goes looking for migration `<failed+1>` and fails with `os.ErrNotExist`. The idiomatic recovery is `m.Force(<predecessor_version>)` — it rewrites both fields atomically and lets `Steps(1)` re-apply the original migration. The same gotcha applies to test code that simulates a dirty state via the migrate Go API; see `NewMigrateInstanceForTest` in `internal/database/export_test.go`. The caller then calls `Force` on the returned instance.
 
 #### golang-migrate transaction behaviour
 
@@ -42,7 +42,7 @@ Tests that invoke the migration runner must assert *post-conditions*, not just "
 
 The table therefore carries **deny-all RLS** — `ENABLE ROW LEVEL SECURITY` with no policy, plus an explicit `REVOKE ALL ... FROM anon, authenticated` (migration `20260603090000_enable_rls_schema_migrations`). `FORCE ROW LEVEL SECURITY` is deliberately **not** set, so the table owner (golang-migrate, and the backend) keeps bypassing RLS and version bookkeeping is unaffected. The resulting "RLS enabled, no policy" state is the intended posture for an internal table; it surfaces as a benign `rls_enabled_no_policy` **INFO** in the Supabase advisor rather than the `rls_disabled_in_public` **ERROR** the missing RLS previously raised. `TestMigrations_AllPublicTablesHaveRLSEnabled` asserts every public table — `schema_migrations` included — has RLS enabled.
 
-**Renaming or renumbering migration files is not transparent to the DB.** `golang-migrate` records the numeric version of each applied migration in `public.schema_migrations`. Renaming a file (e.g. `0001_create_profiles.up.sql` → `20250101000000_create_profiles.up.sql`) rewrites the source tree but **not** the DB row, so the next boot fails with `no migration found for version <N>: read down for version <N> migrations: file does not exist` — migrate's source-state reconciliation expects the recorded version to exist on disk. When the rename is identifier-only (up/down SQL bodies are byte-identical, `git log -M` reports an `R100` rename), the safe recovery is `UPDATE public.schema_migrations SET version = <new_version>, dirty = false WHERE version = <old_version>` against the production DB; the runbook lives in `playbooks/setup-prod/recover-migration-version-rebase.sql`. Do **not** apply this shortcut when the rename also changed migration content — in that case, squash the changes and use `migrate force <version>` against a known-good source state so the new content actually runs.
+**Renaming or renumbering migration files is not transparent to the DB.** `golang-migrate` records the numeric version of each applied migration in `public.schema_migrations`. Renaming a file (e.g. `0001_create_profiles.up.sql` → `20250101000000_create_profiles.up.sql`) rewrites the source tree but **not** the DB row, so the next boot fails with `no migration found for version <N>: read down for version <N> migrations: file does not exist` — migrate's source-state reconciliation expects the recorded version to exist on disk. When the rename is identifier-only (up/down SQL bodies are byte-identical, `git log -M` reports an `R100` rename), update only the row matching the old version in production, setting the new version and clearing the dirty flag. Follow `playbooks/setup-prod/recover-migration-version-rebase.sql`. Do **not** apply this shortcut when the rename also changed migration content — in that case, squash the changes and use `migrate force <version>` against a known-good source state so the new content actually runs.
 
 #### API-role table privileges
 
@@ -50,36 +50,14 @@ Supabase exposes the `public` schema through PostgREST and pg_graphql, and its d
 
 #### SECURITY DEFINER helper recipe
 
-`SECURITY DEFINER` SQL functions used by RLS policies (e.g. `private.is_admin(uid uuid)`) must replicate this exact shape — each attribute has a load-bearing reason:
-
-```sql
-CREATE SCHEMA IF NOT EXISTS private;
-
-CREATE OR REPLACE FUNCTION private.is_admin(uid uuid)
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public
-AS $$ ... $$;
-
--- authenticated reaches the helper from RLS policies; anon never does.
-DO $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-        GRANT USAGE ON SCHEMA private TO authenticated;
-        GRANT EXECUTE ON FUNCTION private.is_admin(uuid) TO authenticated;
-    END IF;
-END
-$$;
-```
+For `SECURITY DEFINER` functions used by RLS policies, follow `is_admin` in `backend/internal/database/migrations/20260430080000_initial_schema.up.sql` and its move to `private` in `backend/internal/database/migrations/20260603090200_restrict_definer_function_exposure.up.sql`. Create the schema if needed. Where the `authenticated` role exists, ensure it has schema usage and function execution privileges.
 
 - `STABLE`, **not** `IMMUTABLE` — the function reads tables, and marking a table-reading function `IMMUTABLE` corrupts the planner's plan cache (the planner assumes the result is constant for fixed inputs).
 - `SECURITY DEFINER` — the function executes as its owner, so RLS-enabled callers can probe role membership without needing direct read on `roles` / `user_roles`.
 - `SET search_path = public` — neutralises the classic `SECURITY DEFINER` injection vector where an attacker creates a `pg_temp` shim function (e.g. their own `roles` table) that the function would otherwise resolve before the real one.
-- **Lives in the `private` schema, not `public`.** PostgREST exposes only the `public` schema (plus any explicitly configured), so a helper in `private` is never reachable as a `/rest/v1/rpc/...` endpoint — this is what clears the `anon_security_definer_function_executable` and `authenticated_security_definer_function_executable` advisor warnings. RLS policies resolve the function by OID regardless of its schema, and the `authenticated` role is granted `USAGE` on `private` so policy evaluation can still call it; `anon` is granted nothing. `is_admin` was retrofitted into `private` by migration `20260603090200_restrict_definer_function_exposure` via `ALTER FUNCTION ... SET SCHEMA private` (OID-preserving, so the existing policies kept resolving untouched).
+- **Lives in the `private` schema, not `public`.** PostgREST exposes only the `public` schema (plus any explicitly configured), so a helper in `private` is never reachable as a `/rest/v1/rpc/...` endpoint — this is what clears the `anon_security_definer_function_executable` and `authenticated_security_definer_function_executable` advisor warnings. RLS policies resolve the function by OID regardless of its schema, and the `authenticated` role is granted `USAGE` on `private` so policy evaluation can still call it; `anon` is granted nothing. `is_admin` was retrofitted into `private` by migration `20260603090200_restrict_definer_function_exposure` (OID-preserving, so the existing policies kept resolving untouched).
 
-  **Policy-authoring consequence: a new admin-only RLS policy in any migration that runs after `20260603090200_restrict_definer_function_exposure` must reference `private.is_admin(auth.uid())`, never `public.is_admin(...)`.** Because that migration moved the function out of `public` (`ALTER FUNCTION public.is_admin(uuid) SET SCHEMA private`), a `CREATE POLICY ... USING (public.is_admin(auth.uid()))` fails at apply time with `function public.is_admin(uuid) does not exist` and leaves `schema_migrations.dirty = true`. The `master_cardgroups_admin_all` / `master_cards_admin_all` policies in `20260614000000_add_master_tables` reference `private.is_admin(auth.uid())` for exactly this reason.
+  **Policy-authoring consequence: a new admin-only RLS policy in any migration that runs after `20260603090200_restrict_definer_function_exposure` must reference `private.is_admin(auth.uid())`, never `public.is_admin(...)`.** Because that migration moved the function out of `public`, a policy that refers to the old helper fails at apply time with `function public.is_admin(uuid) does not exist` and leaves `schema_migrations.dirty = true`. The `master_cardgroups_admin_all` / `master_cards_admin_all` policies in `20260614000000_add_master_tables` reference `private.is_admin(auth.uid())` for exactly this reason.
 - `DO $$ ... IF EXISTS pg_roles ... GRANT END $$` portability guard — plain PostgreSQL does not include Supabase-managed roles (`authenticated`, `anon`, `service_role`) by default. Wrapping role-specific GRANTs in this conditional `DO` block keeps the migration applicable outside Supabase. Testcontainers create minimal `authenticated` and `anon` role fixtures (`testsupport.BootstrapAuthSchema`) so RLS behavior and the `anon` / `authenticated` GRANT/REVOKE branches can be exercised directly. The Go backend connects as the table owner and bypasses RLS, so the GRANT path is used only by direct PostgREST / Edge callers in production.
 
 Trigger functions such as the `set_*_updated_at` family are `SECURITY INVOKER` and need neither the `private`-schema move nor GRANT management, but they MUST still pin `SET search_path = ''` to satisfy the `function_search_path_mutable` advisor (migration `20260603090100_pin_trigger_function_search_path`).
@@ -137,22 +115,23 @@ If the `auth.users` row is already missing, the result depends on which path the
 | Path | Usecase | Missing `auth.users` row |
 |---|---|---|
 | `deleteMyAccount` | `userUsecase.DeleteMyAccount` (`backend/internal/usecase/user.go`) | idempotent success — returns `nil`, since the account is already gone from the system's perspective |
-| `adminDeleteUser` | `adminUserUsecase.DeleteUser` (`backend/internal/usecase/admin_user.go`) | `ucerr.NewValidationError("id", "user not found")`, i.e. `BAD_USER_INPUT` on the `id` field |
+| `adminDeleteUser` | `adminUserUsecase.DeleteUser` (`backend/internal/usecase/admin_user.go`) | a “user not found” validation error mapped to `BAD_USER_INPUT` on the `id` field |
 
 The asymmetry is deliberate: a self-delete is a request to reach a state ("my account is gone") that a second call has already satisfied, whereas an admin naming a nonexistent `id` has supplied bad input and should be told so.
 
 #### Runbook — verify the Supabase-managed `auth.*` cascades
 
-The repository integration tests create only a **stub** `auth.users` table (`backend/internal/database/testsupport/auth_schema.go` — `id`, `email`, `last_sign_in_at` and nothing else). They therefore cannot cover Supabase's own `auth.*` children (`auth.identities`, `auth.sessions`, `auth.refresh_tokens`, `auth.mfa_factors`, …), whose foreign keys are managed by GoTrue migrations and can change across Supabase upgrades. Verifying those is a **manual** operator check; run this against the target database and confirm every row reports `c` (CASCADE):
+The repository integration tests create only a **stub** `auth.users` table (`backend/internal/database/testsupport/auth_schema.go` — `id`, `email`, `last_sign_in_at` and nothing else). They therefore cannot cover Supabase's own `auth.*` children (`auth.identities`, `auth.sessions`, `auth.refresh_tokens`, `auth.mfa_factors`, …), whose foreign keys are managed by GoTrue migrations and can change across Supabase upgrades. Verifying those is a **manual** operator check; set `SUPABASE_DB_URL` to the target database and run the check. Confirm every row reports `c` (CASCADE).
 
-```sql
+```bash
+psql "${SUPABASE_DB_URL:?Set SUPABASE_DB_URL to the target database}" -c "
 SELECT c.conname,
        c.conrelid::regclass AS child_table,
        c.confdeltype        AS on_delete_action
 FROM pg_constraint AS c
 WHERE c.contype = 'f'
   AND c.confrelid = 'auth.users'::regclass
-ORDER BY child_table, c.conname;
+ORDER BY child_table, c.conname;"
 ```
 
 `confdeltype` is a single character: `c` = CASCADE, `n` = SET NULL, `d` = SET DEFAULT, `r` = RESTRICT, `a` = NO ACTION. Anything other than `c` on an `auth.*` child means a delete can fail or leave a row behind, and should be investigated before the next account deletion in production.
@@ -161,15 +140,15 @@ The query reports **direct** children of `auth.users` only. GoTrue tables that r
 
 ### Postgres upsert: prerequisite UNIQUE / EXCLUSION constraint
 
-`INSERT ... ON CONFLICT (cols) ...` requires the column set to be backed by a UNIQUE constraint, UNIQUE INDEX, or EXCLUSION constraint. Plain (non-unique) indexes and CHECK constraints do not satisfy the requirement — Postgres rejects the statement with SQLSTATE `42P10` "there is no unique or exclusion constraint matching the ON CONFLICT specification". This is checked at planning time, so the failure surfaces immediately, not on a colliding row.
+An insert with a column-based conflict target requires the column set to be backed by a UNIQUE constraint, UNIQUE INDEX, or EXCLUSION constraint. Plain (non-unique) indexes and CHECK constraints do not satisfy the requirement — Postgres rejects the statement with SQLSTATE `42P10` "there is no unique or exclusion constraint matching the ON CONFLICT specification". This is checked at planning time, so the failure surfaces immediately, not on a colliding row.
 
 The repository's two upsert call sites are deliberately asymmetric. `cards (cardgroup_id, front)` is backed by `uq_cards_cardgroup_front` (defined in `20260430080000_initial_schema`) because the dictionary upsert pipeline requires the constraint to dedup imports. `cardgroups (owner_id, name)` is **not** backed by any UNIQUE — the product allows the same user to create two cardgroups with the same name, and the GraphQL mutation validates only the name's length. A caller (production code or test helper) that issues `ON CONFLICT (owner_id, name)` against `cardgroups` is therefore invalid by schema design, not by a missing constraint that ought to be added.
 
 ### Postgres upsert: classifying inserted vs updated rows in one round-trip
 
-`INSERT ... ON CONFLICT (key) DO UPDATE ... RETURNING (xmax = 0) AS inserted` lets a single statement report which rows were inserted and which were updated. PostgreSQL marks freshly inserted rows with `xmax = 0` and ON-CONFLICT-updated rows with `xmax = current_xid`, so the boolean expression in `RETURNING` classifies each row inline — no second `SELECT`, no application-side bookkeeping. The `cards` upsert path uses this in `cardRepo.UpsertManyTx` to compute the `inserted` / `updated` split.
+Returning a flag for a zero `xmax` during an upsert lets a single statement report which rows were inserted and which were updated. PostgreSQL marks freshly inserted rows with `xmax = 0` and ON-CONFLICT-updated rows with `xmax = current_xid`, so the boolean expression in `RETURNING` classifies each row inline — no second `SELECT`, no application-side bookkeeping. The `cards` upsert path uses this in `cardRepo.UpsertManyTx` to compute the `inserted` / `updated` split.
 
-The flip side is that the conflict key MUST be unique within the input batch. If two rows in the same `INSERT ... VALUES (...), (...)` collide on the conflict target, Postgres raises SQLSTATE `21000` ("ON CONFLICT DO UPDATE command cannot affect row a second time") and aborts the whole statement — Postgres deliberately does not silently merge intra-batch duplicates because either-row-wins is non-deterministic. The application layer must dedup by conflict key before issuing the SQL; the dictionary usecase keeps the *last* occurrence and reports earlier ones as soft errors.
+The flip side is that the conflict key MUST be unique within the input batch. If two rows in the same multi-row insert collide on the conflict target, Postgres raises SQLSTATE `21000` ("ON CONFLICT DO UPDATE command cannot affect row a second time") and aborts the whole statement — Postgres deliberately does not silently merge intra-batch duplicates because either-row-wins is non-deterministic. The application layer must dedup by conflict key before issuing the SQL; the dictionary usecase keeps the *last* occurrence and reports earlier ones as soft errors.
 
 `upsertManyTx` sends one statement per `bulkStatementChunkRows` (5,000) rows, so 21000 only catches duplicates inside one chunk: a duplicate that straddles a chunk boundary is silently counted as Updated in the later chunk. Import paths are capped at `cardImportParsedRowCap` = 5,000 rows and always fit in one statement, so a miskeyed dedup still aborts with 21000. A caller above one chunk must pass key-unique input, as master-deck copies (`copyMasterCardsIntoTx`) do by inheriting `master_cards`' case-insensitive unique `front` when upserting into `cards`.
 
@@ -177,42 +156,21 @@ The flip side is that the conflict key MUST be unique within the input batch. If
 
 `public.user_preferences` is a sibling aggregate of `public.users`, keyed 1:1 by `user_id`. It carries presentation state that is **about** the user but not **part of** their identity (currently `last_viewed_cardgroup_id`; future fields like `theme`, `default_mode`, ... extend cleanly on this table). The extraction rationale and structural signals are documented in [`docs/backend/library-gotchas/sibling-aggregate-extraction.md`](backend/library-gotchas/sibling-aggregate-extraction.md).
 
-Schema (from `20260430080000_initial_schema.up.sql`):
-
-```sql
-CREATE TABLE public.user_preferences (
-    user_id                  uuid PRIMARY KEY
-        REFERENCES public.users(id) ON DELETE CASCADE,
-    last_viewed_cardgroup_id uuid NULL
-        REFERENCES public.cardgroups(id) ON DELETE SET NULL,
-    updated_at               timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX idx_user_preferences_last_viewed_cardgroup_id
-    ON public.user_preferences (last_viewed_cardgroup_id);
-```
+See `public.user_preferences` in `backend/internal/database/migrations/20260430080000_initial_schema.up.sql` for the original table and index. The update timestamp defaults to the current time.
 
 Five design choices are load-bearing:
 
-- **Lazy row creation via `INSERT ... ON CONFLICT (user_id) DO UPDATE`.** No `auth.users` trigger seeds empty rows; a row appears the first time any preference is written, and "no row = all defaults" holds for free. The repository's UPSERT statement also carries an ownership predicate, see [Ownership-checked UPSERT](backend/library-gotchas/ownership-checked-upsert-where-exists.md).
+- **Lazy row creation via upsert on `user_id`.** No `auth.users` trigger seeds empty rows; a row appears the first time any preference is written, and "no row = all defaults" holds for free. The repository's UPSERT statement also carries an ownership predicate, see [Ownership-checked UPSERT](backend/library-gotchas/ownership-checked-upsert-where-exists.md).
 - **A stored column value is not a record of the learner's choice.** Each upsert writes only its own column, so a row created by `UpsertLastViewedCardgroup` or `UpsertLearnDisplayMode` fills every other column from its column default. `new_card_ratio_num` / `new_card_ratio_den` were added with `DEFAULT 4/5`, and lowering the default to 1/5 (`20260913000000_lower_new_card_ratio_default`) left those inherited 4/5 rows in place; `20260927000002_reset_legacy_new_card_ratio` rewrote every stored 4/5 to 1/5, including the ones a learner had chosen, because the two cannot be told apart. Changing a column default therefore does not reach existing rows: a future default change needs its own data migration, or the column must be nullable with NULL meaning the domain default.
 - **`user_id ... ON DELETE CASCADE`.** When the owning user is deleted, the preference row must follow — `RESTRICT` would block the user-account-deletion flow, and `SET NULL` is impossible on a `PRIMARY KEY` column. Verified by `TestUserPreferenceRepository_OnDeleteUser_CascadesPreferenceRow` (see [FK action integration test](backend/library-gotchas/fk-action-integration-test.md)).
 - **`last_viewed_cardgroup_id ... ON DELETE SET NULL`, not `CASCADE`.** When a cardgroup is deleted, the only meaning of `last_viewed_cardgroup_id` is "where to land you next" (presentation state). `CASCADE` would delete the preference row entirely — and on the next visit the HomePage redirect would miss the chance to fall through gracefully to the cardgroups list. `SET NULL` keeps the row and lets the resolver return `nil` for the field. Verified by `TestUserPreferenceRepository_OnDeleteCardgroup_SetsNull`.
-- **`CREATE INDEX ... (last_viewed_cardgroup_id)`.** Without an index, the cascading `SET NULL` on cardgroup delete forces a full preferences table scan. The index is on the dependent side, not the parent. Postgres does not auto-index the FK side; this is a known foot-gun on cascading deletes.
+- **Index on `last_viewed_cardgroup_id`.** Without an index, the cascading `SET NULL` on cardgroup delete forces a full preferences table scan. The index is on the dependent side, not the parent. Postgres does not auto-index the FK side; this is a known foot-gun on cascading deletes.
 
 RLS policies on `user_preferences` mirror the `users` shape (self-or-admin SELECT / INSERT / UPDATE / DELETE). The four policies are declared in `20260430080000_initial_schema.up.sql`; its down migration drops them explicitly (`DROP POLICY IF EXISTS user_preferences_*`) before `DROP TABLE`. The INSERT-own policy regression test reserves a fresh fixture user to avoid the `ON CONFLICT DO NOTHING` short-circuit — see [RLS `INSERT-own` assertion needs a fresh fixture row](backend/library-gotchas/rls-insert-own-fresh-fixture-row.md). The full down/up migration roundtrip checks that `user_preferences` is recreated in `TestMigrateDownUpRoundtrip`; the general pattern lives in [Migration down/up roundtrip test](backend/library-gotchas/migration-down-up-roundtrip-test.md).
 
 ### Startup order
 
-```
-database.Migrate(url)
-→ database.Open(ctx, cfg)
-→ repository.NewUserRepository(db.GORM)
-→ repository.NewRoleRepository(db.GORM)
-→ repository.NewCardgroupRepository(db.GORM)
-→ repository.NewPingRecordRepository(db.GORM)
-→ server start
-```
+In `backend/cmd/server/main.go`, `database.Migrate` runs migrations first, then `database.Open` opens the database connection pool. Next, `newAppRepos` constructs the repositories, and finally the server starts.
 
 ### Environment variables (database)
 

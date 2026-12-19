@@ -54,7 +54,6 @@ describe("<ConnectionListFooter>", () => {
     const banner = screen.getByTestId("demo-fetch-more-error");
     expect(banner).toHaveTextContent("Could not load more");
     const retry = screen.getByRole("button", { name: "Retry" });
-    // The unified Retry uses the shadcn outline Button variant.
     expect(retry).toHaveAttribute("type", "button");
   });
 

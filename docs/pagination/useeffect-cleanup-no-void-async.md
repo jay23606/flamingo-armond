@@ -6,22 +6,6 @@ Putting a flush call such as `flushPendingDeletes()` inside the `useEffect` clea
 
 **Why:** the cleanup callback is not an async boundary — `void asyncFn()` discards the Promise before the first `await` inside it can settle. Apollo's mutation dispatch happens inside the awaited network round-trip; voiding the Promise means the network request may never be enqueued, depending on how far execution got before the component was torn down.
 
-**How to apply:** detect the pathname change via a `previousPathnameRef = useRef(pathname)` and fire the flush in the **effect body** when `pathname` differs from the ref. The async work runs while the component is still mounted and the Apollo client context is alive:
-
-```ts
-const previousPathnameRef = useRef(pathname);
-useEffect(() => {
-  if (previousPathnameRef.current === pathname) return;
-  const prev = previousPathnameRef.current;
-  previousPathnameRef.current = pathname;  // advance ref before the async flush
-  void flushPendingDeletes().catch((err) => {
-    console.warn("[UndoDeleteProvider] flushPendingDeletes on pathname change failed", {
-      from: prev,
-      to: pathname,
-      errName: err instanceof Error ? err.name : "unknown",
-    });
-  });
-}, [pathname, flushPendingDeletes]);
-```
+**How to apply:** detect the pathname change via a `previousPathnameRef = useRef(pathname)` and fire the flush in the **effect body** when `pathname` differs from the ref. The async work runs while the component is still mounted and the Apollo client context is alive. In `frontend/src/lib/undo-delete.tsx`, advance `previousPathnameRef` before starting the flush. Catch failures and log the old and new paths and the error name. Track both the pathname and flush callback as dependencies.
 
 This pairs with the [IntersectionObserver in-flight guard](intersection-observer-in-flight-guard.md): both patterns use a `useRef` to track external-trigger state that must not be read asynchronously. Reference: `frontend/src/lib/undo-delete.tsx` `previousPathnameRef` pattern inside `UndoDeleteProvider`.

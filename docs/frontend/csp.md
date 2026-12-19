@@ -11,34 +11,15 @@ The frontend ships an **enforcing** CSP for HTML responses, a **static offline-p
 [`frontend/src/lib/security/csp.ts`](../../frontend/src/lib/security/csp.ts) exports two public pieces:
 
 1. `serializeCsp(directives)` takes a directive map and turns it into a stable header string. It drops `null` / `undefined` / `false`, trims sources, removes duplicates, and emits directives in the configured order with any unknown directives sorted alphabetically after the known ones.
-2. `buildHtmlCsp({ nonce, supabaseUrl, reportUri?, reportTo?, speedInsightsOrigin?, allowUnsafeEval? })` builds the policy used for HTML routes. It requires a non-empty nonce, derives the Supabase HTTPS origin plus the matching realtime WebSocket origin from `supabaseUrl`, and includes the default reporting endpoints. `allowUnsafeEval` defaults to `false`; when `true` it appends `'unsafe-eval'` to `script-src`.
+2. `buildHtmlCsp` builds the policy used for HTML routes. It requires a non-empty nonce, derives the Supabase HTTPS origin plus the matching realtime WebSocket origin from `supabaseUrl`, and includes the default reporting endpoints. `allowUnsafeEval` defaults to `false`; when `true` it appends `'unsafe-eval'` to `script-src`.
 
-The HTML policy currently allows:
+The HTML policy defaults to the same origin and restricts base URLs and form submissions to that origin. It blocks objects and framing. Images may also come from data and blob URLs or the Google avatar host. Scripts may use the same origin or a per-request nonce. Connections may reach the same origin, the Supabase HTTPS and WebSocket origins, and Vercel Speed Insights. Reports go to `/api/csp-report` or the `csp-endpoint` group.
 
-- `default-src 'self'`
-- `base-uri 'self'`
-- `object-src 'none'`
-- `frame-ancestors 'none'`
-- `form-action 'self'`
-- `img-src 'self' data: blob: https://lh3.googleusercontent.com`
-- `style-src 'self' 'unsafe-inline'`
-- `script-src 'self' 'nonce-<generated>'` (plus `'unsafe-eval'` in development only — see below)
-- `connect-src 'self' <supabase https origin> <supabase wss origin> https://vitals.vercel-insights.com`
-- `report-uri /api/csp-report`
-- `report-to csp-endpoint`
+`style-src 'unsafe-inline'` remains because the existing animation and styling approach still depends on inline CSS. The Google avatar origin is intentionally whitelisted in `img-src`, and the Vercel Speed Insights origin is intentionally whitelisted in `connect-src`.
 
-That is the current shipped policy shape. `style-src 'unsafe-inline'` remains because the existing animation and styling approach still depends on inline CSS. The Google avatar origin is intentionally whitelisted in `img-src`, and the Vercel Speed Insights origin is intentionally whitelisted in `connect-src`.
+The middleware enables `allowUnsafeEval` outside production, so `script-src` gains `'unsafe-eval'` in development only. Turbopack and React dev mode (HMR, React refresh) require the `'unsafe-eval'` source; without it the browser blocks dev tooling with an unsupported-environment error. Production builds never receive `'unsafe-eval'`.
 
-The middleware passes `allowUnsafeEval: process.env.NODE_ENV !== "production"`, so `script-src` gains `'unsafe-eval'` in development only. Turbopack and React dev mode (HMR, React refresh) require the `'unsafe-eval'` source; without it the browser blocks dev tooling with an unsupported-environment error. Production builds never receive `'unsafe-eval'`.
-
-The shipped `/offline.html` CSP in [`frontend/next.config.ts`](../../frontend/next.config.ts) is:
-
-- `default-src 'none'`
-- `script-src 'none'`
-- `style-src 'unsafe-inline'`
-- `img-src 'self'`
-- `base-uri 'none'`
-- `form-action 'none'`
+The `/offline.html` policy in [`frontend/next.config.ts`](../../frontend/next.config.ts) denies resources by default. It permits inline styles and same-origin images, and blocks scripts, base URLs and form submissions.
 
 ## Middleware flow
 
@@ -72,16 +53,10 @@ However, the callbacks registered via `ServerInsertedHTMLContext` are rendered b
 
 Three files participate in threading the nonce from the middleware-forwarded header down to Apollo:
 
-1. **`frontend/src/app/layout.tsx`** reads the middleware-forwarded `x-nonce` request header:
-   ```ts
-   const nonce = headersList.get("x-nonce") ?? undefined;
-   ```
-   This follows the same forwarded-header pattern used for the Supabase auth-context headers (`x-auth-status`, `x-user-email`, `x-user-is-admin`). The nonce is then passed to `<Providers nonce={nonce}>`.
+1. **`frontend/src/app/layout.tsx`** reads the middleware-forwarded `x-nonce` request header. A missing header leaves the nonce undefined.
+   This follows the same forwarded-header pattern used for the Supabase auth-context headers (`x-auth-status`, `x-user-email`, `x-user-is-admin`). The nonce is then passed to `Providers`.
 
-2. **`frontend/src/app/providers.tsx`** accepts `nonce: string | undefined` as a prop and forwards it to `ApolloNextAppProvider`:
-   ```ts
-   <ApolloNextAppProvider extraScriptProps={nonce ? { nonce } : undefined}>
-   ```
+2. **`frontend/src/app/providers.tsx`** forwards the nonce to `ApolloNextAppProvider` through `extraScriptProps` only when the nonce is present.
 
 3. **`ApolloNextAppProvider`** accepts `extraScriptProps` typed as `ScriptProps` (i.e., `SerializableProps<React.ScriptHTMLAttributes<HTMLScriptElement>>`, which includes `nonce?: string | undefined`) and passes those props through to the internal SSR transport component. Every transport `<script>` then carries `nonce="{N}"`, matching the `nonce-{N}` source in the CSP response header.
 
@@ -90,8 +65,7 @@ Three files participate in threading the nonce from the middleware-forwarded hea
 When `buildHtmlCsp` throws — for example, when `NEXT_PUBLIC_SUPABASE_URL` is malformed — the middleware logs the error and omits both CSP headers. In that case:
 
 - `x-nonce` is absent from the request headers.
-- `headersList.get("x-nonce")` returns `null`, so `nonce` is `undefined`.
-- The `nonce ? { nonce } : undefined` conditional evaluates to `undefined`, so `extraScriptProps` is omitted entirely from `ApolloNextAppProvider`.
+- The layout leaves the nonce undefined, so `ApolloNextAppProvider` receives no `extraScriptProps`.
 - Apollo falls back to client-side re-fetch on hydration.
 
 This is consistent with the existing middleware error path: no CSP is enforced, so inline scripts without a nonce attribute are not blocked and the page continues to function.
@@ -100,13 +74,7 @@ This is consistent with the existing middleware error path: no CSP is enforced, 
 
 [`frontend/next.config.ts`](../../frontend/next.config.ts) splits headers by path:
 
-1. HTML routes matching `"/((?!api/|_next/|sw\\.js$|offline\\.html$|.*\\.).*)"` receive the shared security header set:
-   - conservative HSTS: `Strict-Transport-Security: max-age=31536000`
-   - `Referrer-Policy: strict-origin-when-cross-origin`
-   - `Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()`
-   - `X-Content-Type-Options: nosniff`
-   - `X-Frame-Options: DENY`
-   - `Reporting-Endpoints: csp-endpoint="/api/csp-report"`
+1. HTML routes outside the API, Next.js internals and static file paths receive the shared headers. These set one-year HSTS, restrict cross-origin referrers to the origin, disable camera, geolocation, microphone, payment and USB access, prevent MIME sniffing and framing, and direct the `csp-endpoint` reporting group to `/api/csp-report`.
 2. `/offline.html` receives the same shared header set plus a hardcoded inline CSP string (this is separate from any builder function).
 3. `/sw.js` receives `Content-Type`, a no-cache `Cache-Control`, and `X-Content-Type-Options`.
 

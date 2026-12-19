@@ -18,14 +18,7 @@ would silently change the wire-format classification at the resolver.
 `assertCancelled` (`backend/internal/usecase/helpers_test.go`) is
 `errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)`.
 `errors.Is` walks the eris chain, so the assertion succeeds for any error whose
-chain contains a context sentinel anywhere — including wrapped variants:
-
-```go
-// Both pass assertCancelled, but only the first is contract-compliant
-// at the usecase boundary.
-err1 := context.Canceled
-err2 := eris.Wrap(context.Canceled, "usecase: swipe: find card")
-```
+chain contains a context sentinel anywhere — including wrapped variants.
 
 The pass-through contract is identity-level: the resolver expects the value it
 receives to **be** the context sentinel, not merely to wrap one. A wrap would
@@ -38,16 +31,9 @@ silently if the wrap leaks in.
 ## The dual assertion
 
 Representative tests use `assertCancelled` for the chain check **and**
-`require.Equal` for the identity check:
-
-```go
-// backend/internal/usecase/swipe_error_test.go
-_, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{...})
-
-assertCancelled(t, err)
-require.Equal(t, context.Canceled, err,
-    "expected unwrapped context.Canceled, got %v", err)
-```
+`require.Equal` to compare the returned error directly with the expected sentinel.
+See `TestSwipeUsecase_HandleSwipe_FindCardByID_PropagatesCancelled` in
+`backend/internal/usecase/swipe_error_test.go`.
 
 `assertCancelled` keeps the canonical narrowing-failure message ("expected
 context.Canceled or context.DeadlineExceeded in chain"); `require.Equal` adds
@@ -91,32 +77,10 @@ When a tx callback wraps each sub-call with its own operation prefix to
 preserve `error_chain` attribution (see [Nested wraps inside a single error
 each need their own pin](test-error-chain-shape-not-presence.md#nested-wraps-inside-a-single-error-each-need-their-own-pin)),
 the wrap MUST be skipped for `context.Canceled` / `context.DeadlineExceeded`
-so the identity contract above survives across the tx layer. The canonical
-shape is:
-
-```go
-err = u.tx(ctx, func(tx *gorm.DB) error {
-    if err := u.users.UpdateTxVersioned(ctx, tx, id, patch, input.ExpectedVersion); err != nil {
-        if isContextDone(err) {
-            return err  // bare identity preserved through tx
-        }
-        return eris.Wrap(err, "usecase: admin user edit: update profile")
-    }
-    if err := u.userRoles.SetUserRolesTx(ctx, tx, id, roleIDs); err != nil {
-        if isContextDone(err) {
-            return err
-        }
-        return eris.Wrap(err, "usecase: admin user edit: replace roles")
-    }
-    return nil
-})
-if err != nil {
-    if isContextDone(err) {
-        return AdminEditUserOutcome{}, err  // bare identity returned to caller
-    }
-    // ... wrap or classify ...
-}
-```
+so the identity contract above survives across the tx layer. In
+`backend/internal/usecase/admin_user.go`, `wrapInfraErr` preserves cancellation
+while distinguishing profile updates from role replacements. Return the
+original context error again before applying any outer fallback wrap.
 
 Two independent guarantees combine here:
 

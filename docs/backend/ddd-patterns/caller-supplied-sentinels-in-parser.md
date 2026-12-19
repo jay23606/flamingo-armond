@@ -14,27 +14,9 @@ In [validators.go](../../../backend/internal/usecase/validators.go),
 `translateBioErr` and `translateDescriptionErr` supply the field name,
 domain limit, sentinel and wrapping context to one helper.
 
-```go
-func translateTrinaryTextErr(err error, field string, max int, tooLong error, wrap string) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, tooLong) {
-		return ucerr.NewValidationError(field, fmt.Sprintf("%s must be at most %d characters", field, max))
-	}
-	return eris.Wrap(err, wrap)
-}
-
-// translateBioErr maps domain Bio sentinels into usecase-layer typed errors.
-// Unexpected errors are wrapped with eris. Returns nil when err is nil.
-func translateBioErr(err error) error {
-	return translateTrinaryTextErr(err, "bio", domain.BioMax, domain.ErrBioTooLong, "usecase: translate bio error")
-}
-
-func translateDescriptionErr(err error) error {
-	return translateTrinaryTextErr(err, "description", domain.DescriptionMax, domain.ErrDescriptionTooLong, "usecase: translate description error")
-}
-```
+`translateTrinaryTextErr` returns nil on success. It uses `errors.Is` to match
+the caller’s length sentinel and reports the field and limit in a typed validation
+error. It wraps unexpected errors with the caller’s context.
 
 Only the supplied sentinel matches the validation branch. For example,
 `translateBioErr` wraps `domain.ErrDescriptionTooLong` as an unexpected

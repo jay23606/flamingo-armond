@@ -6,8 +6,8 @@ Startup code that inlines its branching logic forces tests to either stand up a 
 
 ## Anti-pattern: inline copy of production logic in tests
 
-A test that re-implements a branch from the code under test — e.g. an
-`if len(emails) > 0 { logger.Warn(...) }` block inside the test body — asserts
+A test that re-implements a branch from the code under test — e.g. a
+warning triggered by a nonempty email list inside the test body — asserts
 its own copy of the logic, not the production path. When the production code
 is refactored away from that branch, the test still matches its own copy and
 CI stays green. The regression ships.
@@ -28,11 +28,7 @@ standing up the full HTTP server unless the logic lives in a separate helper. A
 thin helper that accepts its external dependencies as parameters can be exercised
 with stub repos without starting any network listener.
 
-```go
-// warnIfNoAdmin logs a WARN when no user holds the admin role. It is a
-// standalone function so tests can inject a stub adminCounter.
-func warnIfNoAdmin(ctx context.Context, logger *slog.Logger, counter adminCounter) { ... }
-```
+In `backend/cmd/server/main.go`, `warnIfNoAdmin` accepts an `adminCounter` so tests can simulate zero admins, an existing admin and a failed count.
 
 **Why:** inlining the branch in `run()` means every test of that branch must
 start the real Echo server and real DB client. The startup cost is high, the test

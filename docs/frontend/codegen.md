@@ -44,12 +44,6 @@ gap this guards against: under-selecting a field that a consumer reads makes the
 read return `undefined` at runtime even though the schema field is non-null —
 see [`.claude/rules/scope-discipline.md` § "Query under-selection leaves a field `undefined` at the consumer"](../../.claude/rules/scope-discipline.md#query-under-selection-leaves-a-field-undefined-at-the-consumer).
 
-Usage pattern:
-
-```ts
-import { graphql } from "@/generated";
-const HealthQuery = graphql(`query Health { health }`);
-```
+Import `graphql` from `@/generated` to define operations. See `ValidateCardImportQuery` in `frontend/src/components/batch-import/queries.ts`.
 
 The same generated-files policy applies to `backend/graph/generated/` and `backend/graph/model/models_gen.go` on the Go side.
-

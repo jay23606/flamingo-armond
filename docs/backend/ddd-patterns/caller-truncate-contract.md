@@ -25,25 +25,12 @@ to truncate.
 
 ## What
 
-`OrderingPolicy.Apply` returns all cards it received, in the new
-order:
-
-```go
-// Apply partitions by Phase == FSRSPhaseNew and interleaves at the ratio by largest remainder.
-// It preserves input order within each partition: selection and per-kind order belong to the repository.
-// The input is unchanged; the caller truncates the returned cards to its session limit.
-func (p *OrderingPolicy) Apply(due []domain.DueCard, ratio domain.NewCardRatio) []*domain.Card { ... }
-```
-
-Every caller truncates with the same shape immediately after:
-
-```go
-// backend/internal/usecase/learn.go
-ordered := u.ordering.Apply(due, ratio)
-if len(ordered) > n {
-    ordered = ordered[:n]
-}
-```
+`OrderingPolicy.Apply` in `backend/internal/domain/service/due_card_ordering.go`
+separates new cards from reviews and interleaves them by largest remainder at
+the requested ratio. It preserves repository order within each partition,
+leaves the input unchanged and returns every card. In
+`backend/internal/usecase/learn.go`, `NextDueCards` immediately keeps only
+the requested prefix when the result exceeds the session limit.
 
 ## Failure mode and mitigations
 
@@ -56,10 +43,10 @@ keep that from drifting:
    "the caller truncates the returned cards to its session limit".
 2. **The two due windows return up to `2*limit` rows, so the truncate is
    load-bearing.** The repository fetches review and new
-   windows as independent `LIMIT limit` selections and concatenates them,
+   windows as independent limited selections and concatenates them,
    so `OrderingPolicy.Apply` receives up to `2*limit` cards (`findDueCardsOn`
    in `backend/internal/repository/card_due.go` documents this explicitly).
-   The `ordered[:n]` truncate is therefore not a redundant guard — it
+   The caller’s truncation is therefore not a redundant guard — it
    actively reshapes the session mix, keeping only the interleaved prefix so
    the review / new proportion at the cut is the one the session intends. A
    caller that omits the truncate ships up to twice the requested session

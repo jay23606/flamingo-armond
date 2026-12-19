@@ -6,11 +6,7 @@
 
 When a piece of UX behaviour is a deterministic data transform — a re-queue policy, an ordering rule, a dedup pass — it is **business logic, not view logic**. Defining it inside a React component (typically as the body of a `setState` updater) entangles a testable pure function with the component's render lifecycle: the only way to exercise the policy is to mount the component, drive an interaction, and read back the rendered result. The closure also invites hidden state — a `useRef`, a captured prop — to leak into what should be a self-contained `(state, args) → state` function, so the policy's correctness can no longer be reasoned about in isolation.
 
-Extracting the transform to a pure, side-effect-free, co-located module inverts this. The module is directly unit-testable with zero React/Apollo scaffolding; the policy is reviewable in a single diff hunk independent of the component's JSX; and the component shrinks to a one-line delegation:
-
-```tsx
-setQueue((current) => advancePracticeQueue(current, card.id, RATING_META[direction].tone));
-```
+A pure, co-located module lets reviewers inspect the policy independently of the JSX and lets tests exercise it without React or Apollo.
 
 The `setState` updater carries no logic of its own — it forwards `prev` plus the event's arguments to the policy function and stores the result. There is no branch, no offset arithmetic, and no array splicing inside the component to test through the DOM.
 

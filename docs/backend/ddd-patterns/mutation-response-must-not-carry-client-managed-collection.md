@@ -42,47 +42,11 @@ pagination query with its own caching and lifecycle. The collection is a client
 concern; the server exposes a source-of-truth query — not a snapshot embedded
 in an unrelated response.
 
-**Server — before (anti-pattern):**
-
-```go
-// SwipeResponse carries a freshly-shuffled snapshot on every write.
-type SwipeResponse struct {
-    UserCardFSRS *model.UserCardFSRS
-    NextCards    []*model.Card // dual source of truth
-}
-```
-
-**Server — after:**
-
-```go
-// SwipeResponse is scoped to the write only.
-type SwipeResponse struct {
-    UserCardFSRS *model.UserCardFSRS
-}
-```
-
-**Client — before (anti-pattern):**
-
-```ts
-// Replaces the queue on every mutation response — visible reshuffle.
-const [queue, setQueue] = useState<Card[]>(initialCards);
-
-onSwipeComplete(payload) {
-    setQueue(payload.nextCards); // overwrites client order with server snapshot
-}
-```
-
-**Client — after:**
-
-```ts
-// Client owns the queue. Mutation only advances (removes the swiped card).
-const [queue, setQueue] = useState<Card[]>(initialCards);
-
-onSwipeComplete(swipedCardId) {
-    setQueue(prev => prev.filter(c => c.id !== swipedCardId));
-    // Prefetch (learnNextDueCards) replenishes when queue runs low — separate lifecycle.
-}
-```
+For swipes, keep the response scoped to the write (see `SwipeOutput` in
+`backend/internal/usecase/swipe.go`). Replacing the queue with a new server
+snapshot would reshuffle the remaining cards. Instead, `useLearnQueue` in
+`frontend/src/app/learn/[cardgroupId]/use-learn-queue.ts` removes the swiped
+card and replenishes a low queue separately through `learnNextDueCards`.
 
 ## Check before adding a field to a mutation response
 
@@ -97,9 +61,8 @@ Ask these questions in order:
 ## Worked example — issue #229
 
 Before the fix, `handleSwipe` returned `nextCards`: a freshly-shuffled slice
-of all due cards. The frontend's `onSwipeComplete` called
-`setQueue(payload.response.nextCards)`, replacing the entire queue on every
-swipe. Because `OrderingPolicy.Apply` at the time shuffled with a
+of all due cards. The frontend replaced the entire queue with the returned
+cards on every swipe. Because `OrderingPolicy.Apply` at the time shuffled with a
 `time.Now()`-seeded random source (since removed; the policy now preserves
 repository order within each kind), each response carried a different
 ordering for the same logical set, causing a
@@ -107,7 +70,7 @@ visible reshuffle of the remaining cards after every swipe.
 
 The fix dropped `nextCards` from `SwipeResponse`. The frontend's existing
 `learnNextDueCards` prefetch became the sole refill mechanism; the optimistic
-delete (`setQueue(prev => prev.filter(...))`) became the sole queue advance.
+delete became the sole queue advance.
 Queue order is now stable across mutations — no reshuffle, no dead bytes in
 the response.
 

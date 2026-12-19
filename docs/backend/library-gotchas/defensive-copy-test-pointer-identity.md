@@ -15,26 +15,16 @@ useless. Both are needed.
 
 ## Assertion 1 — FromPtr copies its input
 
-```go
-s := "original"
-b := BioFromPtr(&s)
-s = "mutated"                          // writes the variable that &s points to
-require.Equal(t, "original", *b.Ptr()) // fails if BioFromPtr kept &s
-```
-
-`s = "mutated"` is an assignment to the variable `s`, and `&s` is the address of
-that variable. If `BioFromPtr` stored the caller's pointer verbatim, the `Bio`
+Pass the address of a string variable to `BioFromPtr`, reassign the variable,
+and check that `Ptr` still yields the original text. If the constructor
+stored the caller’s pointer verbatim, the `Bio`
 would observe the new value and this assertion would fail. String immutability
 is about the bytes a string header points at, not about the variable holding
 the header, so it does not make this test vacuous.
 
 ## Assertion 2 — Ptr returns a fresh pointer on each call
 
-```go
-p1, p2 := b.Ptr(), b.Ptr()
-require.NotSame(t, p1, p2, "each Ptr() call must allocate a fresh pointer")
-require.Equal(t, *p1, *p2, "but the values must be equal")
-```
+Call `Ptr` twice on the same non-empty value. Check for distinct addresses and equal contents.
 
 `require.NotSame` compares the `*string` addresses. If `Ptr()` returned the
 stored pointer, both calls would yield the same address and a caller could

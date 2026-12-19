@@ -20,81 +20,7 @@ The assertions are intentionally structural, not behavioral. Behavioral invarian
 
 ## Worked example
 
-`frontend/src/app/pagination-ref-triplet-removal-rule.test.ts` — the canonical reference, reproduced in full:
-
-```ts
-/**
- * Regression-rule test: ref-triplet removal and useEffectEvent adoption.
- *
- * WHAT THIS FILE TESTS
- * --------------------
- * Static string checks on production source files that enforce two rules:
- *   1. `useEffectEvent` is present — each pagination call site must use the
- *      React 19.2 Effect Event pattern to read the latest cursor/page state
- *      inside an IntersectionObserver callback without capturing stale values.
- *   2. The deprecated `endCursorRef` / `hasNextPageRef` / `searchQueryRef`
- *      ref-triplet identifiers are absent — these were the pre-migration
- *      stale-value capture refs (replaced by useEffectEvent latest-value reads)
- *      and must not re-appear after the migration landed.
- *
- * NOTE: `fetchingRef` is INTENTIONALLY retained in production as the same-tick
- * in-flight mutex, per `.claude/rules/pagination.md`. This rule does not assert
- * anything about `fetchingRef`.
- *
- * WHAT THIS FILE DOES NOT TEST
- * ----------------------------
- * Behavioral invariants (e.g. that fetchMore is called with the correct
- * cursor, that overlapping observer fires are deduplicated, that the error
- * halt gate stops the IO loop) are NOT tested here. Those invariants live in
- * the per-file behavioral test companions:
- *   - src/app/cardgroups/[id]/edit/cards/use-cards-connection.test.ts
- *   - src/app/cardgroups/cardgroups-client.test.tsx
- *   - src/app/admin/users/admin-users-client.test.tsx
- *
- * This file is intentionally a grep-style regression guard: if a future
- * refactor accidentally reintroduces the ref-triplet pattern or removes the
- * useEffectEvent call, this test fails immediately without requiring a full
- * behavioral test run.
- */
-
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-
-const productionSites = [
-  {
-    name: "cardgroups listing",
-    sourcePath: "src/app/cardgroups/cardgroups-client.tsx",
-  },
-  {
-    name: "cardgroup cards connection hook",
-    sourcePath: "src/app/cardgroups/[id]/edit/cards/use-cards-connection.ts",
-  },
-  {
-    name: "admin users listing",
-    sourcePath: "src/app/admin/users/admin-users-client.tsx",
-  },
-];
-
-describe("pagination ref-triplet removal regression rule", () => {
-  it.each(
-    productionSites,
-  )("$name: uses useEffectEvent and does not contain deprecated endCursorRef/hasNextPageRef/searchQueryRef identifiers", ({
-    sourcePath,
-  }) => {
-    const source = readFileSync(join(process.cwd(), sourcePath), "utf8");
-
-    // Rule 1: useEffectEvent must be present — confirms the React 19.2
-    // Effect Event pattern is in use for observer-owned latest-value reads.
-    expect(source).toContain("useEffectEvent");
-
-    // Rule 2: the old ref-triplet identifiers must not reappear — these were
-    // the pre-migration stale-value capture refs, replaced by useEffectEvent
-    // latest-value reads, and are now deleted.
-    expect(source).not.toMatch(/\b(endCursorRef|hasNextPageRef|searchQueryRef)\b/);
-  });
-});
-```
+In `frontend/src/app/pagination-ref-triplet-removal-rule.test.ts`, `ioOwningSites` requires the shared observer hook to use `useEffectEvent` for fresh cursor and page state. The guard rejects the old `endCursorRef`, `hasNextPageRef` and `searchQueryRef` mirrors. It checks delegation separately for `migratedSites` and `searchableConnectionSites`. The shared hook keeps `fetchingRef` as a same-tick lock outside the guard’s scope.
 
 ## Naming convention
 
@@ -122,25 +48,7 @@ hook source and scopes the assertion to the mutation call. The property
 pattern allows comments that explain the
 [optimistic response rule](../../../.claude/rules/pagination.md#frontend-cache-patterns).
 
-```ts
-it("does not carry optimisticResponse in the handleSwipe mutation", () => {
-  // The mutation can return a typed error. Check its options in source while
-  // the integration tests cover the optimistic React queue advance.
-  const source = readFileSync(
-    join(process.cwd(), "src/app/learn/[cardgroupId]/use-learn-queue.ts"),
-    "utf8",
-  );
-  const swipeStart = source.indexOf("handleSwipe({");
-  expect(swipeStart).toBeGreaterThan(-1);
-
-  const swipeCatchIdx = source.indexOf(".catch(", swipeStart);
-  expect(swipeCatchIdx).toBeGreaterThan(-1);
-
-  const swipeBlock = source.slice(swipeStart, swipeCatchIdx);
-  expect(swipeBlock).toContain("variables:");
-  expect(swipeBlock).not.toMatch(/\boptimisticResponse\s*:/);
-});
-```
+Check that both the mutation call and its rejection handler exist before inspecting the text between them. Require the variables option and forbid `optimisticResponse` there, since the mutation can return a typed error.
 
 The source check enforces the mutation option rule. The integration tests
 exercise queue behavior through `LearnClient`, and
@@ -151,26 +59,6 @@ the last-viewed mutation.
 
 When the invariant is not "this one token stays absent" but "this module must **never acquire a whole capability**", grep the module source for the full set of tokens that capability would introduce. The capability is proven absent by construction: the import-statement absence is the compile-level half (the module cannot call what it never imports), and the source grep is the regression half (a future edit cannot smuggle the capability back in without tripping the test).
 
-Worked example: `frontend/src/app/learn/[cardgroupId]/practice-client.test.tsx` — the `"PracticeClient FSRS-safe source guards"` block. Practice mode must be FSRS-safe: it re-arranges a purely-local queue and must NEVER write through the swipe mutation, because a write would corrupt the card's review schedule. The guard reads the module source and asserts the whole swipe-mutation surface is absent:
-
-```ts
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
-const source = readFileSync(
-  join(process.cwd(), "src/app/learn/[cardgroupId]/practice-client.tsx"),
-  "utf8",
-);
-
-it("never references the HandleSwipe mutation", () => {
-  expect(source).not.toContain("HandleSwipeMutation");
-});
-it("never imports or calls useMutation", () => {
-  expect(source).not.toContain("useMutation");
-});
-it("never declares an optimisticResponse", () => {
-  expect(source).not.toContain("optimisticResponse");
-});
-```
+Worked example: `frontend/src/app/learn/[cardgroupId]/practice-client.test.tsx` — the `"PracticeClient FSRS-safe source guards"` block. Practice mode must be FSRS-safe: it re-arranges a purely-local queue and must NEVER write through the swipe mutation, because a write would corrupt the card's review schedule. The guard reads the module source and asserts that `HandleSwipeMutation`, `useMutation` and `optimisticResponse` are absent.
 
 **Why `readFileSync`, not `Component.toString()`, for a forbidden-capability set.** The capability arrives through `import` statements (`import { useMutation } from "@apollo/client/react"`, the swipe-mutation document import). Imports are module-scoped — they live outside the component function body — so `Component.toString()` cannot see them and a `.toString()`-based grep would pass even if the module imported `useMutation`. Reading the source file is the only form that catches an import-level reintroduction. The three tokens (`HandleSwipeMutation`, `useMutation`, `optimisticResponse`) together cover the document, the hook, and the optimistic-write option; expand the set to any new token that would represent a path back to the forbidden capability.

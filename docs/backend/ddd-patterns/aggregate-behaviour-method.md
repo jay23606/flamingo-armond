@@ -25,19 +25,7 @@ state via a single API surface.
 Before: `usecase/admin_role.go` contained a local `isSystemRole(name string) bool`
 check comparing the string against hardcoded `"admin"` and `"general"` literals.
 
-After: `domain/role.go` owns the set and the method:
-
-```go
-var systemRoleNames = map[RoleName]struct{}{
-    AdminRoleName:   {},
-    GeneralRoleName: {},
-}
-
-func (r Role) IsSystem() bool {
-    _, ok := systemRoleNames[r.Name]
-    return ok
-}
-```
+`Role.IsSystem` in `backend/internal/domain/role.go` checks membership in `systemRoleNames`, which contains the admin and general role names.
 
 `Role.EnsureMutable` checks `IsSystem()` and returns `ErrSystemRoleImmutable`
 for a system role or `nil` otherwise. `Role.Rename` calls `EnsureMutable` before
@@ -49,13 +37,7 @@ role usecase calls `EnsureMutable` before deleting a role.
 Before: rating bounds were checked inline in the swipe usecase via an ad-hoc range
 comparison.
 
-After: `domain/rating.go` owns the boundary:
-
-```go
-func (r Rating) IsValid() bool {
-    return r >= RatingAgain && r <= RatingEasy
-}
-```
+`Rating.IsValid` in `backend/internal/domain/rating.go` includes both endpoints from Again through Easy.
 
 `RatingFromSwipe` is the sole validation entry point for raw swipe ratings,
 accepting Again (1), Hard (2), and Easy (4). `Rating.IsValid()` checks the full
@@ -68,13 +50,7 @@ Before: `usecase/swipe.go` built a `UserCardFSRS{...}` struct literal and called
 `scheduler.Apply` inline, producing a partial aggregate state that could diverge
 from the constructor invariants if any field was missed.
 
-After: the aggregate owns the state-transition logic:
-
-```go
-func (u *UserCardFSRS) ApplyRating(scheduler FSRSScheduler, rating Rating, now time.Time) {
-    u.State = scheduler.Apply(u.State, rating, now)
-}
-```
+`UserCardFSRS.ApplyRating` in `backend/internal/domain/user_card_fsrs.go` replaces the current state with the scheduler result.
 
 The usecase passes the concrete scheduler and the rating parsed by
 `RatingFromSwipe`. The aggregate updates its own state through the scheduler.
@@ -107,13 +83,7 @@ compare `last_review` and `due` against learn-day boundaries, never against
 ### Single-field aggregate mutation (`Cardgroup.Rename`, `CardFace.UpdateFront`/`UpdateBack`) (issues #212, #213)
 
 **Before**: `CardgroupUsecase.Update` and `CardUsecase.Update` mutated the
-persistence patch directly from a parsed VO:
-
-```go
-// old shape — patch derived from the local VO, aggregate never mutated
-nameStr := name.String()
-updated, err := u.repo.Update(ctx, id, repository.CardgroupUpdate{Name: &nameStr})
-```
+persistence patch directly from a parsed VO.
 
 The aggregate (`*domain.Cardgroup`, `*domain.Card`) was loaded via `repo.FindByID`
 but never mutated through a behaviour method. A future invariant spanning two
@@ -125,27 +95,11 @@ mutates `existing` via the method, then derives the persistence patch from the
 *mutated aggregate* for a rename and from the same parsed value written to the
 aggregate for a card-face edit.
 
-```go
-// Cardgroup.Rename — usecase route-through
-if err := existing.Rename(name); err != nil {
-    return UpdateCardgroupOutcome{}, wrapInfraErr(err, "usecase: cardgroup: rename")
-}
-nameStr := existing.Name.String()
-updated, err := u.repo.Update(ctx, id, repository.CardgroupUpdate{Name: &nameStr})
-```
+In `backend/internal/usecase/cardgroup.go`, `Update` wraps a failed `Rename` as an infrastructure error and stops before writing the patch.
 
 `Card` and `MasterCard` get `UpdateFront` and `UpdateBack` by embedding `CardFace`.
 
-```go
-// backend/internal/usecase/card_write_helpers.go, stageCardFacePatch excerpt
-frontPatch, info, err = stageCardText(front, domain.ParseCardFront,
-    func(text domain.CardText) (string, error) {
-        if err := target.UpdateFront(text); err != nil {
-            return "", wrapInfraErr(err, wrapPrefix+": update front")
-        }
-        return text.String(), nil
-    })
-```
+In `backend/internal/usecase/card_write_helpers.go`, `stageCardFacePatch` parses each supplied side and calls its update method. A failed update is wrapped before the parsed text can enter the patch.
 
 The two-step "behaviour method → patch derivation" decouples invariant enforcement
 from persistence shape; the repository patch DTO never knows about aggregate methods.
@@ -161,17 +115,7 @@ beat one combined `UpdateText(front, back *CardText)` method. Reasons:
 3. Symmetric methods (`UpdateFront` / `UpdateBack`) document parity and let unit
    tests use a single shape.
 
-**Defense-in-depth zero-value guard.** Each method's body is structurally identical:
-
-```go
-func (f *CardFace) UpdateFront(front CardText) error {
-    if front == "" {
-        return ErrCardFrontRequired
-    }
-    f.Front = front
-    return nil
-}
-```
+**Defense-in-depth zero-value guard.** In `backend/internal/domain/card_face.go`, `CardFace.UpdateFront` returns `ErrCardFrontRequired` before changing the field if the text is empty. `UpdateBack` checks the back in the same order.
 
 The guard is defense-in-depth: production callers parse the input through
 `ParseCardFront` or `ParseCardBack` before reaching the method. The guard fires only if a future caller

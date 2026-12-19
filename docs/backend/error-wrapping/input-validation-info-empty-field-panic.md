@@ -25,30 +25,7 @@ surfaces only when a user hits the validation path in production.
 ## What
 
 Always construct `InputValidationInfo` via `NewInputValidationInfo(field, message)`,
-never via the bare struct literal. The constructor panics on empty `field`:
-
-```go
-// backend/internal/usecase/validators.go
-func NewInputValidationInfo(field, message string) *InputValidationInfo {
-    if field == "" {
-        panic("usecase.NewInputValidationInfo: field must be non-empty")
-    }
-    return &InputValidationInfo{Field: field, Message: message}
-}
-```
-
-```go
-// Correct
-return AdminEditUserOutcome{
-    Validation: usecase.NewInputValidationInfo("roleIds", "role not found"),
-}, nil
-
-// Forbidden — empty field silently reaches the frontend and the banner has
-// no input to bind to.
-return AdminEditUserOutcome{
-    Validation: &usecase.InputValidationInfo{Field: "", Message: "..."},
-}, nil
-```
+never via the bare struct literal. The constructor panics on empty `field`. See `NewInputValidationInfo` in `backend/internal/usecase/validators.go`. A literal bypasses that check and can leave the frontend banner without an input to target.
 
 The same compile-time guarantee that protects `ucerr.NewValidationError` against a
 silent missing-pointer fallthrough applies here: `Error()` is defined on the pointer

@@ -10,66 +10,21 @@ different for that branch — but it doesn't.
 
 ## The antipattern
 
-```go
-// AVOID: the isContextDone branch is dead code.
-// Both branches return the same `err`; the reader is misled into thinking
-// the caller will be notified differently for context errors.
-func resolveCallerRole(ctx context.Context, svc RoleService, sub string) (string, error) {
-    isAdmin, err := svc.IsAdmin(ctx, sub)
-    if err != nil {
-        if isContextDone(err) {
-            return "", err // <-- same as the branch below; context check adds nothing
-        }
-        return "", err
-    }
-    // ...
-}
-```
-
-The `isContextDone` check is dead code: both arms of the `if` return `("", err)`
-unchanged. A reader who sees the check infers "when context is cancelled, the
+A role lookup that returns an empty role and the original error in both branches gains nothing from checking cancellation. A reader who sees the check infers "when context is cancelled, the
 caller handles it specially" — but no such handling exists. The mismatch costs
 attention and trust.
 
 ## The fix
 
-```go
-// PREFER: state the contract in one line.
-// The caller is responsible for all error classification.
-func resolveCallerRole(ctx context.Context, svc RoleService, sub string) (string, error) {
-    isAdmin, err := svc.IsAdmin(ctx, sub)
-    if err != nil {
-        return "", err
-    }
-    // ...
-}
-```
+Return the original error once and leave all classification to the caller.
 
 ## When is context inspection appropriate inside a helper?
 
 Context inspection is only warranted when the helper performs **different
-behaviour** based on the error type:
-
-```go
-// Legitimate: helper wraps infrastructure errors but lets context errors
-// escape unwrapped so the caller's errors.Is(err, context.Canceled) works.
-func fetchWithRetry(ctx context.Context, fn func() error) error {
-    for {
-        err := fn()
-        if err == nil {
-            return nil
-        }
-        if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-            return err // pass through unwrapped
-        }
-        // wrap and potentially retry infrastructure errors
-        return eris.Wrap(err, "fetchWithRetry: infrastructure")
-    }
-}
-```
-
-Here the branching changes the returned value — unwrapped vs. wrapped — so the
-check is load-bearing.
+behaviour** based on the error type. In `backend/internal/usecase/context.go`,
+`wrapInfraErr` passes cancellation and deadline errors through unchanged so
+callers can check their identity. Other infrastructure failures receive context
+before they propagate or enter a retry policy.
 
 ## Self-check
 

@@ -13,18 +13,9 @@ both pass under either operator; only a row whose timestamp equals the cutoff
 
 Add a third fixture whose timestamp is the cutoff value verbatim and assert the
 boundary side it lands on. For a strict `<` cutoff the equal-to-boundary row is
-excluded:
-
-```go
-boundary := domain.NewUserCardFSRSForNewCard(ownerID, reviewedAtBoundary.ID, now)
-boundary.State.Phase = domain.FSRSPhaseLearning
-boundary.State.Due = now.Add(-time.Hour)
-boundary.State.LastReview = startOfToday // exactly at boundary → excluded under strict <
-require.NoError(t, ucsRepo.UpsertTx(ctx, tx, boundary))
-// ...
-require.Equal(t, []string{reviewedYesterday.ID}, repoCardIDs(got),
-    "only cards reviewed strictly before the boundary enter the review window")
-```
+excluded. Persist an otherwise eligible learning card already due for review,
+set its last review exactly at the start of the day and assert that only the
+card reviewed before the cutoff enters the review window.
 
 Worked example: `TestCardRepository_FindDueCards_ExcludesCardsReviewedToday`
 (`backend/internal/repository/card_test.go`) carries the `reviewed-yesterday`

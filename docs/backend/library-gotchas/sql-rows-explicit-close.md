@@ -6,25 +6,7 @@
 
 After iterating `*sql.Rows`, call `rows.Close()` explicitly after the `rows.Err()` check, in addition to the safety-net `defer rows.Close()`.
 
-```go
-rows, err := db.QueryContext(ctx, `SELECT id, email FROM auth.users WHERE id = ANY($1)`, pq.Array(ids))
-if err != nil {
-    return eris.Wrap(err, "query users")
-}
-defer rows.Close() // safety net if an early return fires
-
-for rows.Next() {
-    var id, email string
-    if err := rows.Scan(&id, &email); err != nil {
-        return eris.Wrap(err, "scan user row")
-    }
-    // process row
-}
-if err := rows.Err(); err != nil {
-    return eris.Wrap(err, "rows iteration")
-}
-rows.Close() // release cursor immediately; double-close is safe
-```
+See `runDump` in `backend/cmd/seed/main.go`. Check the query error before registering the deferred close. Wrap query, scan and iteration errors separately so callers can identify the failing step.
 
 ## Why two closes
 

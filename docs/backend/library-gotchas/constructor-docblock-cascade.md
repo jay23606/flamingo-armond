@@ -13,7 +13,7 @@ file and the rule file.
 The same cascade can affect two distinct surfaces:
 
 1. **Rule prose** — a sentence in a `.claude/rules/*.md` file that restates the docblock's claim.
-2. **Bullet / recommendation lists** — a code snippet or `- [Type]` line in a nearby list that
+2. **Bullet / recommendation lists** — an entry in a nearby list that
    showed the old API as the recommended pattern.
 
 Both surfaces must be updated on the same edit as the docblock correction.
@@ -32,7 +32,7 @@ After correcting any production docblock:
 2. **Update rule prose** that restates the old claim.
 
 3. **Update bullet lists** that show the old API shape as a positive example.  
-   A bullet reading `&ucerr.ValidationError{Field, Message}` (struct-literal form) contradicts a
+   A bullet recommending a `ucerr.ValidationError` struct literal contradicts a
    corrected constructor mandate — it is a recommendation list entry, not just a description.
 
 4. **Commit all three edits together** (source file, rule prose, bullet list). A two-step process
@@ -41,14 +41,13 @@ After correcting any production docblock:
 
 ## Worked example
 
-In the `ucerr.NewValidationError` correction ([#160]):
+The correction to `ucerr.NewValidationError` in `backend/internal/usecase/ucerr/errors.go` (issue #160) required three changes.
 
 - The docblock was corrected from "value form silently falls through" to "the compiler rejects
   the value form".
 - `.claude/rules/error-wrapping.md` still said "silently falls through" — required a follow-on
   commit to align.
-- A bullet list nearby still showed `&ucerr.ValidationError{Field, Message}` (the old
-  struct-literal form), now contradicting the constructor mandate — required a second follow-on
+- A bullet list nearby still recommended constructing a `ucerr.ValidationError` struct literal, now contradicting the constructor mandate — required a second follow-on
   commit.
 
 All three surfaces should have been updated in the original correction commit.

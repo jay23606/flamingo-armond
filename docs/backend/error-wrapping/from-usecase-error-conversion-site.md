@@ -4,11 +4,7 @@
 
 ## Design intent
 
-Resolvers translate usecase errors into gqlerrors at the return statement:
-
-```go
-return result, gqlerr.FromUsecaseError(ctx, uc.DoSomething(ctx, input))
-```
+Resolvers translate usecase errors into gqlerrors at the return statement using `FromUsecaseError` in `backend/internal/gqlerr/from_usecase.go`.
 
 A single conversion point keeps `gqlerr.*` out of the usecase layer entirely (enforced after [#158](https://github.com/yasuflatland-lf/flamingo-armond/issues/158) by a CI gate), centralises all `extensions.code` parity decisions, and lets reviewers reason about transport-shape choices in one file (`backend/internal/gqlerr/from_usecase.go`) rather than hunting across every resolver.
 
@@ -45,19 +41,7 @@ Domain-level sentinels that callers should surface as user-facing validation err
 
 ## Asserting in usecase tests
 
-Usecase tests assert the typed value, not the gqlerror message:
-
-```go
-// Sentinel — use errors.Is
-err := uc.DoSomething(ctx, input)
-assert.True(t, errors.Is(err, ucerr.ErrUnauthenticated))
-
-// Structured type — use errors.As (works through eris.Wrap chains)
-var ve *ucerr.ValidationError
-assert.True(t, errors.As(err, &ve))
-assert.Equal(t, "front", ve.Field)
-assert.Contains(t, ve.Message, "required")
-```
+Usecase tests assert the typed value, not the gqlerror message. Match sentinels such as `ucerr.ErrUnauthenticated` with `errors.Is`. Use `errors.As` to extract a `*ucerr.ValidationError` and check both the affected field and the message.
 
 `errors.As` traverses eris chain links, so wrapping at a layer boundary (`eris.Wrap(err, "usecase: ...")`) does not break the assertion. This decouples usecase tests from transport shape: they never import `gqlerr` or inspect `extensions.code`.
 

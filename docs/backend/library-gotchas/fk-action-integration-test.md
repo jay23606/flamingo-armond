@@ -8,49 +8,13 @@ A migration that meant to write `ON DELETE CASCADE` but landed `ON DELETE SET NU
 
 ## The pattern: insert parent + child, delete parent, assert child state
 
-```go
-func TestUserPreferenceRepository_OnDeleteUser_CascadesPreferenceRow(t *testing.T) {
-    t.Parallel()
-    ctx := context.Background()
-
-    userID := insertAuthUser(t, ctx)
-    cgID := insertCardgroupForUser(t, ctx, userID, "fk-cascade-user-cg")
-
-    repo := repository.NewUserPreferenceRepository(testDB.GORM)
-    if err := repo.UpsertLastViewedCardgroup(ctx, userID, cgID); err != nil {
-        t.Fatalf("UpsertLastViewedCardgroup: %v", err)
-    }
-    if !prefRowExists(t, ctx, userID) {
-        t.Fatal("expected user_preferences row to exist before user deletion")
-    }
-
-    // Delete from auth.users; the ON DELETE CASCADE FK on public.users(id) removes
-    // the public.users row, which then cascades to user_preferences via its own
-    // ON DELETE CASCADE FK.
-    sqlDB := sqlDBHandle(t)
-    if _, err := sqlDB.ExecContext(ctx,
-        `DELETE FROM auth.users WHERE id = $1`, userID); err != nil {
-        t.Fatalf("delete auth.users %q: %v", userID, err)
-    }
-
-    if prefRowExists(t, ctx, userID) {
-        t.Fatal("user_preferences row still exists after user deletion: FK is not ON DELETE CASCADE")
-    }
-}
-```
+Create a user and cardgroup, save the last-viewed preference and verify the row exists. Delete the user from `auth.users` and require success. The cascade must remove the corresponding `public.users` row and then the preference. Check that the preference is gone.
 
 The same shape applies to `ON DELETE SET NULL`: insert the parent and child, delete the parent, assert the child's FK column is now `NULL`. For `ON DELETE RESTRICT`: insert parent and child, attempt to delete the parent, assert the `DELETE` fails with the expected SQLSTATE.
 
 ## Test the failure mode you would otherwise ship
 
-Pair the assertion with a doc-comment that names the alternatives the test rules out — the failure mode you would otherwise ship:
-
-```go
-//   - RESTRICT would cause the auth.users DELETE to fail, breaking user
-//     account deletion and causing a service outage.
-//   - SET NULL would violate the PRIMARY KEY constraint on user_preferences.user_id
-//     (NOT NULL is implied by PRIMARY KEY), crashing the database operation.
-```
+Pair the assertion with a doc-comment that names the alternatives the test rules out — the failure mode you would otherwise ship. `RESTRICT` would block account deletion. `SET NULL` would fail because the primary key `user_preferences.user_id` cannot be null.
 
 The comment turns a green test into a regression signal: a reviewer scanning the test sees both the intended FK action and the two adjacent FK actions that would have produced visible outages. Without the comment, the test reads as "we deleted a row and another row also went away" and the next contributor cannot recover the intent.
 

@@ -4,25 +4,7 @@
 
 A structural parser iterates `err.errors` and skips entries whose extensions do not match the expected discriminator. When the discriminator matches but the payload is missing required fields, silently calling `continue` downgrades a partially-valid backend payload to a generic error path with no observable signal. Operators have no way to know the entry was received but discarded.
 
-Emit a `console.warn` with the raw `extensions` object when the discriminator matches but the shape is wrong:
-
-```ts
-// Example: a helper that extracts a structured payload from a known extension code.
-for (const entry of entries) {
-  const ext = entry.extensions;
-  if (!ext || ext.code !== "BAD_USER_INPUT" || ext.reason !== "EXPECTED_REASON") continue;
-  // discriminator matched — now validate required fields
-  const entityId = ext.entityId;
-  if (typeof entityId !== "string" || entityId === "") {
-    console.warn(
-      "[graphql-errors] EXPECTED_REASON entry missing required extension fields",
-      { entry: { message: entry.message, extensions: ext } },
-    );
-    continue;
-  }
-  // ... process valid payload
-}
-```
+Emit a `console.warn` with the raw `extensions` object when the discriminator matches but the shape is wrong. For instance, after matching the code and reason, warn and skip the entry if a required entity ID is absent, empty or of the wrong type. Continue processing subsequent entries.
 
 The existing helpers in `frontend/src/lib/apollo/graphql-errors.ts` (`isUnauthenticatedGraphQLError`, `isForbiddenGraphQLError`) parse a single well-known extension key (`code`) and return a boolean — they do not carry multi-field payloads, so the warn gate is not applicable there. Apply this rule to any new helper that reads two or more extension fields after a positive discriminator check.
 

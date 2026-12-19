@@ -119,11 +119,7 @@ in [`.claude/rules/pr-sizing.md`](../../../.claude/rules/pr-sizing.md).
 Allowlist format: one mutation name per line. Lines starting with `#` and blank
 lines are ignored. Inline `# reason` comments record why promotion is deferred.
 
-```text
-# backend/cmd/schema-lint/allowlist.txt
-updateProfile          # NewValidationError("displayName"/"bio", ...): field-only payload
-createCardgroup        # NewValidationError("name", ...): field-only payload
-```
+See `backend/cmd/schema-lint/allowlist.txt` for the current entries and the reason for each.
 
 ## Promotion checklist
 
@@ -132,8 +128,7 @@ full outcome-union. Each step is a single atomic unit; commit after step 4 and
 after step 7 pass their respective verifications.
 
 1. **Edit the relevant `schema/*.graphql` feature file**: add `TypeSuccess`, `TypeError1`,
-   `TypeError2` types (error types implement `UserError` to gain `message:
-   String!`), declare `union <Op>Result = TypeSuccess | TypeError1 | ...`, and
+   `TypeError2` types (error types implement `UserError` to gain `message: String!`), declare `union <Op>Result = TypeSuccess | TypeError1 | ...`, and
    change the mutation field's return type from the bare object to `<Op>Result!`.
    Docstring convention: dock the **union** with a one-line description of the
    outcomes ("Either the updated user or an input-validation failure."); leave
@@ -175,8 +170,8 @@ after step 7 pass their respective verifications.
 
 5. **Update the frontend mutation**: discriminate on `__typename` with inline
    fragments per variant in the `.graphql` document; regenerate types via
-   `pnpm --filter frontend codegen`; commit the `frontend/src/generated/` diff
-   and the updated mutation handler.
+   `pnpm --filter frontend codegen`; commit the updated mutation handler.
+   The generated frontend files are gitignored.
 
 6. **Delete the mutation name from `backend/cmd/schema-lint/allowlist.txt`**:
    remove the line (and its inline comment) for the promoted mutation.

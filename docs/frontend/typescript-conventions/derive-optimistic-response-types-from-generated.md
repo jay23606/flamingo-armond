@@ -16,9 +16,8 @@ The temptation is to declare an inline `type X = { ... }` next to the
 `optimisticResponse` literal, copying the schema shape by hand. Two failure
 modes:
 
-1. **Schema-additive drift rots silently.** A backend that adds a new
-   non-null scalar to `PerformanceMetrics` regenerates the frontend's
-   `HandleSwipeMutation` type, and TypeScript flags the inline duplicate
+1. **Schema-additive drift rots silently.** When a mutation selects a new
+   non-null scalar, regeneration updates the operation type. TypeScript flags the inline duplicate
    as incomplete — but only if the inline type happens to be assigned
    back to the generated shape somewhere in the call site. A naked
    inline type that flows nowhere through the typechecker (e.g. assigned
@@ -26,53 +25,17 @@ modes:
    stale shape; the `optimisticResponse` write is silently incomplete.
 
 2. **Union-variant promotion changes the path.** When a mutation is
-   promoted from a bare payload (`HandleSwipe { performanceMode, metrics }`)
-   to a union (`HandleSwipe { ... on HandleSwipeSuccess { response { performanceMode, metrics } } }`),
+   promoted from a bare payload to a union with a nested success payload,
    the field that used to live one hop from the mutation root now lives
    two hops deep. An inline duplicate captures the old shape; the
    promoted shape requires a manual rewrite of every reference to the
-   inline type. A derived `Extract<...>` chain refactors automatically
-   on the next regen.
+   inline type. A derived `Extract<...>` chain exposes an invalid path
+   at type-check time after regeneration.
 
 ## What
 
 Derive the inline type from the generated mutation type using
-`Extract<Union, { __typename: "Variant" }>` plus indexed access:
-
-The example keeps the swipe payload's earlier `response { performanceMode metrics }` shape. `HandleSwipeSuccess` now carries only `cardId` and the swipe path sends no `optimisticResponse`, but the `Extract<...>` derivation applies unchanged to any union variant.
-
-```ts
-import type {
-  HandleSwipeMutation as HandleSwipeMutationType,
-} from "@/generated/graphql";
-
-// Derived from the generated HandleSwipeMutationType so schema changes stay in sync automatically.
-type PerformanceMetrics = Extract<
-  HandleSwipeMutationType["handleSwipe"],
-  { __typename: "HandleSwipeSuccess" }
->["response"]["metrics"];
-
-const DEFAULT_METRICS: PerformanceMetrics = {
-  __typename: "PerformanceMetrics",
-  successRate: 0.5,
-  // ... every field the schema declares; missing fields are a compile error.
-};
-
-handleSwipe({
-  variables: { input },
-  optimisticResponse: {
-    __typename: "Mutation",
-    handleSwipe: {
-      __typename: "HandleSwipeSuccess" as const,
-      response: {
-        __typename: "SwipeResponse" as const,
-        performanceMode: 1,
-        metrics: DEFAULT_METRICS,
-      },
-    },
-  },
-});
-```
+`Extract<Union, { __typename: "Variant" }>` plus indexed access. In `schema/swipe.graphql`, `HandleSwipeSuccess` now carries only `cardId`. The swipe path sends no `optimisticResponse`.
 
 The `Extract<Union, { __typename: "Variant" }>` step narrows the union
 member; the trailing indexed-access chain walks down the synthetic
@@ -114,12 +77,8 @@ For mutations that can return typed `UserError` variants (e.g.
 back optimistic writes — see the rule in
 [`.claude/rules/pagination.md` § "Drop `optimisticResponse` for mutations
 that can fail with typed GraphQL errors"](../../../.claude/rules/pagination.md).
-The promotion of `handleSwipe` to an outcome union makes that question
-live: the safer default is to drop the optimistic write and pay one
-round-trip of latency. When latency is measurable (the swipe queue is
-the canonical case — the user expects the next card to appear without
-waiting), the derived-type pattern above is the correct shape for the
-optimistic payload; otherwise prefer the no-`optimisticResponse` form and
-avoid the derivation entirely. To advance the UI locally, see `applySwipe` in
+Use the derived type only for mutations eligible for optimistic writes
+where waiting for a round trip would noticeably delay the UI. For swipe,
+keep the queue responsive without writing a synthetic success to Apollo. To advance the UI locally, see `applySwipe` in
 `frontend/src/app/learn/[cardgroupId]/use-learn-queue.ts`, which updates the
 React queue before calling the mutation without an `optimisticResponse`.

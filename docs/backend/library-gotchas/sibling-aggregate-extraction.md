@@ -28,13 +28,13 @@ The GraphQL surface (`User.lastViewedCardgroup`, `setLastViewedCardgroup`) stays
 The acceptance criterion is **textual**, not behavioural. After the split, the slimmed file must contain zero references to the extracted concern:
 
 ```bash
-# Both invocations must return zero matches.
+# Review matches for leftover preference logic. The cascade comment mentions cardgroups.
 grep -n "cardgroups\|pgconn" backend/internal/repository/user.go
 ```
 
-Run this **on the same edit** that lands the refactor — a manual reading of `user.go` can miss a struct-tag column reference (e.g. `gorm:"column:last_viewed_cardgroup_id"`) or a one-line `toDomain` field copy that survives the larger move. The grep catches both. Once the file is clean, the grep is the load-bearing artefact that future contributors will rely on; preserve it in the PR description so reviewers can re-run it without re-deriving the predicate.
+Run this **on the same edit** that lands the refactor — a manual reading of `user.go` can miss a struct-tag column reference (e.g. `gorm:"column:last_viewed_cardgroup_id"`) or a one-line `toDomain` field copy that survives the larger move. Also check for the column and field names directly, since this grep only checks table and driver references. Once the file is clean, the grep is the load-bearing artefact that future contributors will rely on; preserve it in the PR description so reviewers can re-run it without re-deriving the predicate.
 
-The grep is also the natural seam for a CI gate: a one-line `grep -q ... && exit 1` step in `.github/workflows/backend.yml` keeps the boundary from drifting back over future changes. Adding the gate is optional — the structural drift would be loud at review time once the file size grows — but the grep itself is non-negotiable.
+A CI check scoped to preference logic in `.github/workflows/backend.yml` keeps the boundary from drifting back over future changes. Adding the gate is optional — the structural drift would be loud at review time once the file size grows — but the grep itself is non-negotiable.
 
 ## Reference
 

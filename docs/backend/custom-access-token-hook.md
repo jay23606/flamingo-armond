@@ -18,31 +18,13 @@ A Supabase Custom Access Token Hook receives `event jsonb` shaped `{ "user_id": 
 - `NULL::uuid` cast succeeds silently (it does not raise).
 - `WHERE ur.user_id = NULL` matches zero rows under three-valued logic.
 
-Without an explicit guard, a malformed payload mints a token where the role claim is stripped because the lookup matched nothing — the same observable result as a non-admin user — but the token is otherwise valid and signed. The hook therefore checks both keys at entry and raises:
-
-```sql
-IF event->>'user_id' IS NULL OR event->'claims' IS NULL THEN
-    RAISE LOG 'custom_access_token_hook: rejecting malformed event (user_id present=%, claims present=%)',
-        (event ? 'user_id'), (event ? 'claims');
-    RAISE EXCEPTION 'custom_access_token_hook: malformed event (user_id and claims are required)';
-END IF;
-```
+A missing user ID could otherwise yield a valid signed token indistinguishable from a non-admin token. `public.custom_access_token_hook` in `backend/internal/database/migrations/20260430080000_initial_schema.up.sql` checks for both `user_id` and `claims` and rejects malformed events.
 
 `RAISE LOG` runs before `RAISE EXCEPTION` deliberately: the LOG line lands in the Postgres server log independent of client error propagation, so an operator triaging a failed token mint can correlate the GoTrue HTTP error with the PG-side reason even if the GoTrue trace was lost. The LOG line carries only key-presence booleans — no claim contents, no `user_id` — to avoid PII leakage through the server log.
 
 ## Stale claim removal on revocation
 
-When the user is **not** admin, the hook must explicitly strip the `role` key from the returned `app_metadata`, not just leave it untouched:
-
-```sql
-IF is_admin_user THEN
-    app_metadata := jsonb_set(app_metadata, '{role}', '"admin"'::jsonb, true);
-ELSE
-    -- Clear any stale role claim so a revoked admin does not keep a stale
-    -- token-side metadata entry on refresh.
-    app_metadata := app_metadata - 'role';
-END IF;
-```
+Set `app_metadata.role` to `admin` for admins and remove the key on every non-admin mint.
 
 A previously-admin user whose `user_roles` row is deleted still has a token in their cookie carrying `app_metadata.role = "admin"`. On the **next** mint (sign-in or refresh), the hook recomputes membership and writes the result back into `app_metadata`. Without the `- 'role'` branch, the hook leaves the inbound `app_metadata` (with the stale claim) untouched and returns it as-is, extending the security-relevant TTL of the revocation by however long the user's session lasts before the next manual sign-out.
 
@@ -50,26 +32,11 @@ The strip is unconditional on the non-admin branch — there is no other code pa
 
 ## Canonical return shape `jsonb_build_object('claims', new_claims)`
 
-GoTrue is documented to merge the function's returned `claims` key into the access token. Two return shapes both work today:
-
-```sql
--- Canonical (matches every Supabase doc / sample).
-RETURN jsonb_build_object('claims', jsonb_set(original_claims, '{app_metadata}', app_metadata, true));
-
--- Works today but diverges from the contract.
-RETURN jsonb_set(event, '{claims}', jsonb_set(original_claims, '{app_metadata}', app_metadata, true), true);
-```
-
-The second form echoes the full event back. GoTrue currently ignores keys other than `claims`, but the documented contract is the first form, and a future GoTrue release that becomes strict about the returned shape would silently fail every token mint. The canonical form is one line of code; align with it.
+Return only the `claims` key with the updated `app_metadata` and all other claims preserved. Echoing the full event relies on GoTrue ignoring extra keys. Stricter validation could break every token mint.
 
 ## DROP FUNCTION auto-revokes privileges
 
-Down migrations for hook functions need only `DROP FUNCTION IF EXISTS ...`. The REVOKE / GRANT pairs in the up migration do not need explicit reversal:
-
-```sql
--- Down migration is sufficient.
-DROP FUNCTION IF EXISTS public.custom_access_token_hook(jsonb);
-```
+Dropping `public.custom_access_token_hook` also removes its grants. The drop is part of `backend/internal/database/migrations/20260430080000_initial_schema.down.sql`.
 
 PostgreSQL automatically discards all privileges granted on the function object when the function is dropped — there is no orphaned `aclitem` row to clean up. Document this fact in the down migration's header comment so a future maintainer does not add a redundant `REVOKE EXECUTE ... FROM supabase_auth_admin` block above the `DROP`, which would itself fail under the same `IF EXISTS (SELECT 1 FROM pg_roles ...)` portability guard the up migration uses.
 
@@ -77,14 +44,7 @@ PostgreSQL automatically discards all privileges granted on the function object 
 
 Dropping the function while `[auth.hook.custom_access_token] enabled = true` in `supabase/config.toml` (or the equivalent dashboard setting) causes every subsequent token mint to fail with `function public.custom_access_token_hook(jsonb) does not exist`. The down migration cannot order this for the operator — disabling the hook is a config change that lives outside the Postgres migration history.
 
-The down migration's header must therefore carry a standing operator instruction:
-
-```sql
--- Operator precondition: before applying this migration, disable the hook in
--- supabase/config.toml ([auth.hook.custom_access_token] enabled = false) and
--- redeploy the auth service. Dropping the function while the hook is still
--- enabled will fail every subsequent token mint.
-```
+The down migration’s header must tell operators to disable the hook in `supabase/config.toml` or the dashboard and redeploy the auth service **before applying the migration**.
 
 Phrase the instruction as a standing rule, not a historical note about the migration's introduction — the reader who arrives during a rollback months later needs the precondition first, not provenance.
 
