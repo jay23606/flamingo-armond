@@ -71,9 +71,7 @@ export function isBadUserInputGraphQLError(err: unknown): boolean {
  * gqlFetch carries UNAUTHENTICATED, and — when `options.forbidden` is set — also
  * when it carries FORBIDDEN. The admin surfaces are the only callers that fold
  * FORBIDDEN in, because a signed-in non-admin has to land in-app rather than at
- * sign-in; see
- * docs/frontend/rsc-error-handling/unauthenticated-redirect-target-must-be-login.md
- * for why the ordinary target is `/login` and why the admin surfaces diverge.
+ * sign-in.
  *
  * The helper deliberately owns ONLY the classify-and-redirect decision. Logging,
  * re-throwing and any degrade-to-a-default fallback stay at the call site,

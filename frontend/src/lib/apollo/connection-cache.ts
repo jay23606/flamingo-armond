@@ -7,15 +7,13 @@ import type { TypedDocumentNode } from "@graphql-typed-document-node/core";
  *
  * The "prepend edge + bump totalCount" and "filter edge by node.id + clamp
  * totalCount at 0 + evict + gc" blocks were copy-pasted across every paginated
- * mutation hook. The cache invariants they enforce — resolve an edge by
- * `node.id` (never `edge.cursor`), clamp `totalCount` at `Math.max(0, …)`, use
- * `readQuery` + `writeQuery` when targeting one variant — are documented in `.claude/rules/pagination.md`. Centralizing the
- * mechanics here means a fix to any invariant lands once instead of being
- * hand-propagated to N call sites.
+ * mutation hook. These helpers resolve edges by `node.id` (never `edge.cursor`),
+ * clamp `totalCount` at `Math.max(0, …)`, and use `readQuery` + `writeQuery`
+ * when targeting one variant. Centralizing the mechanics here means a fix to
+ * any invariant lands once instead of being hand-propagated to N call sites.
  *
  * Pass the live `variables` object by reference so the cache key matches
- * the `useQuery` entry under any active search filter. See
- * `docs/pagination/optimistic-rollback-cache-key.md`.
+ * the `useQuery` entry under any active search filter.
  */
 
 /** A single `{ __typename, cursor, node }` edge of a Relay connection. */

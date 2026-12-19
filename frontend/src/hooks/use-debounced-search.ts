@@ -14,7 +14,6 @@ export interface UseDebouncedSearchResult {
 // Hook that splits raw input (updated synchronously) from the debounced,
 // trimmed query value. The "immediate-reset" effect for caller-side IO state
 // (fetchingRef, fetchMoreError) belongs in the caller hook, not here.
-// See docs/pagination/split-debounce-from-immediate-reset.md.
 export function useDebouncedSearch(opts?: UseDebouncedSearchInput): UseDebouncedSearchResult {
   const delayMs = opts?.delayMs ?? 300;
 

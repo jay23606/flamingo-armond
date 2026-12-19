@@ -105,9 +105,9 @@ flowchart LR
     Render -- "Postgres + JWKS" --> Supabase
 ```
 
-The browser only ever talks to its own Vercel origin. `frontend/next.config.ts` rewrites `/api/graphql` → `${BACKEND_URL}/query`, so requests reach Render through Next's rewrite — there is no CORS layer on the backend (see [`docs/frontend/backend-rewrite-contract.md`](frontend/backend-rewrite-contract.md)).
+The browser only ever talks to its own Vercel origin. `frontend/next.config.ts` rewrites `/api/graphql` → `${BACKEND_URL}/query`, so requests reach Render through Next's rewrite — there is no CORS layer on the backend.
 
-The backend trusts Supabase as the JWT issuer: it fetches the JWKS at boot from `SUPABASE_JWKS_URL` and validates `aud` / `iss` against `SUPABASE_JWT_AUDIENCE` / `SUPABASE_JWT_ISSUER` (see [`docs/backend-auth.md` § "Authentication"](backend-auth.md#authentication)). Supabase is therefore the single trust anchor between Vercel and Render.
+The backend trusts Supabase as the JWT issuer: it fetches the JWKS at boot from `SUPABASE_JWKS_URL` and validates `aud` / `iss` against `SUPABASE_JWT_AUDIENCE` / `SUPABASE_JWT_ISSUER`. Supabase is therefore the single trust anchor between Vercel and Render.
 
 ## Manual prerequisites
 
@@ -134,7 +134,7 @@ Same idea on Vercel:
 
 ### 3. Google Cloud Console OAuth Client
 
-Supabase delegates Google sign-in to a Google OAuth client. It must be created on the Google Cloud side. This client is **separate from the local-dev OAuth client** in `docs/dev-setup.md` § "Supabase CLI": local credentials live in the root `./.env` (the single hand-edited file; see `README.md` § env layout), production credentials live on the Google client itself, so a leaked local secret never affects production.
+Supabase delegates Google sign-in to a Google OAuth client. It must be created on the Google Cloud side. This client is **separate from the local-dev OAuth client** in `docs/dev-setup.md` § "Supabase CLI": local credentials live in the root `./.env` (the single hand-edited file; see `docs/dev-setup.md` § "Env file layout (single source of truth)"), production credentials live on the Google client itself, so a leaked local secret never affects production.
 
 1. Open `https://console.cloud.google.com/apis/credentials`. Pick or create a project (this is the Google Cloud project, distinct from the Supabase project).
 2. **Configure OAuth consent screen** if not yet done. Type **External**. Set product name and support email.
@@ -224,7 +224,7 @@ Run this procedure on the very first admin bootstrap for a fresh environment, or
 3. Run `make seed-admin-prod`. It reads `supabase_db_url` from `.setup-prod.state.yml` and inserts the `admin` role for each address with `ON CONFLICT DO NOTHING`. It prints `OK: granted admin role to <address>` or `no-op (not yet signed in or already admin): <address>` per entry.
 4. Each promoted user signs out and back in so the JWT carries `app_metadata.role = "admin"`.
 
-`make setup-prod-postapply` runs the same grant, so a first bring-up whose operator had already signed in and set `SUPER_USER_EMAILS` needs only step 4. Removing an address from `SUPER_USER_EMAILS` does **not** revoke a role — demote through `adminEditUser`. See [`docs/backend-auth.md` § "Bootstrap admin via `SUPER_USER_EMAILS`"](backend-auth.md#bootstrap-admin-via-super_user_emails).
+`make setup-prod-postapply` runs the same grant, so a first bring-up whose operator had already signed in and set `SUPER_USER_EMAILS` needs only step 4. Removing an address from `SUPER_USER_EMAILS` does **not** revoke a role — demote through `adminEditUser`.
 
 ### Step 3 — Vercel
 
@@ -238,7 +238,7 @@ Set these env vars (scopes given for the manual path; `make setup-prod` Phase 4 
 | `NEXT_PUBLIC_SUPABASE_URL` | All | `https://<project-ref>.supabase.co` |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | All | Publishable key from Step 1.3. |
 | `NEXT_PUBLIC_SITE_URL` | Production | Canonical site origin, no trailing slash (e.g. the Vercel production URL from this step, or a custom domain). Required in production — `frontend/src/env.ts` throws at build time when unset. Leave it unset on Preview: those builds fall back to the deployment's own `https://<VERCEL_URL>`, and a registered value would take precedence over that fallback. |
-| `ONBOARDING_GATE_SECRET` | Production / Preview | HMAC key (≥ 32 chars) for the middleware onboarding gate's fast-path cookie. Generate with `openssl rand -hex 32`; use a distinct value per environment. Optional — unset only costs a backend display-name lookup per gated navigation. See [`frontend/onboarding-gate.md` § "Signed fast-path cookie"](./frontend/onboarding-gate.md#signed-fast-path-cookie). |
+| `ONBOARDING_GATE_SECRET` | Production / Preview | HMAC key (≥ 32 chars) for the middleware onboarding gate's fast-path cookie. Generate with `openssl rand -hex 32`; use a distinct value per environment. Optional — unset only costs a backend display-name lookup per gated navigation. |
 
 Under the automated path the first build (kicked off when the import wizard's **Deploy** button is clicked) **will fail** because env is not yet present — this is expected. Phase 6 (postapply) triggers a fresh deploy via `POST /v13/deployments` after Phase 4 has registered env, and the second build succeeds.
 
@@ -297,6 +297,8 @@ If the Git integration ever needs to be turned off (e.g. to switch back to a CLI
 
 ## Smoke tests after the initial setup
 
+For optional UptimeRobot alerts, monitor the public Vercel `/api/healthz` endpoint without credentials. Expect HTTP 200 and alert on 503. The `/api/ping` warm-up endpoint does not check the backend.
+
 Replace `<backend-url>` and `<frontend-url>` with the URLs printed by Render and Vercel.
 
 ```bash
@@ -312,11 +314,21 @@ curl -X POST "<backend-url>/query" \
 curl -I "<frontend-url>"                                 # → 200
 ```
 
-For an end-to-end check, sign in via Google on the Vercel domain and load `/profile`. The page issues an authenticated `me` query through the rewrite, which exercises the full Vercel → Render → Supabase chain (see [`docs/frontend/profile-page-profile.md`](frontend/profile-page-profile.md)).
+For an end-to-end check, sign in via Google on the Vercel domain and load `/profile`. The page issues an authenticated `me` query through the rewrite, which exercises the full Vercel → Render → Supabase chain.
 
 ## Operational gotchas
 
-- **Migrations run on every Render boot.** A failing migration sets `schema_migrations.dirty=true` and requires manual `migrate force <version>` recovery (see [`docs/backend-db.md` § "Migrations"](backend-db.md#migrations)).
+### Supabase Auth rollback
+
+Before dropping `public.custom_access_token_hook`, disable the Custom Access Token Hook in the hosted dashboard or set `enabled = false` under `[auth.hook.custom_access_token]` in local `supabase/config.toml`. Redeploy Auth if needed and verify the hook is disabled before applying the down migration. An active hook pointing to a missing function blocks token issuance.
+
+### Verify account deletion after Supabase upgrades
+
+Before deleting production accounts, connect to the target database with `psql "$SUPABASE_DB_URL"`. Use `\d auth.users` and follow the foreign keys under **Referenced by**. Repeat for each managed child table, including `auth.sessions` and `auth.mfa_factors`. Investigate any Auth dependency without `ON DELETE CASCADE` before proceeding.
+
+### Migrations and service settings
+
+- **Migrations run on every Render boot.** If `schema_migrations.dirty=true`, follow [dirty migration recovery](playbook-patterns.md#recovering-from-a-dirty-migration).
 - **Renaming or renumbering migration files breaks the next boot.** `public.schema_migrations.version` keeps the old identifier, while the new source tree no longer contains it; startup dies with `no migration found for version <N>: read down for version <N> migrations: file does not exist`. Recovery for an identifier-only rename (R100 in `git log -M`) is a manual `UPDATE` on `schema_migrations` per `playbooks/setup-prod/recover-migration-version-rebase.sql`.
 - **Use `127.0.0.1`, not `localhost`, for any local OAuth setup.** Google's redirect URI validation treats them as distinct origins. This applies to local development only; production uses real domains (`docs/dev-setup.md` § "Gotchas").
 - **Render free tier sleeps idle services.** The first request after idleness incurs a cold start. Health checks on `/health` keep the service warm only while traffic flows.
@@ -329,7 +341,7 @@ Enabling RLS on tables via `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` requires 
 To prevent role-confusion incidents and maintain a clear blast radius:
 
 - **RLS lives in its own migration file.** Mixing `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` with DDL (CREATE TABLE / ADD COLUMN) in a single migration couples two concerns and has caused dirty-state incidents in the past. Separate them: run DDL in one migration, then enable RLS in a new dated RLS-only migration file.
-- **When adding new public tables in future migrations, follow this pattern.** Create the table in one migration file, then enable RLS in a new dated RLS-only migration file. Do not edit already-applied migration files — golang-migrate records each version after first apply and will not re-execute modified content. The `schema_migrations` bookkeeping table carries deny-all RLS (enabled with no policy, API-role GRANTs revoked) to block the PostgREST `anon`/`authenticated` write path; `FORCE ROW LEVEL SECURITY` is deliberately not set so the table owner still bypasses RLS and migration bookkeeping is unaffected. See `docs/backend-db.md` § "schema_migrations and RLS".
+- **When adding new public tables in future migrations, follow this pattern.** Create the table in one migration file, then enable RLS in a new dated RLS-only migration file. Do not edit already-applied migration files — golang-migrate records each version after first apply and will not re-execute modified content. The `schema_migrations` bookkeeping table carries deny-all RLS (enabled with no policy, API-role GRANTs revoked) to block the PostgREST `anon`/`authenticated` write path; `FORCE ROW LEVEL SECURITY` is deliberately not set so the table owner still bypasses RLS and migration bookkeeping is unaffected.
 - **Verify role ownership if RLS-enable steps fail.** If a migration applying `ALTER TABLE ... ENABLE` returns an error, inspect Supabase project settings and confirm the `SUPABASE_DB_URL` role is the table owner. A common cause is running migrations as a different role than the one that created the schema.
 
 ## Keep-alive ping workflow

@@ -1452,8 +1452,7 @@ func TestPreviewMergeMaster_HappyPathDelegatesToDeckUC(t *testing.T) {
 // routes it to Cancelled via errors.Is. assertCancelled alone is too weak —
 // errors.Is walks the eris chain, so it passes even for
 // eris.Wrap(context.Canceled, ...); the bare err == context.Canceled check pins
-// that no wrap snuck in. See
-// docs/backend/error-wrapping/pin-unwrapped-context-error-with-identity-check.md.
+// that no wrap snuck in.
 func TestListPublishedConnection_CursorFindByIDCancelled(t *testing.T) {
 	t.Parallel()
 	cur := cursor.Encode("cur-1")

@@ -253,7 +253,7 @@ func listFrontsByGroupTx(ctx context.Context, tx *gorm.DB, groupID, tableName, f
 // one statement per bulkStatementChunkRows fronts on tx, which must be a transaction so a failed
 // chunk rolls back the earlier ones. Used by masterCardRepo; the caller owns the
 // layer-prefix wrap. Empty fronts returns (0, nil) without a query: GORM v2 drops an empty `IN ?`,
-// deleting every row in the group (`.claude/rules/go-library-gotchas.md` § GORM empty IN).
+// deleting every row in the group (`.claude/rules/go-library-gotchas.md`).
 func deleteByGroupAndFrontsTx(ctx context.Context, tx *gorm.DB, groupID string, fronts []string, tableName, fkColumn string) (int64, error) {
 	if len(fronts) == 0 {
 		return 0, nil

@@ -817,8 +817,7 @@ func TestCardRepository_FindDueCards_ReviewRowsPrecedeNewRows(t *testing.T) {
 
 // TestCardRepo_FindPageByCardgroup_Search_CrossTenantNonLeak verifies that a
 // search applied to one cardgroup does not surface rows from another cardgroup
-// even when both contain cards with the same front/back text. This is the
-// cross-tenant test required by docs/backend/library-gotchas/repository-cross-tenant-negative-test.md.
+// even when both contain cards with the same front/back text.
 func TestCardRepo_FindPageByCardgroup_Search_CrossTenantNonLeak(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -11,4 +11,4 @@ pnpm install
 pnpm --filter frontend dev   # http://localhost:3000
 ```
 
-See [`frontend/CLAUDE.md`](CLAUDE.md) for env vars, the backend rewrite contract, and the stack overview.
+See [local setup](../docs/dev-setup.md), [production settings](../docs/deployment.md#step-3--vercel) and [frontend checks](CLAUDE.md).

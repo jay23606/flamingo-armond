@@ -45,7 +45,6 @@ export const AdminMasterCardsConnectionQuery = graphql(`
  * the route's master deck id. Every read site — RSC seed, client `useQuery`,
  * mutation `update` callbacks — MUST use this factory (or spread its result) so
  * Apollo's cache key is identical across all three.
- * See: docs/pagination/variables-shape-must-match.md
  */
 export function masterCardsDefaultVars(
   masterCardgroupId: string,

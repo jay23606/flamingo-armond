@@ -53,6 +53,6 @@ if (
   throw new Error(
     "NEXT_PUBLIC_SITE_URL is required in production but is unset. Set it with " +
       "`vercel env add NEXT_PUBLIC_SITE_URL production` or in the Vercel " +
-      "dashboard -- see docs/frontend/env-vars.md.",
+      "dashboard -- see docs/deployment.md.",
   );
 }

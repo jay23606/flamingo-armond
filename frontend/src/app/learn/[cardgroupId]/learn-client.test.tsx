@@ -148,8 +148,7 @@ vi.mock("./practice-client", () => ({
 //
 // Installed as the OUTERMOST `console.warn` spy (top-level `beforeEach` runs
 // before any describe-level `beforeEach`), and torn down LAST in the matching
-// `afterEach`. Per docs/pagination/capture-mockedprovider-warn-leaks.md § "Spy stacking: install order is outer-first,
-// teardown is LIFO", any per-describe `console.warn` spy installed below
+// `afterEach`. Restore spies in reverse order. Any per-describe `console.warn` spy installed below
 // stacks on top and MUST NOT call `mockImplementation(() => {})` — that would
 // swallow the leak warning before the leak spy records it.
 // ---------------------------------------------------------------------------
@@ -505,7 +504,7 @@ describe("<LearnClient>", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(enMessages.Learn.swipeSaveFailed);
     });
 
-    // PII redaction contract — docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
+    // PII redaction contract.
     const errorCall = consoleErrorSpy.mock.calls.find(
       (call) => call[0] === "[LearnClient] handleSwipe rejected",
     );
@@ -741,9 +740,8 @@ describe("<LearnClient>", () => {
   });
 
   describe("handleSwipe resolved-without-data branch", () => {
-    // Forwarding spy: do NOT call `mockImplementation(() => {})` here. Per
-    // docs/pagination/capture-mockedprovider-warn-leaks.md § "Spy stacking",
-    // this spy is the OUTER spy (installed after the file-wide leak spy) and
+    // Forwarding spy: do NOT call `mockImplementation(() => {})` here.
+    // This spy is the OUTER spy (installed after the file-wide leak spy) and
     // must forward every `console.warn` call through to the underlying leak
     // spy so MockedProvider leaks are still recorded.
     let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
@@ -791,7 +789,6 @@ describe("<LearnClient>", () => {
       // console.warn must be emitted with the structured payload for operator triage.
       // The message must include cardId and cardgroupId, but NOT the server's
       // `message` field — backend messages may echo user-authored content.
-      // See docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
       await waitFor(() => {
         expect(consoleWarnSpy).toHaveBeenCalledWith(
           "[LearnClient] handleSwipe InputValidationError",
@@ -1387,7 +1384,7 @@ describe("<LearnClient> queue prefetch", () => {
       // Queue is unchanged — original card 1 is still active.
       expect(screen.getByText("Front 1")).toBeInTheDocument();
 
-      // PII redaction contract — docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
+      // PII redaction contract.
       const warnCall = consoleWarnSpy.mock.calls.find(
         (call) => call[0] === "[learn] prefetch failed",
       );

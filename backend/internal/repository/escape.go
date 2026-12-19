@@ -7,9 +7,6 @@ import "strings"
 // safely. Backslash is listed first so it wins the first-match comparison at
 // any position that starts with \, preventing double-escaping of the sequences
 // this pass emits.
-//
-// Reference: .claude/rules/go-library-gotchas.md "GORM LIKE / ILIKE
-// requires escaping %, _, \ in user input".
 var likeEscaper = strings.NewReplacer(
 	`\`, `\\`,
 	`_`, `\_`,

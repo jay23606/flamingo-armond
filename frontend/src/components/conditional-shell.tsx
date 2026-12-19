@@ -16,7 +16,7 @@ import { AppleInstallHint } from "./pwa/apple-install-hint";
  *   `/onboarding/start`, `/terms`, `/privacy`) own the full viewport and carry
  *   no nav chrome — they simply are not in this list.
  * - `/` is a redirect-only dispatcher (`app/page.tsx` always `redirect()`s and
- *   never renders content — see docs/frontend/routing-topology.md). It is not a
+ *   never renders content). It is not a
  *   content route, so it stays bare; mounting the shell there would flash the
  *   nav rail for the brief moment `/` resolves and redirects, most visibly on a
  *   new user's first login (`/` → `/onboarding`), where the rail appears then

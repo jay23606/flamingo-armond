@@ -40,8 +40,7 @@ var ErrNotFound = errors.New("loader: not found")
 // (func(ctx, keys) { return repo.FindByIDs(ctx, keys) }), never a bound
 // repo.FindByIDs method value. New constructs every batch function eagerly —
 // including with nil repositories in tests that do not exercise a given loader —
-// and a bound method value on a nil interface panics at construction time
-// (see .claude/rules/go-library-gotchas.md "Method dispatch on a nil pointer panics").
+// and a bound method value on a nil interface panics at construction time.
 func newMapKeyedBatch[V any](load func(context.Context, []string) (map[string]*V, error), label string) dataloader.BatchFunc[string, *V] {
 	return func(ctx context.Context, keys []string) []*dataloader.Result[*V] {
 		out := make([]*dataloader.Result[*V], len(keys))

@@ -12,8 +12,6 @@ const CATALOG_PAGE_SIZE = 20;
  * spread from it) so Apollo's cache key is identical across all three.
  * Hard-coding `{ first: 20 }` in one place and `{ first: 20, search: null }` in
  * another silently splits the cache and makes the SSR seed dead code.
- *
- * See: docs/pagination/variables-shape-must-match.md
  */
 export const CATALOG_DEFAULT_VARS: MasterCatalogQueryVariables = {
   first: CATALOG_PAGE_SIZE,

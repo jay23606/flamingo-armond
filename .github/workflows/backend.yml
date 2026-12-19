@@ -73,7 +73,7 @@ jobs:
       - name: Verify no fmt.Errorf("%w") remains
         run: |
           if grep -rnE 'fmt\.Errorf\([^)]*%w' internal cmd | grep -v _test.go; then
-            echo "::error::fmt.Errorf with %w found; use eris.Wrap instead (see docs/backend.md)" >&2
+            echo "::error::fmt.Errorf with %w found; use eris.Wrap instead (see .claude/rules/error-wrapping.md)" >&2
             exit 1
           fi
 
@@ -121,7 +121,7 @@ jobs:
           rc=0
           go run ./cmd/schema-lint || rc=$?
           if [ "$rc" -ne 0 ]; then
-            echo "::error::Schema-lint failed with exit $rc. See docs/backend/error-wrapping/outcome-union-enforcement.md for the promotion guide (exit 1 = violation/drift; exit 2 = walker/config error)."
+            echo "::error::Schema-lint failed with exit $rc. See backend/cmd/schema-lint/README.md (exit 1 = violation/drift; exit 2 = walker/config error)."
             exit "$rc"
           fi
 

@@ -4,9 +4,7 @@
  * When MockedProvider cannot match a request, it logs
  * `"No more mocked responses for the query: <Op>"` via `console.warn`.
  * `installApolloMockLeakSpy` captures those warnings so the caller can
- * assert no leaks occurred — applying the "Spy on console.warn for
- * MockedProvider leaks" rule from
- * `docs/pagination/capture-mockedprovider-warn-leaks.md`. Failure requires
+ * assert no leaks occurred. Failure requires
  * an explicit call to `assertNoLeaks()`; the spy alone does not fail the
  * test.
  *

@@ -103,8 +103,7 @@ export function useLearnQueue({
   //   not block the next threshold crossing.
   // - Failures are silent (console.warn only) so learning can continue on the
   //   current queue. The warn payload omits err.message — backend messages
-  //   may carry user-authored content. See
-  //   docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
+  //   may carry user-authored content.
   // - isMountedRef guards against calling `setSession` on an unmounted component
   //   when a prefetch resolves after unmount. The cleanup sets it to false; the
   //   setup sets it back to true so React 18 StrictMode double-mount works correctly.
@@ -208,7 +207,6 @@ export function useLearnQueue({
       })
       .catch((err) => {
         // err.message is omitted — backend messages may echo user-authored content.
-        // See docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
         console.warn("[learn] prefetch failed", {
           cardgroupId,
           name: err instanceof Error ? err.name : "unknown",
@@ -303,12 +301,10 @@ export function useLearnQueue({
         variables: { input: { cardId: card.id, cardgroupId, rating } },
         // optimisticResponse intentionally omitted — handleSwipe can return InputValidationError
         // and Apollo v3 does not reliably roll back optimistic writes on typed GraphQL errors.
-        // See .claude/rules/pagination.md § "Drop `optimisticResponse` for mutations that can
-        // fail with typed GraphQL errors". The optimistic queue advance above (via setSession)
+        // See .claude/rules/pagination.md. The optimistic queue advance above (via setSession)
         // is React state and is unaffected.
       }).catch((err) => {
         // err.message is omitted — backend messages may echo user-authored content.
-        // See docs/frontend/rsc-error-handling/substring-matching-sdk-error-strings.md.
         console.error("[LearnClient] handleSwipe rejected", {
           cardId: card.id,
           cardgroupId,
@@ -349,7 +345,6 @@ export function useLearnQueue({
         // The optimistic queue advanced so learning continues, but we surface to
         // operator telemetry — repeated firing indicates a stale prefetch.
         // payload.message is omitted — it may echo user-authored card content.
-        // See docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
         console.warn("[LearnClient] handleSwipe InputValidationError", {
           cardId: card.id,
           cardgroupId,

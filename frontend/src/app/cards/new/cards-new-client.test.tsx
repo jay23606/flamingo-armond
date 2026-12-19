@@ -443,7 +443,7 @@ describe("<CardsNewClient> — navigate-on-success", () => {
       });
     });
 
-    // PII redaction contract — docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
+    // PII redaction contract.
     // The payload must carry only narrowed fields (cardgroupId, err class name, and
     // the safe extensions.code list from liftGraphQLCodes) — never the raw error
     // object or its user-echoing message.

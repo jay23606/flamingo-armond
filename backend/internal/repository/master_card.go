@@ -57,7 +57,7 @@ func classifyMasterCardDuplicateFront(err error) error {
 // callers cannot bypass the domain conversion. It is intentionally NOT embedded
 // in any outer scan target: gormMasterCard carries a TableName() method that
 // confuses GORM's embedded-struct schema parser when the outer scan target is a
-// different type (see `.claude/rules/go-library-gotchas.md`).
+// different type.
 type gormMasterCard struct {
 	ID                string    `gorm:"column:id;primaryKey;type:uuid"`
 	MasterCardgroupID string    `gorm:"column:master_cardgroup_id"`
@@ -120,7 +120,7 @@ type MasterCardRepository interface {
 	// Empty ids short-circuits to (0, nil) without touching the DB. With an empty
 	// slice GORM v2 omits the `WHERE id IN (?)` clause altogether, which would
 	// convert this Delete into an unbounded mass delete — see
-	// `.claude/rules/go-library-gotchas.md` § GORM empty IN.
+	// `.claude/rules/go-library-gotchas.md`.
 	DeleteMany(ctx context.Context, ids []string) (int64, error)
 	// FindPageByMasterCardgroup returns at most first rows after the cursor,
 	// ordered by (position ASC, id ASC) within the requested master cardgroup.
@@ -290,7 +290,7 @@ func masterCardCursorFieldValue(c *MasterCardCursor) (any, error) {
 
 // Create inserts a single master card. When the ID is empty a UUID v7 is
 // generated via domain.NewID(); the error is propagated (no v4 fallback) per
-// `.claude/rules/go-library-gotchas.md` § "`uuid.NewV7` failure must propagate".
+// `.claude/rules/go-library-gotchas.md`.
 func (r *masterCardRepo) Create(ctx context.Context, c *domain.MasterCard) error {
 	if c.ID == "" {
 		id, err := domain.NewID()
@@ -373,8 +373,8 @@ func (r *masterCardRepo) Update(ctx context.Context, id string, patch MasterCard
 // DeleteMany hard-deletes the master cards whose ids are in the list, returning
 // the number of rows deleted. Empty ids short-circuits to (0, nil) so an empty
 // slice can never degrade into an unbounded mass delete (GORM omits an empty
-// `WHERE id IN (?)` clause; see `.claude/rules/go-library-gotchas.md` § GORM
-// empty IN). There is no owner scope — master decks are admin-owned and global.
+// `WHERE id IN (?)` clause; see `.claude/rules/go-library-gotchas.md`).
+// There is no owner scope — master decks are admin-owned and global.
 func (r *masterCardRepo) DeleteMany(ctx context.Context, ids []string) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil

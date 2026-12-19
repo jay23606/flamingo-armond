@@ -76,7 +76,7 @@ export function resolveHeaderCreateAction(pathname: string): HeaderCreateAction 
   }
 
   // Each match below has a required capture group 1, so `match[1] as string` is
-  // sound (see docs/frontend/typescript-conventions/as-string-cast-on-regex-captures.md).
+  // sound.
   const editMatch = CARDGROUP_EDIT_RE.exec(pathname);
   if (editMatch) {
     const rawId = safeDecodePathSegment(editMatch[1] as string);

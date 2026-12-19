@@ -71,8 +71,7 @@ func TestSwipeRecordRepository_CreateTxAndFind(t *testing.T) {
 // TestSwipeRecordRepository_ListByUserSince_InclusiveBoundaryAndScopes proves
 // ListByUserSince applies a `reviewed_at >= since` (inclusive) cutoff — the row
 // at exactly `since` is returned, the row one microsecond before is excluded —
-// and never leaks another user's swipe. Exact-boundary fixture per
-// docs/backend/library-gotchas/strict-cutoff-boundary-fixture-and-mutation-proof.md:
+// and never leaks another user's swipe. The exact-boundary fixture ensures
 // the Len==2 assertion discriminates `>=` from a strict `>` (which would drop
 // the == since row).
 func TestSwipeRecordRepository_ListByUserSince_InclusiveBoundaryAndScopes(t *testing.T) {
@@ -176,8 +175,7 @@ func TestSwipeRecordRepository_OutOfRangePhaseBefore_ReturnsError(t *testing.T) 
 }
 
 // TestSwipeRecordRepository_OnDeleteCardgroup_CascadesSwipeRecords proves the
-// swipe_records.cardgroup_id foreign key carries ON DELETE CASCADE, per
-// docs/backend/library-gotchas/fk-action-integration-test.md.
+// swipe_records.cardgroup_id foreign key carries ON DELETE CASCADE.
 //
 // The fixture deliberately records the swipe against a DIFFERENT deck than the
 // one holding the card: deleting a deck that owns the card would remove the swipe

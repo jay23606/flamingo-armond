@@ -9,8 +9,7 @@ import (
 var newV7 = uuid.NewV7
 
 // NewID returns a fresh UUID v7 string. Fails only when crypto/rand is
-// unavailable. Callers MUST propagate the error; see `.claude/rules/go-library-gotchas.md`
-// § "`uuid.NewV7` failure must propagate".
+// unavailable. Callers MUST propagate the error; see `.claude/rules/go-library-gotchas.md`.
 func NewID() (string, error) {
 	id, err := newV7()
 	if err != nil {

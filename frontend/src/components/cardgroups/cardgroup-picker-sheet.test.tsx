@@ -6,10 +6,8 @@
  * MyCardgroupsConnectionQuery via Apollo useQuery, skipping the query while
  * closed. Tests use MockedProvider from @apollo/client/testing.
  *
- * Leak-spy note: MyCardgroupsConnection is a paginated Connection, so the
- * leak-guard rule in docs/pagination/capture-mockedprovider-warn-leaks.md
- * applies. installApolloMockLeakSpy is used for all tests with a
- * MockedProvider.
+ * Use installApolloMockLeakSpy in every MockedProvider test to catch
+ * unexpected pagination requests.
  */
 import type { MockedResponse } from "@apollo/client/testing";
 import { MockedProvider } from "@apollo/client/testing/react";

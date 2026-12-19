@@ -213,8 +213,7 @@ func TestUserCardFSRSRepository_FindByUserAndCardIDsTx_EmptySlice(t *testing.T) 
 // TestUserCardFSRSRepository_ListFSRSStatesByUser_ScopesByViewer proves
 // ListFSRSStatesByUser returns only the caller's studied rows, joined to cards
 // for the owning cardgroup, and never leaks another user's FSRS row — even when
-// both users studied the same card. Cross-tenant negative test per
-// docs/backend/library-gotchas/repository-cross-tenant-negative-test.md.
+// both users studied the same card.
 func TestUserCardFSRSRepository_ListFSRSStatesByUser_ScopesByViewer(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

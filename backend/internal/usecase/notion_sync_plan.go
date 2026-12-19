@@ -83,8 +83,7 @@ func computeSyncPlan(
 // masterCardsFromParsedRows validates every row, including duplicates, and pairs
 // each valid row with a card positioned by its input index. A row the constructor
 // rejects is skipped rather than failing the whole sync; the returned skips
-// carry the caller diagnostic and the detail the warn is keyed on. See
-// docs/backend/error-wrapping/log-structured-event-when-batch-item-fails.md.
+// carry the caller diagnostic and the detail the warn is keyed on.
 func masterCardsFromParsedRows(
 	masterCardgroupID string, rows []ParsedRow, now time.Time,
 ) ([]masterCardCandidate, []masterRowSkip) {

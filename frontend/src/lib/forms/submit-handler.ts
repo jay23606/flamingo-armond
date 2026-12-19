@@ -31,8 +31,7 @@ export function submitFormHandler(form: SubmittableForm) {
  *
  * The re-throw is load-bearing: it keeps TanStack's
  * `formState.isSubmitSuccessful` false on failure. The log omits `err.message`
- * because backend messages may echo user-authored input — see
- * docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
+ * because backend messages may echo user-authored input.
  *
  * @param scope console-prefix tag, e.g. `"cardgroup-form"`.
  * @param submit the parent-supplied mutation runner.

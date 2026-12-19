@@ -24,8 +24,7 @@ export function NewCardgroupClient({ showWelcome = false, returnTo }: NewCardgro
   // The hook owns the create mutation, outcome routing, and the structured
   // error state (validation / auth / limit / unexpected). Auth failures are
   // surfaced as a degraded banner with a <Link href="/login"> rather than a
-  // redirect — see .claude/rules/frontend-rsc-error-handling.md § "Mid-session
-  // UNAUTHENTICATED in a client component".
+  // redirect — see .claude/rules/frontend-rsc-error-handling.md.
   const { submit, loading, validationError, authError, limitError, unexpectedError } =
     useCreateCardgroupForm();
 

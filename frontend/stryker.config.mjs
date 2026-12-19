@@ -3,7 +3,7 @@
 // Mutation testing complements line/branch coverage: it mutates the source
 // (e.g. flips a `>` to `>=`, drops a `!`) and re-runs the test suite for each
 // mutant. A mutant the suite still passes ("survived") marks a gap the existing
-// tests cannot detect. See `docs/frontend/mutation-testing.md`.
+// tests cannot detect.
 //
 // Scope is deliberately limited to `src/lib/**` — the pure-logic layer with the
 // highest unit-test coverage and the strongest signal-to-noise ratio. UI

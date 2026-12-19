@@ -10,8 +10,7 @@ type MasterStatus = "DRAFT" | "PUBLISHED";
 
 /**
  * Display shape for an admin master row. Nullable string fields are
- * `string | null` (required, nullable), not optional — see
- * docs/frontend/typescript-conventions/required-string-null-over-optional-string-null.md.
+ * `string | null` (required, nullable), not optional.
  */
 export type AdminMasterListItem = {
   id: string;

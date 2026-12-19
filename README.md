@@ -29,7 +29,7 @@ Local development does not require any of these — `make setup` boots a local S
 
 **Notion sync (optional)** — set up a Notion integration token and page IDs to enable automated card imports. See `docs/notion-sync.md` for the full env-var matrix, local testing workflow, and production operational runbook.
 
-**Uptime monitoring (optional)** — [UptimeRobot](https://dashboard.uptimerobot.com/login?rt=false) pings the deployed services on a schedule to keep the Render free-tier backend warm and alert on downtime. See [`docs/deployment.md` § "Keep-alive ping workflow"](docs/deployment.md#keep-alive-ping-workflow) for the ping endpoint contract.
+**Uptime monitoring (optional)** — [UptimeRobot](https://dashboard.uptimerobot.com/login?rt=false) pings the deployed services on a schedule to keep the Render free-tier backend warm and alert on downtime. See [monitoring and smoke tests](docs/deployment.md#smoke-tests-after-the-initial-setup).
 
 ## Quick Start
 
@@ -100,11 +100,11 @@ make setup-prod-postapply   # re-run first Render deploy + smoke tests from .sta
 ## Repository layout
 
 ```
-backend/            Go / Echo backend (the only end-to-end-wired surface today)
+backend/            Go / Echo backend
 frontend/           Next.js 16 App Router frontend
 schema/             Shared GraphQL schema (source of truth for both codegen tools)
-docs/               L2 architecture & topic docs
-.claude/rules/      L3 cross-cutting conventions
+docs/               Operator runbooks and README images
+.claude/rules/      Standing rules for agents
 ```
 
 Project-wide guidance for AI assistants lives in `CLAUDE.md`.
@@ -115,13 +115,9 @@ Project-wide guidance for AI assistants lives in `CLAUDE.md`.
 
 | Document | Contents |
 |---|---|
-| `docs/notion-sync.md` | Notion page sync — env vars, local testing, GitHub Actions setup, operational runbook |
-| `docs/deployment.md` | Production deployment checklist and full env-var matrix |
-| `docs/doc-organization.md` | L1/L2/L3 tier conventions and doc-split rules |
-| `docs/dev-setup.md` | Local development setup details (OAuth, tool versions, Supabase CLI) |
-| `docs/backend.md` | Backend runtime notes (Echo v5, GORM, graceful shutdown, env vars) |
-| `frontend/CLAUDE.md` | Frontend notes (commands, routing, Apollo cache patterns) |
-| `docs/ci.md` | CI configuration and workflow reference |
-| `docs/observability.md` | Tracing (OTel), request-ID propagation, and Automatic Persisted Queries wire contract |
-| `docs/playbook-patterns.md` | Ansible playbook patterns and migration recovery runbook for production operations |
-| `docs/e2e.md` | End-to-end test setup and conventions |
+| [`docs/notion-sync.md`](docs/notion-sync.md) | Notion page sync — env vars, local testing, GitHub Actions setup, operational runbook |
+| [`docs/deployment.md`](docs/deployment.md) | Production deployment checklist and full env-var matrix |
+| [`docs/dev-setup.md`](docs/dev-setup.md) | Local development setup details (OAuth, tool versions, Supabase CLI) |
+| [`docs/ci.md`](docs/ci.md) | CI configuration and workflow reference |
+| [`docs/playbook-patterns.md`](docs/playbook-patterns.md) | Ansible playbook patterns and migration recovery runbook for production operations |
+| [`docs/e2e.md`](docs/e2e.md) | End-to-end test setup and conventions |

@@ -6,9 +6,6 @@ usecase method emits `ucerr.NewValidationError`, `ucerr.NewForbiddenError`, or
 `ucerr.ErrUnauthenticated` is a violation. Existing violations are frozen via
 `allowlist.txt`; new mutations must use a `*Result` union from day one.
 
-See [docs/backend/error-wrapping/outcome-union-enforcement.md](../../../docs/backend/error-wrapping/outcome-union-enforcement.md) for the full
-promotion checklist and design rationale.
-
 ## Usage
 
 Run from `backend/`:

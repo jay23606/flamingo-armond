@@ -42,8 +42,7 @@ export async function CardgroupsContent() {
       revalidate: 0,
     });
   } catch (err) {
-    // Structural parse per .claude/rules/frontend-rsc-error-handling.md §
-    // "Structurally parse GraphQL extensions.code — never substring-match".
+    // Structural parse per .claude/rules/frontend-rsc-error-handling.md.
     redirectIfAuthError(err, "/login");
     console.error("[cardgroups] gqlFetch failed:", {
       name: err instanceof Error ? err.name : "unknown",
