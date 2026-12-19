@@ -23,11 +23,11 @@ the usecase layer translate sentinels via `translate<Type>Err` helpers.
 
 [`docs/backend/ddd-patterns/value-object-parse-pattern.md`](../../docs/backend/ddd-patterns/value-object-parse-pattern.md)
 
-### Caller-supplied sentinels in a field-agnostic parser
+### Caller-supplied sentinels in a shared error translator
 
-When a VO is shared by multiple fields with distinct sentinels, pass the sentinels
-as parameters to keep the VO field-agnostic. The aggregate calls the parser with
-the right sentinel for each field. Nil sentinels panic at the construction boundary.
+Keep each field's bounds and validation errors in its domain `textRule`.
+In the usecase layer, `translateBioErr` and `translateDescriptionErr` pass
+the matching sentinel and field name to `translateTrinaryTextErr`.
 
 [`docs/backend/ddd-patterns/caller-supplied-sentinels-in-parser.md`](../../docs/backend/ddd-patterns/caller-supplied-sentinels-in-parser.md)
 
@@ -54,8 +54,9 @@ variant in `docs/backend/library-gotchas/consumer-defined-narrow-repo-interface.
 ### Aggregate behaviour methods (promoting anemic-domain logic)
 
 `Role.IsSystem()`, `Rating.IsValid()`, and `UserCardFSRS.ApplyRating()` replace
-usecase-side validators and inline upserts. Each method enforces its own invariant
-in one place; all callers get the same check automatically.
+usecase-side validators and inline state transitions. The domain owns these
+predicates and state transitions; raw swipe ratings enter through
+`RatingFromSwipe`.
 
 [`docs/backend/ddd-patterns/aggregate-behaviour-method.md`](../../docs/backend/ddd-patterns/aggregate-behaviour-method.md)
 
@@ -216,7 +217,7 @@ boundary (`string(id)` / `domain.UserID(user.Sub)`).
 ## Further reading (on-demand)
 
 - [Value object Parse pattern](../../docs/backend/ddd-patterns/value-object-parse-pattern.md)
-- [Caller-supplied sentinels in a field-agnostic parser](../../docs/backend/ddd-patterns/caller-supplied-sentinels-in-parser.md)
+- [Caller-supplied sentinels in a shared error translator](../../docs/backend/ddd-patterns/caller-supplied-sentinels-in-parser.md)
 - [Trinary value object for optional profile fields](../../docs/backend/ddd-patterns/trinary-value-object.md)
 - [Consumer-defined interface across package boundaries](../../docs/backend/ddd-patterns/consumer-defined-interface-cross-package.md)
 - [Aggregate behaviour methods](../../docs/backend/ddd-patterns/aggregate-behaviour-method.md)
