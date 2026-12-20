@@ -251,7 +251,7 @@ Production deploys to Vercel are managed by Vercel's native Git integration: pus
 
 ### Why a live database, not the schema files
 
-SchemaSpy reads a live PostgreSQL instance - it does not parse GraphQL schema files under `schema/` or migration SQL files directly. The workflow therefore stands up an ephemeral `postgres:15` service container, applies the schema to it, and points SchemaSpy at the running database. This produces accurate FK relationships, index annotations, and column nullability that static file parsing cannot derive reliably.
+SchemaSpy reads a live PostgreSQL instance - it does not parse GraphQL schema files under `schema/` or migration SQL files directly. The workflow therefore stands up an ephemeral `postgres:17` service container, applies the schema to it, and points SchemaSpy at the running database. This produces accurate FK relationships, index annotations, and column nullability that static file parsing cannot derive reliably.
 
 ### The Supabase-coupling problem and the auth stub
 
@@ -267,7 +267,7 @@ The bootstrap SQL in `tools/schemaspy/auth-stub.sql` is a faithful copy of the i
 
 ### Pipeline shape
 
-1. An ephemeral `postgres:15` service container starts with a known DSN.
+1. An ephemeral `postgres:17` service container starts with a known DSN.
 2. The auth stub (`tools/schemaspy/auth-stub.sql`) runs against the service database.
 3. All `backend/internal/database/migrations/*.up.sql` files are applied in lexical (chronological) order.
 4. `schemaspy/schemaspy:7.0.2` runs in Docker with:

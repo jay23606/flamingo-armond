@@ -57,7 +57,7 @@ func TestMain(m *testing.M) {
 func runTests(m *testing.M) int {
 	ctx := context.Background()
 	container, err := tcpostgres.Run(ctx,
-		"postgres:15-alpine",
+		"postgres:17-alpine",
 		tcpostgres.WithDatabase("flamingo_test"),
 		tcpostgres.WithUsername("test"),
 		tcpostgres.WithPassword("test"),
