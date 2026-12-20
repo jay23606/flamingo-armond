@@ -23,11 +23,11 @@ import (
 // real usecase or database.
 type stubMasterCardUC struct {
 	gotListInput usecase.MasterCardConnectionInput
-	listOut      *usecase.MasterCardConnectionOutput
+	listOut      *usecase.Connection[*domain.MasterCard]
 	listErr      error
 
 	gotPublicListInput usecase.MasterCardConnectionInput
-	publicListOut      *usecase.MasterCardConnectionOutput
+	publicListOut      *usecase.Connection[*domain.MasterCard]
 	publicListErr      error
 
 	gotCreateInput usecase.CreateMasterCardInput
@@ -51,12 +51,12 @@ type stubMasterCardUC struct {
 	importErr      error
 }
 
-func (s *stubMasterCardUC) ListMasterCards(_ context.Context, in usecase.MasterCardConnectionInput) (*usecase.MasterCardConnectionOutput, error) {
+func (s *stubMasterCardUC) ListMasterCards(_ context.Context, in usecase.MasterCardConnectionInput) (*usecase.Connection[*domain.MasterCard], error) {
 	s.gotListInput = in
 	return s.listOut, s.listErr
 }
 
-func (s *stubMasterCardUC) ListPublicMasterCards(_ context.Context, in usecase.MasterCardConnectionInput) (*usecase.MasterCardConnectionOutput, error) {
+func (s *stubMasterCardUC) ListPublicMasterCards(_ context.Context, in usecase.MasterCardConnectionInput) (*usecase.Connection[*domain.MasterCard], error) {
 	s.gotPublicListInput = in
 	return s.publicListOut, s.publicListErr
 }
@@ -139,8 +139,8 @@ func TestAdminMaster_WrapsValidation(t *testing.T) {
 // connection on the way out (edges, totalCount, node fields, cursor encoding).
 func TestAdminMasterCardsConnection_Success(t *testing.T) {
 	t.Parallel()
-	stub := &stubMasterCardUC{listOut: &usecase.MasterCardConnectionOutput{
-		Cards: []*domain.MasterCard{
+	stub := &stubMasterCardUC{listOut: &usecase.Connection[*domain.MasterCard]{
+		Items: []*domain.MasterCard{
 			{ID: "c1", MasterCardgroupID: "m1", CardFace: domain.CardFace{Front: domain.CardText("front"), Back: domain.CardText("back")}, Position: 1},
 			{ID: "c2", MasterCardgroupID: "m1", CardFace: domain.CardFace{Front: domain.CardText("f2"), Back: domain.CardText("b2")}, Position: 2},
 		},
@@ -254,7 +254,7 @@ func TestAdminMasterCardsConnection_TranslatesNonNilInputs(t *testing.T) {
 	afterCur := cursor.Encode("after-id")
 	search := "foo"
 
-	stub := &stubMasterCardUC{listOut: &usecase.MasterCardConnectionOutput{}}
+	stub := &stubMasterCardUC{listOut: &usecase.Connection[*domain.MasterCard]{}}
 	qr := &queryResolver{&Resolver{MasterCardUC: stub}}
 
 	_, err := qr.AdminMasterCardsConnection(
@@ -294,8 +294,8 @@ func TestAdminMasterCardsConnection_TranslatesNonNilInputs(t *testing.T) {
 func TestAdminMasterCardsConnection_CursorRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	stub := &stubMasterCardUC{listOut: &usecase.MasterCardConnectionOutput{
-		Cards: []*domain.MasterCard{
+	stub := &stubMasterCardUC{listOut: &usecase.Connection[*domain.MasterCard]{
+		Items: []*domain.MasterCard{
 			{ID: "first-id", MasterCardgroupID: "m1", CardFace: domain.CardFace{Front: domain.CardText("F"), Back: domain.CardText("B")}, Position: 1},
 			{ID: "last-id", MasterCardgroupID: "m1", CardFace: domain.CardFace{Front: domain.CardText("F2"), Back: domain.CardText("B2")}, Position: 2},
 		},
@@ -358,8 +358,8 @@ func TestAdminMasterCardsConnection_CursorRoundTrip(t *testing.T) {
 // maps the usecase output to the wire connection.
 func TestMasterCardsConnection_Success(t *testing.T) {
 	t.Parallel()
-	stub := &stubMasterCardUC{publicListOut: &usecase.MasterCardConnectionOutput{
-		Cards: []*domain.MasterCard{
+	stub := &stubMasterCardUC{publicListOut: &usecase.Connection[*domain.MasterCard]{
+		Items: []*domain.MasterCard{
 			{ID: "c1", MasterCardgroupID: "m1", CardFace: domain.CardFace{Front: domain.CardText("front"), Back: domain.CardText("back")}, Position: 1},
 		},
 		TotalCount: 1,

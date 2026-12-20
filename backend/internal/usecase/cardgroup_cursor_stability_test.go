@@ -166,7 +166,7 @@ func newTiedCursorWalkFixture() *cursorWalkRepo {
 // served under plus that row's ordering-key value as captured at serve time.
 // It mirrors orderedCursorEncoder in graph/resolver/connection.go — the usecase
 // itself never encodes cursors.
-func encodeWalkCursor(out *CardgroupConnectionOutput, id string) string {
+func encodeWalkCursor(out *Connection[*domain.Cardgroup], id string) string {
 	return cursor.EncodeV2(cursor.Payload{
 		ID:        id,
 		OrderBy:   out.Ordering.OrderBy,
@@ -176,16 +176,16 @@ func encodeWalkCursor(out *CardgroupConnectionOutput, id string) string {
 }
 
 // walkIDs lists the cardgroup ids of a page in order.
-func walkIDs(out *CardgroupConnectionOutput) []string {
-	ids := make([]string, 0, len(out.Cardgroups))
-	for _, cg := range out.Cardgroups {
+func walkIDs(out *Connection[*domain.Cardgroup]) []string {
+	ids := make([]string, 0, len(out.Items))
+	for _, cg := range out.Items {
 		ids = append(ids, string(cg.ID))
 	}
 	return ids
 }
 
 // fetchWalkPage runs one forward page of size two, optionally after a cursor.
-func fetchWalkPage(t *testing.T, uc CardgroupUsecase, after *string) *CardgroupConnectionOutput {
+func fetchWalkPage(t *testing.T, uc CardgroupUsecase, after *string) *Connection[*domain.Cardgroup] {
 	t.Helper()
 	first := 2
 	out, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{
@@ -374,7 +374,7 @@ func TestCardgroupCursorWalk_OrderKeysCoverEveryReturnedRow(t *testing.T) {
 	}) {
 		t.Fatalf("Ordering = %+v, want the fixed (updated_at, DESC)", out.Ordering)
 	}
-	for _, cg := range out.Cardgroups {
+	for _, cg := range out.Items {
 		got, ok := out.OrderKeys[string(cg.ID)]
 		if !ok {
 			t.Fatalf("OrderKeys is missing row %q", cg.ID)
