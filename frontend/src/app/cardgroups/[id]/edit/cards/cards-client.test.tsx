@@ -226,35 +226,16 @@ function makeCreateMock(args: {
 
 function renderClient(
   mocks: unknown[],
-  initialCards = [CARD_1, CARD_2],
+  initialCards: (typeof CARD_1)[] | null = [CARD_1, CARD_2],
   options: {
     cache?: InMemoryCache;
-    skipSeed?: boolean;
     sectionHeader?: React.ComponentProps<typeof CardsClient>["sectionHeader"];
   } = {},
 ) {
-  const initialConn = connection(initialCards);
+  const initialConn = initialCards === null ? null : connection(initialCards);
+  const cache = options.cache ?? new InMemoryCache();
 
-  // Seed an InMemoryCache with the initial connection by default. The leak spy
-  // catches any unmatched useQuery network call, so every test must either
-  // (a) provide a cache that already contains DEFAULT_VARS-keyed data, or
-  // (b) supply a matching MockedResponse for the initial query, or
-  // (c) opt out via skipSeed when the test deliberately exercises a query
-  // error path with its own mock.
-  const cache =
-    options.cache ??
-    (() => {
-      if (options.skipSeed) return new InMemoryCache();
-      const c = new InMemoryCache();
-      c.writeQuery({
-        query: CardsByCardgroupConnectionDocument,
-        variables: DEFAULT_VARS,
-        data: { cardsByCardgroupConnection: initialConn },
-      });
-      return c;
-    })();
-
-  renderWithIntl(
+  return renderWithIntl(
     <MockedProvider mocks={mocks as never} cache={cache}>
       <UndoDeleteProvider>
         <CardsClient
@@ -350,6 +331,20 @@ function Harness({ initialConn }: { initialConn: ReturnType<typeof connection> }
 }
 
 describe("<CardsClient>", () => {
+  it("a card added before a remount survives a stale server page", () => {
+    const cache = new InMemoryCache();
+    const first = renderClient([], [CARD_1], { cache });
+    cache.writeQuery({
+      query: CardsByCardgroupConnectionDocument,
+      variables: DEFAULT_VARS,
+      data: { cardsByCardgroupConnection: connection([CARD_1, CARD_2]) },
+    });
+    first.unmount();
+
+    renderClient([], [CARD_1], { cache });
+    expect(screen.getByText(CARD_2.front)).toBeInTheDocument();
+  });
+
   it("renders existing cards", () => {
     renderClient([]);
     expect(screen.getByText("Hello")).toBeInTheDocument();
@@ -1120,7 +1115,7 @@ describe("<CardsClient>", () => {
       },
     };
 
-    renderClient([queryErrorMock], [CARD_1, CARD_2], { skipSeed: true });
+    renderClient([queryErrorMock], null);
 
     const banner = await screen.findByTestId("cards-query-error");
     expect(banner).toHaveTextContent("boom");
