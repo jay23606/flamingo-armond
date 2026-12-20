@@ -55,7 +55,11 @@ func newAdminEditDB(otherAdmin bool, count int64) *adminEditDB {
 }
 
 func (db *adminEditDB) usecase() AdminUserUsecase {
-	gate := NewAdminGate(&adminAuthChecker{admins: map[string]bool{"self": true}})
+	return db.usecaseFor("self")
+}
+
+func (db *adminEditDB) usecaseFor(caller string) AdminUserUsecase {
+	gate := NewAdminGate(&adminAuthChecker{admins: map[string]bool{caller: true}})
 	uc := NewAdminUser(nil, db, db, db, gate).(*adminUserUsecase)
 	uc.tx = func(_ context.Context, fn func(repository.Tx) error) error {
 		db.transactions++
@@ -80,10 +84,14 @@ func (db *adminEditDB) AcquireAdminRoleLockTx(_ context.Context, tx repository.T
 	return db.failures[fmt.Sprintf("lock%d", db.locks)]
 }
 
-func (db *adminEditDB) HasRoleTx(_ context.Context, tx repository.Tx, id string, name domain.RoleName) (bool, error) {
+func (db *adminEditDB) requireLockedTx(tx repository.Tx) {
 	if tx == nil || tx != db.tx || db.locks == 0 {
-		panic("membership read without transaction lock")
+		panic("operation outside locked transaction")
 	}
+}
+
+func (db *adminEditDB) HasRoleTx(_ context.Context, tx repository.Tx, id string, name domain.RoleName) (bool, error) {
+	db.requireLockedTx(tx)
 	if err := db.failures["membership/"+id]; err != nil {
 		return false, err
 	}
@@ -91,14 +99,16 @@ func (db *adminEditDB) HasRoleTx(_ context.Context, tx repository.Tx, id string,
 	return db.rows[id].roles[string(name)], nil
 }
 
-func (db *adminEditDB) CountAdminsTx(context.Context, repository.Tx) (int64, error) {
+func (db *adminEditDB) CountAdminsTx(_ context.Context, tx repository.Tx) (int64, error) {
+	db.requireLockedTx(tx)
 	if err := db.failures["count"]; err != nil {
 		return 0, err
 	}
 	return db.count, nil
 }
 
-func (db *adminEditDB) FindByIDsTx(_ context.Context, _ repository.Tx, ids []string) (map[string]*domain.Role, error) {
+func (db *adminEditDB) FindByIDsTx(_ context.Context, tx repository.Tx, ids []string) (map[string]*domain.Role, error) {
+	db.requireLockedTx(tx)
 	if err := db.failures["lookup"]; err != nil && len(ids) > 0 {
 		return nil, err
 	}
@@ -111,7 +121,8 @@ func (db *adminEditDB) FindByIDsTx(_ context.Context, _ repository.Tx, ids []str
 	return found, nil
 }
 
-func (db *adminEditDB) UpdateTxVersioned(_ context.Context, _ repository.Tx, id string, patch repository.UserUpdate, version int64) error {
+func (db *adminEditDB) UpdateTxVersioned(_ context.Context, tx repository.Tx, id string, patch repository.UserUpdate, version int64) error {
+	db.requireLockedTx(tx)
 	db.writes = append(db.writes, "update")
 	if err := db.failures["update"]; err != nil {
 		return err
@@ -134,7 +145,8 @@ func (db *adminEditDB) UpdateTxVersioned(_ context.Context, _ repository.Tx, id 
 	return nil
 }
 
-func (db *adminEditDB) SetUserRolesTx(_ context.Context, _ repository.Tx, id string, ids []string) error {
+func (db *adminEditDB) SetUserRolesTx(_ context.Context, tx repository.Tx, id string, ids []string) error {
+	db.requireLockedTx(tx)
 	db.writes = append(db.writes, "replace")
 	if err := db.failures["replace"]; err != nil {
 		return err
@@ -168,7 +180,8 @@ func (db *adminEditDB) FindByID(_ context.Context, id string) (*domain.User, err
 	return &row.user, nil
 }
 
-func (db *adminEditDB) DeleteAuthUserTx(_ context.Context, _ repository.Tx, id string) error {
+func (db *adminEditDB) DeleteAuthUserTx(_ context.Context, tx repository.Tx, id string) error {
+	db.requireLockedTx(tx)
 	db.writes = append(db.writes, "delete")
 	if err := db.failures["delete"]; err != nil {
 		return err
@@ -223,6 +236,14 @@ func (db *adminEditDB) checkAdmins(t *rapid.T) {
 	t.Fatal("no admin remaining")
 }
 
+// requireForbiddenMessage takes rapid.T, unlike assertForbidden, so a failing
+// property still shrinks.
+func requireForbiddenMessage(t *rapid.T, err error, message string) {
+	var forbidden *ucerr.ForbiddenError
+	require.ErrorAs(t, err, &forbidden)
+	require.Equal(t, message, forbidden.Message)
+}
+
 func TestAdminUser_EditUser_Property_MatchesModel(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -255,7 +276,7 @@ func TestAdminUser_EditUser_Property_MatchesModel(t *testing.T) {
 			require.Equal(t, before, db.rows)
 		}
 		if want == "forbidden" {
-			require.ErrorAs(t, err, new(*ucerr.ForbiddenError))
+			requireForbiddenMessage(t, err, "cannot remove the admin role from the last admin account")
 			require.Zero(t, got)
 			return
 		}
@@ -266,10 +287,10 @@ func TestAdminUser_EditUser_Property_MatchesModel(t *testing.T) {
 			expected.CannotRevokeOwnAdmin = true
 		case "concurrent":
 			expected.ConcurrentUpdate = true
-		case "roleIds", "id":
-			require.NotNil(t, got.Validation)
-			require.Equal(t, want, got.Validation.Field)
-			expected.Validation = got.Validation
+		case "roleIds":
+			expected.Validation = NewInputValidationInfo("roleIds", "role not found")
+		case "id":
+			expected.Validation = NewInputValidationInfo("id", "user or role not found")
 		case "success":
 			row := before[target.id]
 			row.user.Version++
@@ -290,6 +311,29 @@ func TestAdminUser_EditUser_Property_MatchesModel(t *testing.T) {
 	})
 }
 
+const selfDeleteMessage = "cannot delete your own account from the admin panel; use deleteMyAccount"
+
+func TestAdminUser_DeleteUser_DifferentlySpelledOwnID(t *testing.T) {
+	t.Parallel()
+	const self = "0190a3c4-7d2e-7b1a-9c3f-4e5d6a7b8c9d"
+	for _, id := range []string{
+		strings.ToUpper(self),
+		strings.ReplaceAll(self, "-", ""),
+		"0190-a3c4-7d2e-7b1a-9c3f-4e5d-6a7b-8c9d",
+		"{0190a3c47d2e7b1a9c3f4e5d6a7b8c9d}",
+		"0190a3c47d2e-7b1a-9c3f-4e5d6a7b8c9d",
+		"{" + self + "}",
+	} {
+		t.Run(id, func(t *testing.T) {
+			db := newAdminEditDB(false, 1)
+			err := db.usecaseFor(self).DeleteUser(adminCallerCtx(self), id)
+			assertForbidden(t, err, selfDeleteMessage)
+			require.Zero(t, db.transactions)
+			require.Empty(t, db.writes)
+		})
+	}
+}
+
 func TestAdminUser_DeleteUser_Property_MatchesModel(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -299,14 +343,18 @@ func TestAdminUser_DeleteUser_Property_MatchesModel(t *testing.T) {
 		err := db.usecase().DeleteUser(adminCallerCtx("self"), target.id)
 		db.checkAdmins(t)
 		switch {
-		case target.id == "self", target.admin && target.count <= 1:
-			require.ErrorAs(t, err, new(*ucerr.ForbiddenError))
+		case target.id == "self":
+			requireForbiddenMessage(t, err, selfDeleteMessage)
+			require.Empty(t, db.writes)
+		case target.admin && target.count <= 1:
+			requireForbiddenMessage(t, err, "cannot delete the last admin account")
 			require.Empty(t, db.writes)
 		case target.id == "missing":
 			require.Equal(t, []string{"delete"}, db.writes)
 			var validation *ucerr.ValidationError
 			require.ErrorAs(t, err, &validation)
 			require.Equal(t, "id", validation.Field)
+			require.Equal(t, "user not found", validation.Message)
 		default:
 			require.NoError(t, err)
 			delete(want, target.id)
@@ -414,7 +462,14 @@ func TestAdminUser_EditUser_StepFailures(t *testing.T) {
 		return err
 	}
 	checkAdminFailures(t, steps, run)
-
+	t.Run("membership/other/not found", func(t *testing.T) {
+		db := newAdminEditDB(true, 2)
+		db.failures["membership/other"] = repository.ErrUserNotFound
+		got, err := db.usecase().EditUser(adminCallerCtx("self"), "other", AdminEditUserInput{ExpectedVersion: 7})
+		require.NoError(t, err)
+		require.Equal(t, AdminEditUserOutcome{Validation: NewInputValidationInfo("id", "user not found")}, got)
+		require.Empty(t, db.writes)
+	})
 }
 
 func TestAdminUser_DeleteUser_StepFailures(t *testing.T) {
@@ -423,5 +478,12 @@ func TestAdminUser_DeleteUser_StepFailures(t *testing.T) {
 	steps := append(adminGuardSteps(prefix), adminFailureStep{"delete", prefix})
 	checkAdminFailures(t, steps, func(uc AdminUserUsecase) error {
 		return uc.DeleteUser(adminCallerCtx("self"), "other")
+	})
+	t.Run("membership/other/not found", func(t *testing.T) {
+		db := newAdminEditDB(true, 2)
+		db.failures["membership/other"] = repository.ErrUserNotFound
+		err := db.usecase().DeleteUser(adminCallerCtx("self"), "other")
+		assertValidationError(t, err, "id", "user not found")
+		require.Empty(t, db.writes)
 	})
 }
