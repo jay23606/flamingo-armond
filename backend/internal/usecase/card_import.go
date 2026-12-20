@@ -38,9 +38,8 @@ type ImportCardsInput struct {
 	Payload     string // standard base64-encoded plain-text card import payload
 }
 
-// CardImportErrorKind is the wire-aligned classifier for CardImportError.Kind.
-// Values mirror the GraphQL CardImportErrorKind enum literals exactly, so the
-// resolver can cast string(e.Kind) to model.CardImportErrorKind without translation.
+// CardImportErrorKind classifies import errors within the usecase.
+// Resolvers and handlers define the external representations.
 //
 // Callers MUST branch on these constants in switches; never substring-match Message.
 type CardImportErrorKind string
@@ -67,12 +66,12 @@ func (k CardImportErrorKind) IsSoftSkip() bool {
 // populated only for dedupe duplicates. Callers MUST branch on Kind rather than
 // substring-matching Message; Message stays as the UI-facing description.
 type CardImportError struct {
-	Line    int                 `json:"line"`
-	Message string              `json:"message"`
-	Kind    CardImportErrorKind `json:"kind"`
-	Snippet string              `json:"snippet,omitempty"` // parser-cut content
-	Front   string              `json:"front,omitempty"`   // dedupe-only
-	Back    string              `json:"back,omitempty"`    // dedupe-only
+	Line    int
+	Message string
+	Kind    CardImportErrorKind
+	Snippet string // parser-cut content
+	Front   string // dedupe-only
+	Back    string // dedupe-only
 }
 
 type ParsedCard struct {
