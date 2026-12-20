@@ -1,12 +1,20 @@
 package domain
 
-import "github.com/rotisserie/eris"
+import (
+	"errors"
+
+	"github.com/rotisserie/eris"
+)
 
 const DescriptionMax = 500
 
-// ErrDescriptionTooLong is returned when the trimmed description exceeds
-// DescriptionMax graphemes.
-var ErrDescriptionTooLong = eris.Errorf("master cardgroup: description exceeds %d characters", DescriptionMax)
+var (
+	// ErrDescriptionTooLong is returned when the trimmed description exceeds
+	// DescriptionMax graphemes.
+	ErrDescriptionTooLong = eris.Errorf("master cardgroup: description exceeds %d characters", DescriptionMax)
+	// ErrDescriptionInvalidCharacter is returned when the description contains invalid UTF-8 or NUL.
+	ErrDescriptionInvalidCharacter = errors.New("master cardgroup: description contains a character that cannot be saved")
+)
 
 // Description is the optional master-cardgroup description: a trinary text value
 // object bounded at DescriptionMax graphemes. It supports nil (no change),
@@ -18,7 +26,11 @@ type Description struct {
 	trinaryText
 }
 
-var descriptionRule = textRule{max: DescriptionMax, tooLong: ErrDescriptionTooLong}
+var descriptionRule = textRule{
+	max:              DescriptionMax,
+	tooLong:          ErrDescriptionTooLong,
+	invalidCharacter: ErrDescriptionInvalidCharacter,
+}
 
 // ParseDescription validates and trims s, preserving the trinary contract:
 // nil means "no change"; a pointer to "" means "explicit clear"; a pointer to a
