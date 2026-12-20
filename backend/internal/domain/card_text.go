@@ -19,7 +19,12 @@ func (c CardText) String() string { return string(c) }
 // for comparison and validate it with the appropriate side parser before persistence.
 func (c CardText) MatchKey() string { return strings.ToLower(string(c)) }
 
-var cardFrontRule = textRule{max: CardTextMax, required: ErrCardFrontRequired, tooLong: ErrCardFrontTooLong}
+var cardFrontRule = textRule{
+	max:              CardTextMax,
+	required:         ErrCardFrontRequired,
+	tooLong:          ErrCardFrontTooLong,
+	invalidCharacter: ErrCardFrontInvalidCharacter,
+}
 
 // ParseCardFront trims and validates the card front.
 func ParseCardFront(s string) (CardText, error) {
@@ -27,7 +32,12 @@ func ParseCardFront(s string) (CardText, error) {
 	return CardText(trimmed), err
 }
 
-var cardBackRule = textRule{max: CardTextMax, required: ErrCardBackRequired, tooLong: ErrCardBackTooLong}
+var cardBackRule = textRule{
+	max:              CardTextMax,
+	required:         ErrCardBackRequired,
+	tooLong:          ErrCardBackTooLong,
+	invalidCharacter: ErrCardBackInvalidCharacter,
+}
 
 // ParseCardBack trims and validates the card back.
 func ParseCardBack(s string) (CardText, error) {
