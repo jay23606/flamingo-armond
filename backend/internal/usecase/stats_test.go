@@ -124,6 +124,8 @@ func TestStatsUsecase_MyLearningStats_EmptyHistory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, service.MasteryBreakdown{}, res.Mastery)
 	assert.Empty(t, res.Decks)
+	require.NotNil(t, res.StrugglingCards)
+	assert.Empty(t, res.StrugglingCards)
 }
 
 func TestStatsUsecase_MyLearningStats_Unauthenticated(t *testing.T) {

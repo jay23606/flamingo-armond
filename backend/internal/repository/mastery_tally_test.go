@@ -80,6 +80,7 @@ func TestTallyMasteryByUser_InvalidRowErrors(t *testing.T) {
 		{"below new", domain.FSRSPhaseNew - 1, 7},
 		{"above relearning", domain.FSRSPhaseRelearning + 1, 7},
 		{"zero", domain.FSRSPhaseReview, 0},
+		{"below minimum", domain.FSRSPhaseReview, domain.MinStability / 2},
 		{"above maximum", domain.FSRSPhaseReview, domain.MaxStability + 1},
 		{"nan", domain.FSRSPhaseReview, math.NaN()},
 		{"positive infinity", domain.FSRSPhaseReview, math.Inf(1)},
