@@ -190,7 +190,7 @@ func buildResolver(
 	cefrUC := usecase.NewCEFRUsecase(cefrClassifier)
 	masterCatalogUC := usecase.NewMasterCatalogUsecase(repos.gorm, repos.masterCardgroup, masterDeckUC, adminGate)
 	masterCardUC := usecase.NewMasterCardUsecase(repos.gorm, repos.masterCard, repos.masterCardgroup, adminGate, logger)
-	statsUC := usecase.NewStats(repos.userCardFSRS, repos.swipeRecord, repos.cardgroup, nil)
+	statsUC := usecase.NewStats(repos.userCardFSRS, repos.swipeRecord, nil)
 
 	resolvers := resolver.NewResolver(userUC, cardgroupUC, cardUC, swipeUC, cardImportUC, adminUserUC, adminRoleUC, lastViewedCardgroupUC, updateLearnDisplayModeUC, updateNewCardRatioUC, learnUC, cefrUC, masterCatalogUC, masterCardUC, statsUC)
 	return resolvers, pingHandler, notionSyncHandler, nil

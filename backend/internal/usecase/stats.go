@@ -42,29 +42,18 @@ type statsSwipeRepo interface {
 	TallyReviewsByUser(ctx context.Context, userID string, window domain.ReviewTallyWindow) ([]domain.ReviewTally, error)
 }
 
-// statsCardgroupRepo is the narrow slice of the cardgroup repository the stats
-// aggregate needs to answer "does the caller own any deck?" — a count > 0 over
-// the caller's cardgroups, independent of whether those decks hold any cards.
-type statsCardgroupRepo interface {
-	CountByOwner(ctx context.Context, ownerID string) (int64, error)
-}
-
 type statsUsecase struct {
-	fsrsRepo      statsFSRSRepo
-	swipeRepo     statsSwipeRepo
-	cardgroupRepo statsCardgroupRepo
-	clock         Clock
+	fsrsRepo  statsFSRSRepo
+	swipeRepo statsSwipeRepo
+	clock     Clock
 }
 
-// NewStats wires the stats usecase from its narrow FSRS + swipe-record +
-// cardgroup repository dependencies and an injectable Clock (nil defaults to
-// systemClock{} in production; tests inject a fixed Clock so the window/now
-// are deterministic). Clock is the same interface NewLearnUsecase uses.
-func NewStats(fsrsRepo statsFSRSRepo, swipeRepo statsSwipeRepo, cardgroupRepo statsCardgroupRepo, clock Clock) StatsUsecase {
+// NewStats uses the system clock when clock is nil.
+func NewStats(fsrsRepo statsFSRSRepo, swipeRepo statsSwipeRepo, clock Clock) StatsUsecase {
 	if clock == nil {
 		clock = systemClock{}
 	}
-	return &statsUsecase{fsrsRepo: fsrsRepo, swipeRepo: swipeRepo, cardgroupRepo: cardgroupRepo, clock: clock}
+	return &statsUsecase{fsrsRepo: fsrsRepo, swipeRepo: swipeRepo, clock: clock}
 }
 
 // LearningStatsResult is the usecase-layer result VO. It carries cardgroup ids
@@ -90,38 +79,39 @@ func (u *statsUsecase) MyLearningStats(ctx context.Context) (*LearningStatsResul
 		return nil, err // ucerr.ErrUnauthenticated — must stay unwrapped.
 	}
 
-	states, err := u.fsrsRepo.ListFSRSStatesByUser(ctx, caller.Sub)
+	now := u.clock.Now().UTC()
+	// One read covers the last statsWindowDays calendar days for all diagnostic
+	// snapshots, so studyStreak counts consecutive days regardless of swipe volume.
+	window := service.NewReviewTallyWindow(now, statsWindowDays)
+	var states []domain.FSRSStat
+	var totals map[domain.CardgroupID]int
+	var tallies []domain.ReviewTally
+	// Each read writes only its own variable. We use the results after all reads finish.
+	err := runConcurrently(ctx,
+		func(ctx context.Context) error {
+			var err error
+			states, err = u.fsrsRepo.ListFSRSStatesByUser(ctx, caller.Sub)
+			return wrapInfraErr(err, "usecase: stats: list fsrs states")
+		},
+		func(ctx context.Context) error {
+			var err error
+			totals, err = u.fsrsRepo.CountCardsByCardgroupForUser(ctx, caller.Sub)
+			return wrapInfraErr(err, "usecase: stats: count cards by cardgroup")
+		},
+		func(ctx context.Context) error {
+			var err error
+			tallies, err = u.swipeRepo.TallyReviewsByUser(ctx, caller.Sub, window)
+			return wrapInfraErr(err, "usecase: stats: tally reviews")
+		},
+	)
 	if err != nil {
-		return nil, wrapInfraErr(err, "usecase: stats: list fsrs states")
-	}
-	totals, err := u.fsrsRepo.CountCardsByCardgroupForUser(ctx, caller.Sub)
-	if err != nil {
-		return nil, wrapInfraErr(err, "usecase: stats: count cards by cardgroup")
+		return nil, err
 	}
 
-	// Mastery half: the global three-tier breakdown plus the per-deck acquisition
-	// split — the "mastered" policy — is owned by the domain service; the usecase
-	// only forwards the loaded rows.
+	// service.AggregateMastery owns the mastery policy. We only forward the loaded rows.
 	mastery, decks, err := service.AggregateMastery(states, totals)
 	if err != nil {
 		return nil, eris.Wrap(err, "usecase: stats: aggregate mastery")
-	}
-
-	// Diagnostic half: performance snapshots derived from one trailing
-	// statsWindowDays calendar read (so studyStreak reflects real days, not a
-	// swipe count) plus the struggling-card ranking from the loaded FSRS rows.
-	now := u.clock.Now().UTC()
-	window := service.NewReviewTallyWindow(now, statsWindowDays)
-	tallies, err := u.swipeRepo.TallyReviewsByUser(ctx, caller.Sub, window)
-	if err != nil {
-		return nil, wrapInfraErr(err, "usecase: stats: tally reviews")
-	}
-
-	// Cheap ownership existence check: count > 0 means the caller owns at least
-	// one cardgroup, even if all its decks are empty (which totals/Decks omit).
-	count, err := u.cardgroupRepo.CountByOwner(ctx, caller.Sub)
-	if err != nil {
-		return nil, wrapInfraErr(err, "usecase: stats: count cardgroups by owner")
 	}
 
 	windows := service.ComputeWindowedMetrics(tallies, now)
@@ -132,7 +122,7 @@ func (u *statsUsecase) MyLearningStats(ctx context.Context) (*LearningStatsResul
 	return &LearningStatsResult{
 		Mastery:         mastery,
 		Decks:           decks,
-		OwnsAnyDeck:     count > 0,
+		OwnsAnyDeck:     len(totals) > 0,
 		Windows:         windows,
 		StrugglingCards: service.TopStruggling(states, strugglingCardsLimit),
 	}, nil

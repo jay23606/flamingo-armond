@@ -40,12 +40,10 @@ type StrugglingCard struct {
 // tiers are disjoint and cover every studied card (InProgress + Learned + Mature
 // == len(stats) == TotalStudied).
 //
-// deckCardTotals is the total card count per owned deck (only decks with at
-// least one card). One DeckMastery is emitted for every entry, sorted by
-// CardgroupID for a deterministic order, so a deck with zero studied cards still
-// appears with LearnedCards == MatureCards == 0. Studied cards whose deck is
-// absent from deckCardTotals still contribute to the global breakdown but have
-// no DeckMastery denominator.
+// deckCardTotals includes all owned decks. Only non-empty decks appear in
+// the result, ordered by CardgroupID, even if none of their cards have been
+// studied. Cards from decks missing from deckCardTotals still contribute
+// to the global breakdown.
 //
 // The default arm is defensive: domain.ClassifyMastery only ever returns the
 // three known tiers, so an unhandled tier signals a domain invariant break.
@@ -80,11 +78,11 @@ func AggregateMastery(stats []domain.FSRSStat, deckCardTotals map[domain.Cardgro
 		}
 	}
 
-	// Emit one DeckMastery for every owned deck (from deckCardTotals), so a deck
-	// with zero studied cards still appears with learned=mature=0. Sort by
-	// CardgroupID for a deterministic wire order.
 	deckIDs := make([]domain.CardgroupID, 0, len(deckCardTotals))
-	for id := range deckCardTotals {
+	for id, total := range deckCardTotals {
+		if total == 0 {
+			continue
+		}
 		deckIDs = append(deckIDs, id)
 	}
 	slices.Sort(deckIDs)

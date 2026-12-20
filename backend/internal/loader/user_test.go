@@ -97,10 +97,6 @@ func (r *countingCardgroupRepo) FindPageByOwner(
 ) ([]*domain.Cardgroup, int64, error) {
 	panic("countingCardgroupRepo.FindPageByOwner not configured")
 }
-func (r *countingCardgroupRepo) CountByOwner(_ context.Context, _ string) (int64, error) {
-	panic("countingCardgroupRepo.CountByOwner not configured")
-}
-
 func emptyCardgroupRepo() *countingCardgroupRepo {
 	return &countingCardgroupRepo{
 		findByIDs: func(_ context.Context, _ []string) (map[string]*domain.Cardgroup, error) {
