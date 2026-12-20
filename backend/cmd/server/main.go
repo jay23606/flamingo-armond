@@ -267,7 +267,9 @@ func newRouter(
 	// exceed the cap.
 	e.Use(middleware.BodyLimit(queryBodyLimitBytes))
 
-	e.GET("/", func(c *echo.Context) error {
+	// Register HEAD explicitly, as for /health below: a HEAD probe of the root
+	// otherwise returns 405 and is logged as an ERROR.
+	e.Match([]string{http.MethodGet, http.MethodHead}, "/", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{
 			"service": "flamingo-armond-backend",
 		})
