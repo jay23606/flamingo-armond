@@ -165,7 +165,7 @@ func TestQueryResolver_MasterCardgroup_Success(t *testing.T) {
 // the non-disclosure gate must not leak draft existence as an error.
 func TestQueryResolver_MasterCardgroup_NotFoundReturnsNil(t *testing.T) {
 	t.Parallel()
-	stub := &stubMasterCatalogUC{} // findPublishedRes nil, findPublishedErr nil
+	stub := &stubMasterCatalogUC{} // findPublishedRes nil
 	qr := &queryResolver{&Resolver{MasterCatalogUC: stub}}
 
 	got, err := qr.MasterCardgroup(context.Background(), "missing")
