@@ -324,7 +324,7 @@ describe("useMasterMutations.deleteMaster", () => {
   });
 
   it("returns rejected when the mutation returns false", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const mocks: MockedResponse[] = [
       {
         request: { query: AdminDeleteMasterMutation, variables: { id: "m-1" } },
@@ -339,6 +339,10 @@ describe("useMasterMutations.deleteMaster", () => {
     });
 
     expect(outcome).toEqual({ status: "rejected" });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith("[useMasterMutations] deleteMaster returned false", {
+      masterId: "m-1",
+    });
   });
 
   it("returns auth(unauthenticated) when the mutation rejects with UNAUTHENTICATED", async () => {

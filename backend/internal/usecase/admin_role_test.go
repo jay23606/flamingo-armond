@@ -519,7 +519,7 @@ func TestAdminRole_Create_Validation_DuplicateMatchesAfterNormalization(t *testi
 
 // TestAdminRole_Update_Success looks the role up, confirms it is not the
 // system admin role, and pushes the normalised new name to the repo. The
-// happy-path outcome carries the renamed Role and a nil SystemRoleConflict.
+// happy-path outcome carries the renamed Role without validation or system-role errors.
 func TestAdminRole_Update_Success(t *testing.T) {
 	t.Parallel()
 
@@ -533,6 +533,9 @@ func TestAdminRole_Update_Success(t *testing.T) {
 	outcome, err := uc.Update(authedCtx("admin-1"), "r-1", "Reviewer")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if outcome.Validation != nil {
+		t.Fatalf("expected Validation==nil on happy path, got %+v", outcome.Validation)
 	}
 	if outcome.SystemRoleConflict != nil {
 		t.Fatalf("expected SystemRoleConflict==nil on happy path, got %+v",
@@ -591,8 +594,8 @@ func TestAdminRole_Update_RenameSystemRoleConflict(t *testing.T) {
 					t.Fatalf("SystemRoleConflict = %+v, want {ID:r-x Name:%s}",
 						outcome.SystemRoleConflict, tc.roleName)
 				}
-				if outcome.Role != nil {
-					t.Fatalf("expected Role==nil on system-role refusal, got %+v", outcome.Role)
+				if outcome.Role != nil || outcome.Validation != nil {
+					t.Fatalf("expected only SystemRoleConflict on system-role refusal, got %+v", outcome)
 				}
 				if roles.updateCalls != 0 {
 					t.Fatalf("expected 0 repo update calls on system-role guard, got %d",
@@ -619,7 +622,7 @@ func TestAdminRole_Update_RenameSystemRoleConflict(t *testing.T) {
 }
 
 // TestAdminRole_Update_NotFound maps ErrRoleNotFound from the FindByID lookup
-// to BAD_USER_INPUT keyed on "id".
+// to validation data keyed on "id".
 func TestAdminRole_Update_NotFound(t *testing.T) {
 	t.Parallel()
 
@@ -627,15 +630,23 @@ func TestAdminRole_Update_NotFound(t *testing.T) {
 	authChk := &adminAuthChecker{admins: map[string]bool{"admin-1": true}}
 	uc, _ := buildAdminRoleUC(roles, authChk)
 
-	_, err := uc.Update(authedCtx("admin-1"), "missing", "moderator")
-	assertValidationError(t, err, "id", "")
+	outcome, err := uc.Update(authedCtx("admin-1"), "missing", "moderator")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if outcome.Validation == nil || outcome.Validation.Field != "id" {
+		t.Fatalf("outcome.Validation = %+v, want field=id", outcome.Validation)
+	}
+	if outcome.Role != nil || outcome.SystemRoleConflict != nil {
+		t.Fatalf("expected only Validation, got %+v", outcome)
+	}
 	if roles.updateCalls != 0 {
 		t.Fatalf("expected 0 repo update calls, got %d", roles.updateCalls)
 	}
 }
 
 // TestAdminRole_Update_DuplicateOnRepo maps ErrRoleDuplicate from the repo
-// Update call to BAD_USER_INPUT keyed on "name".
+// Update call to validation data keyed on "name".
 func TestAdminRole_Update_DuplicateOnRepo(t *testing.T) {
 	t.Parallel()
 
@@ -646,8 +657,16 @@ func TestAdminRole_Update_DuplicateOnRepo(t *testing.T) {
 	authChk := &adminAuthChecker{admins: map[string]bool{"admin-1": true}}
 	uc, _ := buildAdminRoleUC(roles, authChk)
 
-	_, err := uc.Update(authedCtx("admin-1"), "r-1", "reviewer")
-	assertValidationError(t, err, "name", "")
+	outcome, err := uc.Update(authedCtx("admin-1"), "r-1", "reviewer")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if outcome.Validation == nil || outcome.Validation.Field != "name" {
+		t.Fatalf("outcome.Validation = %+v, want field=name", outcome.Validation)
+	}
+	if outcome.Role != nil || outcome.SystemRoleConflict != nil {
+		t.Fatalf("expected only Validation, got %+v", outcome)
+	}
 }
 
 // TestAdminRole_Update_EmptyName rejects whitespace-only input before the
@@ -660,8 +679,16 @@ func TestAdminRole_Update_EmptyName(t *testing.T) {
 	authChk := &adminAuthChecker{admins: map[string]bool{"admin-1": true}}
 	uc, _ := buildAdminRoleUC(roles, authChk)
 
-	_, err := uc.Update(authedCtx("admin-1"), "r-1", "   ")
-	assertValidationError(t, err, "name", "")
+	outcome, err := uc.Update(authedCtx("admin-1"), "r-1", "   ")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if outcome.Validation == nil || outcome.Validation.Field != "name" {
+		t.Fatalf("outcome.Validation = %+v, want field=name", outcome.Validation)
+	}
+	if outcome.Role != nil || outcome.SystemRoleConflict != nil {
+		t.Fatalf("expected only Validation, got %+v", outcome)
+	}
 	if roles.findCalls != 0 || roles.updateCalls != 0 {
 		t.Fatalf("expected 0 repo calls on validation failure, got find=%d update=%d",
 			roles.findCalls, roles.updateCalls)
@@ -669,8 +696,7 @@ func TestAdminRole_Update_EmptyName(t *testing.T) {
 }
 
 // TestAdminRole_Update_Validation_TooLong rejects a 51-character name before
-// FindByID is reached. The error surfaces via the error channel as a
-// *ucerr.ValidationError with Field: "name".
+// FindByID is reached. The outcome carries validation data keyed on "name".
 func TestAdminRole_Update_Validation_TooLong(t *testing.T) {
 	t.Parallel()
 
@@ -679,8 +705,16 @@ func TestAdminRole_Update_Validation_TooLong(t *testing.T) {
 	uc, _ := buildAdminRoleUC(roles, authChk)
 
 	overMax := strings.Repeat("a", 51)
-	_, err := uc.Update(authedCtx("admin-1"), "r-1", overMax)
-	assertValidationError(t, err, "name", "")
+	outcome, err := uc.Update(authedCtx("admin-1"), "r-1", overMax)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if outcome.Validation == nil || outcome.Validation.Field != "name" {
+		t.Fatalf("outcome.Validation = %+v, want field=name", outcome.Validation)
+	}
+	if outcome.Role != nil || outcome.SystemRoleConflict != nil {
+		t.Fatalf("expected only Validation, got %+v", outcome)
+	}
 	if roles.findCalls != 0 || roles.updateCalls != 0 {
 		t.Fatalf("expected 0 repo calls on validation failure, got find=%d update=%d",
 			roles.findCalls, roles.updateCalls)
@@ -688,8 +722,8 @@ func TestAdminRole_Update_Validation_TooLong(t *testing.T) {
 }
 
 // TestAdminRole_Update_Validation_InvalidChars rejects names whose
-// post-normalisation form contains characters outside [a-z0-9_-]. The error
-// surfaces via the error channel as a *ucerr.ValidationError with Field: "name".
+// post-normalisation form contains characters outside [a-z0-9_-]. The outcome
+// carries validation data keyed on "name".
 func TestAdminRole_Update_Validation_InvalidChars(t *testing.T) {
 	t.Parallel()
 
@@ -697,8 +731,16 @@ func TestAdminRole_Update_Validation_InvalidChars(t *testing.T) {
 	authChk := &adminAuthChecker{admins: map[string]bool{"admin-1": true}}
 	uc, _ := buildAdminRoleUC(roles, authChk)
 
-	_, err := uc.Update(authedCtx("admin-1"), "r-1", "INVALID!")
-	assertValidationError(t, err, "name", "")
+	outcome, err := uc.Update(authedCtx("admin-1"), "r-1", "INVALID!")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if outcome.Validation == nil || outcome.Validation.Field != "name" {
+		t.Fatalf("outcome.Validation = %+v, want field=name", outcome.Validation)
+	}
+	if outcome.Role != nil || outcome.SystemRoleConflict != nil {
+		t.Fatalf("expected only Validation, got %+v", outcome)
+	}
 	if roles.findCalls != 0 || roles.updateCalls != 0 {
 		t.Fatalf("expected 0 repo calls on validation failure, got find=%d update=%d",
 			roles.findCalls, roles.updateCalls)
@@ -708,7 +750,7 @@ func TestAdminRole_Update_Validation_InvalidChars(t *testing.T) {
 // TestAdminRole_Update_TOCTOUNotFound covers the race where FindByID succeeds
 // (role existed at lookup time) but the subsequent Update returns
 // ErrRoleNotFound because another admin deleted the row in between. This must
-// surface as BAD_USER_INPUT(field=id), not INTERNAL.
+// surface as validation data keyed on "id".
 func TestAdminRole_Update_TOCTOUNotFound(t *testing.T) {
 	t.Parallel()
 
@@ -719,8 +761,16 @@ func TestAdminRole_Update_TOCTOUNotFound(t *testing.T) {
 	authChk := &adminAuthChecker{admins: map[string]bool{"admin-1": true}}
 	uc, _ := buildAdminRoleUC(roles, authChk)
 
-	_, err := uc.Update(authedCtx("admin-1"), "r-1", "reviewer")
-	assertValidationError(t, err, "id", "")
+	outcome, err := uc.Update(authedCtx("admin-1"), "r-1", "reviewer")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if outcome.Validation == nil || outcome.Validation.Field != "id" {
+		t.Fatalf("outcome.Validation = %+v, want field=id", outcome.Validation)
+	}
+	if outcome.Role != nil || outcome.SystemRoleConflict != nil {
+		t.Fatalf("expected only Validation, got %+v", outcome)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -866,8 +916,8 @@ func TestAdminRole_Update_RepoInternalError(t *testing.T) {
 
 	outcome, err := uc.Update(authedCtx("admin-1"), "r-1", "reviewer")
 
-	// The outcome struct must be zero-value (no Role, no SystemRoleConflict).
-	if outcome.Role != nil || outcome.SystemRoleConflict != nil {
+	// The outcome struct must be zero-value (no variant set).
+	if outcome.Role != nil || outcome.Validation != nil || outcome.SystemRoleConflict != nil {
 		t.Fatalf("expected zero-value outcome, got %+v", outcome)
 	}
 	// The error must be non-nil and carry the "usecase: admin role update" wrap.

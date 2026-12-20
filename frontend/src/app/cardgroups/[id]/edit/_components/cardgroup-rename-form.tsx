@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { CardgroupForm } from "@/components/cardgroups/cardgroup-form";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { classifyMutationAuthError, getBackendErrorBanner } from "@/lib/apollo/errors";
+import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import { UpdateCardgroupMutation } from "../../../queries";
 
 type Props = {
@@ -22,10 +23,7 @@ export function CardgroupRenameForm({ cardgroup, onSaved, onSubmittingChange }: 
 
   // Typed InputValidationError variant — field-level validation failure
   // surfaced by the server via the outcome union. Cleared on each new submission.
-  const [validationError, setValidationError] = useState<{
-    field: string;
-    message: string;
-  } | null>(null);
+  const [validationError, setValidationError] = useState<ValidationError | null>(null);
 
   // Network / auth / unexpected-payload banner. Cleared on each new submission.
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
