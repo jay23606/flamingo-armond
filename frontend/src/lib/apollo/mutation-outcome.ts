@@ -12,6 +12,7 @@ export type UnexpectedPayload = { status: "unexpected" };
 /**
  * Result of a mutation hook. `Extra` lists the outcomes this mutation can
  * also return, so a switch never has to handle an impossible case.
+ * @public
  */
 export type MutationOutcome<
   Success extends object = object,
