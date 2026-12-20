@@ -80,20 +80,6 @@ func masterCatalogCursorSpec(c *MasterCatalogCursor) cursorSpec {
 	}
 }
 
-// masterCatalogOrderClause renders the fixed (mcg.sort_order ASC, mcg.id ASC)
-// ORDER BY tail; the id tie-break keeps cursors deterministic when two decks
-// share a sort_order.
-func masterCatalogOrderClause() string {
-	return buildOrderClause(masterCatalogCursorSpec(nil), MasterCatalogPageOrder.Direction)
-}
-
-// masterCatalogCursorWhere builds the tuple-comparison WHERE for the supplied
-// cursor. Returns an error when the cursor lacks SortOrder — that is a caller
-// bug, not user-supplied input.
-func masterCatalogCursorWhere(c *MasterCatalogCursor) (string, []any, error) {
-	return buildCursorWhere(masterCatalogCursorSpec(c), MasterCatalogPageOrder.Direction, c.ID)
-}
-
 // masterCatalogCursorFieldValue returns the cursor's sort_order value. The
 // usecase layer hydrates it before calling FindPublishedPage or
 // FindPageAnyStatus, so a nil is a caller bug.
@@ -114,16 +100,9 @@ func (r *masterCardgroupRepo) findCatalogPage(
 	search *string,
 	publishedOnly bool,
 ) ([]*MasterCatalogItem, int64, error) {
-	first = ClampPageSize(first)
-
-	// totalCount comes from a COUNT(*) on the SAME filtered base (the
-	// published + non-empty visibility filter when publishedOnly, plus the
-	// optional search predicate), built
-	// independently of the cursor/order/limit so it counts the whole matching
-	// set. Computed before the no-rows short-circuit so callers asking only for
-	// totalCount still observe the real count. Every predicate added here must
-	// be added to the page query below and vice versa, or totalCount drifts
-	// permanently away from the rows the caller can actually page through.
+	// Every predicate added here must be added to the page query below and
+	// vice versa, or totalCount drifts permanently away from the rows the
+	// caller can actually page through.
 	countQ := r.db.WithContext(ctx).Model(&gormMasterCardgroup{})
 	if publishedOnly {
 		countQ = countQ.
@@ -132,14 +111,6 @@ func (r *masterCardgroupRepo) findCatalogPage(
 	}
 	if pattern, ok := searchLikePattern(search); ok {
 		countQ = countQ.Where("name ILIKE ?", pattern)
-	}
-	var total int64
-	if err := countQ.Count(&total).Error; err != nil {
-		return nil, 0, eris.Wrap(err, "repository: master cardgroup: count catalog page")
-	}
-
-	if first == 0 {
-		return []*MasterCatalogItem{}, total, nil
 	}
 
 	q := r.db.WithContext(ctx).
@@ -153,32 +124,31 @@ func (r *masterCardgroupRepo) findCatalogPage(
 	if pattern, ok := searchLikePattern(search); ok {
 		q = q.Where("mcg.name ILIKE ?", pattern)
 	}
+
+	var afterID *string
 	if after != nil {
-		clauseSQL, args, err := masterCatalogCursorWhere(after)
-		if err != nil {
-			return nil, 0, eris.Wrap(err, "repository: master cardgroup: build catalog cursor where")
-		}
-		q = q.Where(clauseSQL, args...)
+		afterID = &after.ID
 	}
-	q = q.Order(masterCatalogOrderClause()).Limit(first)
-
-	var rows []gormMasterCatalogRow
-	if err := q.Find(&rows).Error; err != nil {
-		return nil, 0, eris.Wrap(err, "repository: master cardgroup: find catalog page")
+	page := pageQuery[gormMasterCatalogRow, *MasterCatalogItem]{
+		count:   countQ,
+		rows:    q,
+		order:   MasterCatalogPageOrder,
+		spec:    masterCatalogCursorSpec(after),
+		afterID: afterID,
+		toDomain: func(row gormMasterCatalogRow) (*MasterCatalogItem, error) {
+			cg, err := masterCardgroupToDomain(row.toGorm())
+			if err != nil {
+				return nil, err
+			}
+			return &MasterCatalogItem{Cardgroup: cg, CardCount: row.CardCount}, nil
+		},
+		wrap: pageQueryWrap{
+			count:  "repository: master cardgroup: count catalog page",
+			cursor: "repository: master cardgroup: build catalog cursor where",
+			find:   "repository: master cardgroup: find catalog page",
+		},
 	}
-
-	out := make([]*MasterCatalogItem, len(rows))
-	for i := range rows {
-		cg, err := masterCardgroupToDomain(rows[i].toGorm())
-		if err != nil {
-			return nil, 0, err
-		}
-		out[i] = &MasterCatalogItem{
-			Cardgroup: cg,
-			CardCount: rows[i].CardCount,
-		}
-	}
-	return out, total, nil
+	return page.run(first)
 }
 
 // FindPublishedPage returns the cursor-paginated published catalog list (drafts

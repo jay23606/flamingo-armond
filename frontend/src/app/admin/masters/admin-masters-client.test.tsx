@@ -6,6 +6,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
   type ApolloMockLeakSpyResult,
@@ -13,7 +14,7 @@ import {
 } from "../../../../__tests__/utils/mock-apollo-paginated";
 import enMessages from "../../../../messages/en.json";
 import { AdminMastersClient } from "./admin-masters-client";
-import { ADMIN_MASTERS_PAGE_SIZE, AdminCreateMasterMutation, AdminMastersQuery } from "./queries";
+import { AdminCreateMasterMutation, AdminMastersQuery } from "./queries";
 
 const M = enMessages.AdminMasters;
 
@@ -107,7 +108,7 @@ function connection(
 }
 
 const BASE_VARS = {
-  first: ADMIN_MASTERS_PAGE_SIZE,
+  first: LIST_PAGE_SIZE,
   search: null,
 };
 

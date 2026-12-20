@@ -1,12 +1,10 @@
 import { graphql } from "@/generated";
 import type { AdminMastersQueryVariables } from "@/generated/graphql";
-
-/** Default page size for the admin masters connection. Keep in sync with cache reads. */
-export const ADMIN_MASTERS_PAGE_SIZE = 20;
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 
 /** Shared cache key for the unfiltered list and the create mutation. */
 export const ADMIN_MASTERS_DEFAULT_VARS: AdminMastersQueryVariables = {
-  first: ADMIN_MASTERS_PAGE_SIZE,
+  first: LIST_PAGE_SIZE,
   search: null,
 };
 

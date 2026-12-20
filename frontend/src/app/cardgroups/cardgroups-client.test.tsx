@@ -6,12 +6,13 @@ import userEvent from "@testing-library/user-event";
 import { GraphQLError } from "graphql";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CARDGROUPS_DEFAULT_VARS, CARDGROUPS_PAGE_SIZE } from "@/features/cardgroups/documents";
+import { CARDGROUPS_DEFAULT_VARS } from "@/features/cardgroups/documents";
 import {
   CreateCardgroupDocument,
   DeleteCardgroupDocument,
   MyCardgroupsConnectionDocument,
 } from "@/generated/graphql";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 import { UndoDeleteProvider, useUndoDelete } from "@/lib/undo-delete";
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
@@ -230,14 +231,14 @@ describe("<CardgroupsClient>", () => {
     const emptyConn = makeConnection([]);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: emptyConn },
     });
 
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: emptyConn } },
     };
@@ -257,13 +258,13 @@ describe("<CardgroupsClient>", () => {
     const emptyConn = makeConnection([]);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: emptyConn },
     });
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: emptyConn } },
     };
@@ -280,13 +281,13 @@ describe("<CardgroupsClient>", () => {
     const emptyConn = makeConnection([]);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: emptyConn },
     });
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: emptyConn } },
     };
@@ -310,14 +311,14 @@ describe("<CardgroupsClient>", () => {
     const emptyConn = makeConnection([]);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: emptyConn },
     });
 
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: emptyConn } },
     };
@@ -336,14 +337,14 @@ describe("<CardgroupsClient>", () => {
     const emptyConn = makeConnection([]);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: emptyConn },
     });
 
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: emptyConn } },
     };
@@ -369,14 +370,14 @@ describe("<CardgroupsClient>", () => {
     const conn = makeConnection([CG_1, CG_2]);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: conn },
     });
 
     const listMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: conn } },
     };
@@ -397,21 +398,21 @@ describe("<CardgroupsClient>", () => {
     const emptyConn = makeConnection([]);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: emptyConn },
     });
 
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: emptyConn } },
     };
     const searchMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: "nonexistent" },
+        variables: { first: LIST_PAGE_SIZE, search: "nonexistent" },
       },
       result: { data: { myCardgroupsConnection: makeConnection([]) } },
     };
@@ -442,21 +443,21 @@ describe("<CardgroupsClient>", () => {
     const emptyConn = makeConnection([]);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: emptyConn },
     });
 
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: emptyConn } },
     };
     const searchMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: "nonexistent" },
+        variables: { first: LIST_PAGE_SIZE, search: "nonexistent" },
       },
       result: { errors: [new GraphQLError("boom", { extensions: { code } })] },
     };
@@ -505,7 +506,7 @@ describe("<CardgroupsClient>", () => {
     const recoveredSearchMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: "nonexistent" },
+        variables: { first: LIST_PAGE_SIZE, search: "nonexistent" },
       },
       result: { data: { myCardgroupsConnection: makeConnection([CG_2]) } },
     };
@@ -526,14 +527,14 @@ describe("<CardgroupsClient>", () => {
     const emptyConn = makeConnection([]);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: emptyConn },
     });
 
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: emptyConn } },
     };
@@ -541,7 +542,7 @@ describe("<CardgroupsClient>", () => {
     const searchMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: "vocab" },
+        variables: { first: LIST_PAGE_SIZE, search: "vocab" },
       },
       result: () => {
         queryCalled = true;
@@ -575,7 +576,7 @@ describe("<CardgroupsClient>", () => {
     const page1Conn = makeConnection([CG_1, CG_2], true, 3);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: page1Conn },
     });
 
@@ -583,7 +584,7 @@ describe("<CardgroupsClient>", () => {
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: page1Conn } },
     };
@@ -593,7 +594,7 @@ describe("<CardgroupsClient>", () => {
       request: {
         query: MyCardgroupsConnectionDocument,
         variables: {
-          first: CARDGROUPS_PAGE_SIZE,
+          first: LIST_PAGE_SIZE,
           after: CG_2.id,
           search: null,
         },
@@ -631,20 +632,20 @@ describe("<CardgroupsClient>", () => {
     const page1Conn = makeConnection([CG_1, CG_2], true, 3);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: page1Conn },
     });
 
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: page1Conn } },
     };
 
     const fetchMoreVars = {
-      first: CARDGROUPS_PAGE_SIZE,
+      first: LIST_PAGE_SIZE,
       after: CG_2.id,
       search: null,
     };
@@ -1225,14 +1226,14 @@ describe("<CardgroupsClient> create drawer — limit reached", () => {
     const emptyConn = makeConnection([]);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
-      variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { myCardgroupsConnection: emptyConn },
     });
 
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
-        variables: { first: CARDGROUPS_PAGE_SIZE, search: null },
+        variables: { first: LIST_PAGE_SIZE, search: null },
       },
       result: { data: { myCardgroupsConnection: emptyConn } },
     };

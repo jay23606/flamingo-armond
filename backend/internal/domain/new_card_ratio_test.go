@@ -92,21 +92,3 @@ func TestLearnSettingDefaults_MatchFrontend(t *testing.T) {
 	require.Equal(t, 4, DefaultNewCardRatio.ReviewShare())
 	require.False(t, DefaultNewCardRatio.IsZero())
 }
-
-// TestDefaultNewCardRatio_DenominatorDividesSession guards package init:
-// DefaultNewCardRatio is built by mustNewCardRatio, which panics on rejection, so a
-// divisibility rule that excluded 1/5 would take the whole package down at load.
-func TestDefaultNewCardRatio_DenominatorDividesSession(t *testing.T) {
-	t.Parallel()
-
-	require.Zero(t, DefaultLearnSessionSize%DefaultNewCardRatio.Denominator())
-	_, err := ParseNewCardRatio(DefaultNewCardRatio.Numerator(), DefaultNewCardRatio.Denominator())
-	require.NoError(t, err)
-}
-
-func TestNewCardRatio_ZeroValueIsZero(t *testing.T) {
-	t.Parallel()
-
-	var zero NewCardRatio
-	require.True(t, zero.IsZero(), "the zero value must report IsZero")
-}

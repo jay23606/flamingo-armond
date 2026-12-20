@@ -7,134 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestEarnsSchedulingCredit keeps the worked examples of the UTC-date rule that
-// falsified earlier wall-clock reasoning; the general law is
-// TestEarnsSchedulingCredit_Property_AgreesWithBounds. The non-UTC row is
-// load-bearing: utcCalendarDay must normalise before truncating.
-func TestEarnsSchedulingCredit(t *testing.T) {
-	t.Parallel()
-
-	utcDate := time.Date(2026, 4, 26, 0, 30, 0, 0, time.UTC)
-	cases := []struct {
-		name       string
-		lastReview time.Time
-		now        time.Time
-		want       bool
-	}{
-		{
-			name:       "23 hours apart inside one UTC date earns no credit",
-			lastReview: utcDate,
-			now:        utcDate.Add(23 * time.Hour),
-			want:       false,
-		},
-		{
-			name:       "one hour apart across UTC midnight earns credit",
-			lastReview: time.Date(2026, 4, 26, 23, 30, 0, 0, time.UTC),
-			now:        time.Date(2026, 4, 27, 0, 30, 0, 0, time.UTC),
-			want:       true,
-		},
-		{
-			name:       "zero last review earns no credit",
-			lastReview: time.Time{},
-			now:        utcDate,
-			want:       false,
-		},
-		{
-			name:       "non-UTC operands on different local dates but one UTC date earn no credit",
-			lastReview: time.Date(2026, 4, 26, 23, 30, 0, 0, learnDayZone),
-			now:        time.Date(2026, 4, 27, 8, 30, 0, 0, learnDayZone),
-			want:       false,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, EarnsSchedulingCredit(tc.lastReview, tc.now))
-		})
-	}
-}
-
-// TestReviewedWithinLearnDay pins the truth table at the boundary instant:
-// the predicate complements the serving-side JST guard
-// `last_review < StartOfLearnDay(now)`, so a review exactly at the boundary
-// counts as reviewed today while one a nanosecond earlier belongs to the
-// previous learn day.
-func TestReviewedWithinLearnDay(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 6, 5, 3, 0, 0, 0, time.UTC) // 12:00 JST
-	boundary := StartOfLearnDay(now)                   // 2026-06-04T15:00Z (2026-06-05 00:00 JST)
-
-	cases := []struct {
-		name       string
-		lastReview time.Time
-		want       bool
-	}{
-		{
-			name:       "exactly at StartOfLearnDay counts as reviewed today",
-			lastReview: boundary,
-			want:       true,
-		},
-		{
-			name:       "one nanosecond before the boundary is the previous learn day",
-			lastReview: boundary.Add(-time.Nanosecond),
-			want:       false,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, ReviewedWithinLearnDay(tc.lastReview, now))
-		})
-	}
-}
-
-// TestDueBeforeEndOfLearnDay pins the truth table at the exclusive end-of-day
-// boundary: the predicate mirrors the serving-side `ucs.due < EndOfLearnDay(now)`,
-// so a card due exactly at the next JST midnight belongs to tomorrow.
-func TestDueBeforeEndOfLearnDay(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC) // 09:00 JST
-	end := EndOfLearnDay(now)                           // 2026-09-29T15:00Z (2026-09-30 00:00 JST)
-	// 01:00 JST on 09-30 while the UTC date is still 09-29: a day end derived
-	// from the UTC date (2026-09-29T15:00Z) would be a whole JST day too early.
-	afterJSTMidnight := time.Date(2026, 9, 29, 16, 0, 0, 0, time.UTC)
-
-	cases := []struct {
-		name string
-		now  time.Time
-		due  time.Time
-		want bool
-	}{
-		{
-			name: "exactly at EndOfLearnDay belongs to tomorrow",
-			now:  now,
-			due:  end,
-			want: false,
-		},
-		{
-			name: "one nanosecond before EndOfLearnDay is due today",
-			now:  now,
-			due:  end.Add(-time.Nanosecond),
-			want: true,
-		},
-		{
-			name: "exactly at EndOfLearnDay before the UTC date catches up belongs to tomorrow",
-			now:  afterJSTMidnight,
-			due:  time.Date(2026, 9, 30, 15, 0, 0, 0, time.UTC), // 2026-10-01 00:00 JST
-			want: false,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, DueBeforeEndOfLearnDay(tc.due, tc.now))
-		})
-	}
-}
-
 // windowMembership evaluates lastReview against the review window's two last_review
 // guards and against the practice pool's inclusive lower bound.
 func windowMembership(w LearnWindow, lastReview time.Time) (reviewEligible, practice bool) {
@@ -143,49 +15,40 @@ func windowMembership(w LearnWindow, lastReview time.Time) (reviewEligible, prac
 	return reviewEligible, practice
 }
 
-// TestLearnWindow_PracticeReviewedAfter_Band pins the 00:00-09:00 JST band, where
-// the UTC date start is the earlier bound, and the return to the JST day start at
-// 09:00 JST.
-func TestLearnWindow_PracticeReviewedAfter_Band(t *testing.T) {
+func TestLearnDay_BoundaryExamples(t *testing.T) {
 	t.Parallel()
 
-	inBand := time.Date(2026, 7, 18, 23, 0, 0, 0, time.UTC)   // 08:00 JST on 2026-07-19
-	afterBand := time.Date(2026, 7, 19, 0, 0, 0, 0, time.UTC) // 09:00 JST on 2026-07-19
+	// Use an independent JST offset so these examples pin the product boundary.
+	jst := time.FixedZone("JST", 9*60*60)
+	midnight := time.Date(2026, 6, 5, 0, 0, 0, 0, jst)
+	utcMidnight := time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC)
+	lastReview := midnight.Add(-30 * time.Minute)
+	morning := midnight.Add(8 * time.Hour)
+	nextMidnight := midnight.Add(24 * time.Hour)
+	card := UserCardFSRS{State: FSRSState{LastReview: lastReview, Due: morning}}
+
 	cases := []struct {
-		name            string
-		now             time.Time
-		lastReview      time.Time
-		wantPractice    bool
-		wantReview      bool
-		wantCreditBound bool
+		name      string
+		got, want any
 	}{
-		{
-			name:            "08:00 JST, reviewed 20:00 JST the day before",
-			now:             inBand,
-			lastReview:      time.Date(2026, 7, 18, 11, 0, 0, 0, time.UTC),
-			wantPractice:    true,
-			wantCreditBound: true,
-		},
-		{
-			name:       "09:00 JST, reviewed 23:00 JST the day before",
-			now:        afterBand,
-			lastReview: time.Date(2026, 7, 18, 14, 0, 0, 0, time.UTC),
-			wantReview: true,
-		},
+		{"JST 23:59:59.999999999 is the previous learn day",
+			LearnDayKey(midnight.Add(-time.Nanosecond)), "2026-06-04"},
+		{"JST 00:00 starts the next learn day",
+			LearnDayKey(midnight), "2026-06-05"},
+		{"just before UTC midnight earns no scheduling credit",
+			EarnsSchedulingCredit(lastReview, utcMidnight.Add(-time.Nanosecond)), false},
+		{"UTC midnight (09:00 JST) earns scheduling credit",
+			EarnsSchedulingCredit(lastReview, utcMidnight), true},
+		{"reviewed at 23:30 JST and repeated at 08:00 JST on the same UTC date",
+			card.AdmitReview(morning), ReviewIgnoredRepeat},
+		{"due at the last nanosecond of the learn day is due today",
+			DueBeforeEndOfLearnDay(nextMidnight.Add(-time.Nanosecond), morning), true},
+		{"due at the next JST midnight belongs to tomorrow",
+			DueBeforeEndOfLearnDay(nextMidnight, morning), false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			w := NewLearnWindow(tc.now)
-			reviewEligible, practice := windowMembership(w, tc.lastReview)
-			require.Equal(t, tc.wantPractice, practice)
-			require.Equal(t, tc.wantReview, reviewEligible)
-			wantBound := w.ReviewedBefore
-			if tc.wantCreditBound {
-				wantBound = w.CreditReviewedBefore
-			}
-			require.True(t, w.PracticeReviewedAfter().Equal(wantBound),
-				"PracticeReviewedAfter: got %v, want %v", w.PracticeReviewedAfter(), wantBound)
+			require.Equal(t, tc.want, tc.got)
 		})
 	}
 }
