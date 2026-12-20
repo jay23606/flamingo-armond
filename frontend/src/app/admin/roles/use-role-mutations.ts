@@ -22,6 +22,7 @@ export type CreateRoleOutcome =
 
 export type UpdateRoleOutcome =
   | { status: "success" }
+  | { status: "validation"; field: string; message: string }
   | { status: "systemRole"; message: string }
   | { status: "auth"; kind: AuthKind }
   | { status: "unexpected" }
@@ -84,6 +85,9 @@ export function useRoleMutations() {
         const result = await runUpdate({ variables: { id, name: normalizeName(values.name) } });
         const payload = result.data?.updateRole;
         const typename = payload?.__typename ?? null;
+        if (payload?.__typename === "InputValidationError") {
+          return { status: "validation", field: payload.field, message: payload.message };
+        }
         if (payload?.__typename === "CannotModifySystemRoleError") {
           return { status: "systemRole", message: payload.message };
         }
