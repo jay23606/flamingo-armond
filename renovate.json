@@ -13,6 +13,7 @@
   "rangeStrategy": "bump",
   "platformAutomerge": true,
   "rebaseWhen": "behind-base-branch",
+  "gitIgnoredAuthors": ["300266630+flamingo-armond-autofix[bot]@users.noreply.github.com"],
   "prHourlyLimit": 4,
   "prConcurrentLimit": 10,
   "packageRules": [
