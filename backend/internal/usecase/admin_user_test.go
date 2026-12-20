@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"backend/internal/cursor"
@@ -37,6 +38,7 @@ type mockAdminUserRepository struct {
 	// ListPage
 	listResult     []*domain.User
 	listTotal      int64
+	countFn        func(context.Context, *string) (int64, error)
 	listErr        error
 	listCalls      int
 	lastListAfter  *string
@@ -80,15 +82,22 @@ func (m *mockAdminUserRepository) ListPage(
 	after *string,
 	first int,
 	search *string,
-) ([]*domain.User, int64, error) {
+) ([]*domain.User, error) {
 	m.listCalls++
 	m.lastListAfter = after
 	m.lastListFirst = first
 	m.lastListSearch = search
 	if m.listErr != nil {
-		return nil, 0, m.listErr
+		return nil, m.listErr
 	}
-	return m.listResult, m.listTotal, nil
+	return m.listResult, nil
+}
+
+func (m *mockAdminUserRepository) CountMatching(ctx context.Context, search *string) (int64, error) {
+	if m.countFn != nil {
+		return m.countFn(ctx, search)
+	}
+	return m.listTotal, nil
 }
 
 func (m *mockAdminUserRepository) DeleteAuthUserTx(_ context.Context, _ *gorm.DB, id string) error {
@@ -321,6 +330,39 @@ func TestAdminUser_NonAdminForbidden(t *testing.T) {
 // List
 // ---------------------------------------------------------------------------
 
+func TestAdminUser_List_CountError(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("count failed")
+	for _, cause := range []error{failure, context.Canceled, context.DeadlineExceeded} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			calls := 0
+			repo := &mockAdminUserRepository{}
+			repo.countFn = func(ctx context.Context, search *string) (int64, error) {
+				calls++
+				require.Equal(t, t.Context(), ctx)
+				require.Equal(t, repo.lastListSearch, search)
+				return 0, cause
+			}
+			authChk := &adminAuthChecker{admins: map[string]bool{"admin-1": true}}
+			uc, _, _, _ := buildAdminUC(repo, nil, nil, authChk)
+			out, err := uc.List(adminCallerCtx("admin-1"), nil, nil, strPtr("alice"))
+			require.NoError(t, err)
+			require.Equal(t, 1, repo.listCalls)
+			require.Equal(t, strPtr("alice"), repo.lastListSearch)
+			require.Zero(t, calls)
+
+			_, err = out.CountTotal(t.Context())
+			require.Equal(t, 1, calls)
+			if cause == failure {
+				require.ErrorIs(t, err, cause)
+				require.EqualError(t, err, "usecase: admin user: list: count: "+cause.Error())
+			} else {
+				require.Equal(t, cause, err)
+			}
+		})
+	}
+}
+
 // TestAdminUser_List_Page1 covers the default forward page-1 case: no cursor,
 // no overflow, exactly N rows returned with no next page.
 func TestAdminUser_List_Page1(t *testing.T) {
@@ -339,8 +381,8 @@ func TestAdminUser_List_Page1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out.TotalCount != 3 {
-		t.Fatalf("TotalCount = %d, want 3", out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); total != 3 {
+		t.Fatalf("TotalCount = %d, want 3", total)
 	}
 	if len(out.Items) != 3 {
 		t.Fatalf("len(Items) = %d, want 3", len(out.Items))
@@ -518,8 +560,8 @@ func TestAdminUser_List_FirstZero_TotalCountOnly(t *testing.T) {
 	if users.listCalls != 1 || users.lastListFirst != 0 {
 		t.Fatalf("want one ListPage call with first=0, got calls=%d first=%d", users.listCalls, users.lastListFirst)
 	}
-	if len(out.Items) != 0 || out.TotalCount != 7 {
-		t.Fatalf("want empty page with TotalCount=7, got len=%d total=%d", len(out.Items), out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); len(out.Items) != 0 || total != 7 {
+		t.Fatalf("want empty page with TotalCount=7, got len=%d total=%d", len(out.Items), total)
 	}
 	if out.HasNext || out.HasPrev {
 		t.Fatalf("want HasNext=false HasPrev=false, got %v %v", out.HasNext, out.HasPrev)

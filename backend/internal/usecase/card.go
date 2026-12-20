@@ -13,7 +13,8 @@ import (
 
 type CardRepository interface {
 	FindByID(ctx context.Context, id string) (*domain.Card, error)
-	FindPageByCardgroup(ctx context.Context, cardgroupID string, after *repository.CardCursor, first int, search *string) ([]*domain.Card, int64, error)
+	FindPageByCardgroup(ctx context.Context, cardgroupID string, after *repository.CardCursor, first int, search *string) ([]*domain.Card, error)
+	CountByCardgroup(ctx context.Context, cardgroupID string, search *string) (int64, error)
 	Create(ctx context.Context, card *domain.Card) error
 	FindByCardgroupAndFront(ctx context.Context, cardgroupID, front string) (*domain.Card, error)
 	Update(ctx context.Context, id string, patch repository.CardUpdate) (*domain.Card, error)
@@ -257,14 +258,20 @@ func (u *cardUsecase) ListCardsByCardgroupConnection(
 	return buildConnection(first, after != nil, connectionSpec[*domain.Card]{
 		ordering: ordering,
 		id:       func(c *domain.Card) string { return c.ID },
-	}, func(want int) ([]*domain.Card, int64, error) {
-		rows, t, e := u.cardRepo.FindPageByCardgroup(
+	}, func(want int) ([]*domain.Card, error) {
+		rows, e := u.cardRepo.FindPageByCardgroup(
 			ctx, in.CardgroupID, after, want, search,
 		)
 		if e != nil {
-			return nil, 0, wrapInfraErr(e, "usecase: card: list by cardgroup: find page")
+			return nil, wrapInfraErr(e, "usecase: card: list by cardgroup: find page")
 		}
-		return rows, t, nil
+		return rows, nil
+	}, func(ctx context.Context) (int64, error) {
+		total, err := u.cardRepo.CountByCardgroup(ctx, in.CardgroupID, search)
+		if err != nil {
+			return 0, wrapInfraErr(err, "usecase: card: list by cardgroup: count")
+		}
+		return total, nil
 	})
 }
 

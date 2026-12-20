@@ -711,9 +711,11 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 
 	t.Run("hit on front substring", func(t *testing.T) {
 		t.Parallel()
-		got, total, err := repo.FindPageByCardgroup(
+		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr("apple"),
 		)
+		require.NoError(t, err)
+		total, err := repo.CountByCardgroup(ctx, string(cg.ID), strPtr("apple"))
 		require.NoError(t, err)
 		require.Equal(t, int64(1), total, "totalCount must reflect search filter")
 		require.Len(t, got, 1)
@@ -724,9 +726,11 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 	t.Run("hit on back substring", func(t *testing.T) {
 		t.Parallel()
 		// "dessert" appears in both apple and banana backs.
-		got, total, err := repo.FindPageByCardgroup(
+		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr("dessert"),
 		)
+		require.NoError(t, err)
+		total, err := repo.CountByCardgroup(ctx, string(cg.ID), strPtr("dessert"))
 		require.NoError(t, err)
 		require.Equal(t, int64(2), total)
 		require.Len(t, got, 2)
@@ -736,9 +740,11 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 
 	t.Run("miss: no match", func(t *testing.T) {
 		t.Parallel()
-		got, total, err := repo.FindPageByCardgroup(
+		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr("zzznomatch"),
 		)
+		require.NoError(t, err)
+		total, err := repo.CountByCardgroup(ctx, string(cg.ID), strPtr("zzznomatch"))
 		require.NoError(t, err)
 		require.Equal(t, int64(0), total)
 		require.Empty(t, got)
@@ -746,9 +752,11 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 
 	t.Run("nil search returns all cards", func(t *testing.T) {
 		t.Parallel()
-		got, total, err := repo.FindPageByCardgroup(
+		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, nil,
 		)
+		require.NoError(t, err)
+		total, err := repo.CountByCardgroup(ctx, string(cg.ID), nil)
 		require.NoError(t, err)
 		require.Equal(t, int64(5), total)
 		require.Len(t, got, 5)
@@ -760,9 +768,11 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 	// called directly (e.g. from tests or future non-GraphQL callers).
 	t.Run("empty string search returns all cards (defensive)", func(t *testing.T) {
 		t.Parallel()
-		got, total, err := repo.FindPageByCardgroup(
+		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr(""),
 		)
+		require.NoError(t, err)
+		total, err := repo.CountByCardgroup(ctx, string(cg.ID), strPtr(""))
 		require.NoError(t, err)
 		require.Equal(t, int64(5), total)
 		require.Len(t, got, 5)
@@ -771,9 +781,11 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 	t.Run("percent metachar treated literally", func(t *testing.T) {
 		t.Parallel()
 		// "100%" must only match cardCherry whose front contains that literal string.
-		got, total, err := repo.FindPageByCardgroup(
+		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr("100%"),
 		)
+		require.NoError(t, err)
+		total, err := repo.CountByCardgroup(ctx, string(cg.ID), strPtr("100%"))
 		require.NoError(t, err)
 		require.Equal(t, int64(1), total)
 		require.Len(t, got, 1)
@@ -783,9 +795,11 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 	t.Run("underscore metachar treated literally", func(t *testing.T) {
 		t.Parallel()
 		// "a_b" must only match cardUnderscore, not every two-char prefix (LIKE _ = any single char).
-		got, total, err := repo.FindPageByCardgroup(
+		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr("a_b"),
 		)
+		require.NoError(t, err)
+		total, err := repo.CountByCardgroup(ctx, string(cg.ID), strPtr("a_b"))
 		require.NoError(t, err)
 		require.Equal(t, int64(1), total)
 		require.Len(t, got, 1)
@@ -794,9 +808,11 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 
 	t.Run("backslash metachar treated literally", func(t *testing.T) {
 		t.Parallel()
-		got, total, err := repo.FindPageByCardgroup(
+		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr(`back\slash`),
 		)
+		require.NoError(t, err)
+		total, err := repo.CountByCardgroup(ctx, string(cg.ID), strPtr(`back\slash`))
 		require.NoError(t, err)
 		require.Equal(t, int64(1), total)
 		require.Len(t, got, 1)
@@ -806,9 +822,11 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 	t.Run("case insensitive", func(t *testing.T) {
 		t.Parallel()
 		// "COLD" appears uppercase in banana's back; search with lowercase must still match.
-		got, total, err := repo.FindPageByCardgroup(
+		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr("cold"),
 		)
+		require.NoError(t, err)
+		total, err := repo.CountByCardgroup(ctx, string(cg.ID), strPtr("cold"))
 		require.NoError(t, err)
 		require.Equal(t, int64(1), total)
 		require.Len(t, got, 1)
@@ -888,9 +906,11 @@ func TestCardRepo_FindPageByCardgroup_Search_CrossTenantNonLeak(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, cardB))
 
 	// Query cgB with a search that matches the shared front.
-	got, total, err := repo.FindPageByCardgroup(
+	got, err := repo.FindPageByCardgroup(
 		ctx, string(cgB.ID), nil, 10, strPtr("shared"),
 	)
+	require.NoError(t, err)
+	total, err := repo.CountByCardgroup(ctx, string(cgB.ID), strPtr("shared"))
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total, "only cardgroup B's card should match")
 	require.Len(t, got, 1)

@@ -316,11 +316,11 @@ func (u *masterCatalogUsecase) DeleteMaster(ctx context.Context, id string) erro
 
 // ListAdminConnection paginates ALL master cardgroups (DRAFT + PUBLISHED) for the
 // admin UI. Admin-only. Mirrors ListPublishedConnection but gates on adminGate and
-// calls the status-unfiltered FindPageAnyStatus repository method (whose returned
-// total counts decks of any status). The body from page assembly onward is shared
+// calls the status-unfiltered FindPageAnyStatus repository method. CountAnyStatus
+// counts decks of any status on request. The body from page assembly onward is shared
 // with ListPublishedConnection via listMasterCatalogCore; only the gate,
 // publishedOnly scope (false = admin, DRAFT cursors valid), the repository page
-// method, and the eris wrap prefix differ.
+// and count methods, and the eris wrap prefix differ.
 func (u *masterCatalogUsecase) ListAdminConnection(
 	ctx context.Context, in MasterCatalogConnectionInput,
 ) (*Connection[*MasterCatalogItem], error) {
@@ -329,6 +329,6 @@ func (u *masterCatalogUsecase) ListAdminConnection(
 			_, err := u.adminGate.Require(ctx, "usecase: master catalog: list admin")
 			return err
 		},
-		u.repo.FindPageAnyStatus,
+		u.repo.FindPageAnyStatus, u.repo.CountAnyStatus,
 	)
 }

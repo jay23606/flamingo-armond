@@ -192,5 +192,5 @@ func TestToConnectionParts_NilConnectionIsEmptyPage(t *testing.T) {
 	parts := toConnectionParts[buildEdgesItem, buildEdgesNode, buildEdgesEdge](t.Context(), "test", nil, nil, nil, nil)
 	assert.Equal(t, []*buildEdgesEdge{}, parts.Edges)
 	assert.Equal(t, &model.PageInfo{}, parts.PageInfo)
-	assert.Zero(t, parts.TotalCount)
+	assert.Zero(t, mustResolveTotal(t, parts.CountTotal))
 }

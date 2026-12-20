@@ -26,7 +26,8 @@ type MasterCatalogRepository interface {
 		after *repository.MasterCatalogCursor,
 		first int,
 		search *string,
-	) ([]*repository.MasterCatalogItem, int64, error)
+	) ([]*repository.MasterCatalogItem, error)
+	CountPublished(ctx context.Context, search *string) (int64, error)
 	FindPublishedByID(ctx context.Context, id string) (*domain.MasterCardgroup, error)
 
 	// --- admin (new) ---
@@ -36,7 +37,8 @@ type MasterCatalogRepository interface {
 		after *repository.MasterCatalogCursor,
 		first int,
 		search *string,
-	) ([]*repository.MasterCatalogItem, int64, error)
+	) ([]*repository.MasterCatalogItem, error)
+	CountAnyStatus(ctx context.Context, search *string) (int64, error)
 	CountCards(ctx context.Context, masterCardgroupID string) (int64, error)
 	Create(ctx context.Context, m *domain.MasterCardgroup) error
 	Update(ctx context.Context, id string, patch repository.MasterCardgroupUpdate) (*domain.MasterCardgroup, error)
@@ -142,7 +144,7 @@ type masterCatalogPageFetch func(
 	after *repository.MasterCatalogCursor,
 	first int,
 	search *string,
-) ([]*repository.MasterCatalogItem, int64, error)
+) ([]*repository.MasterCatalogItem, error)
 
 // ListPublishedConnection paginates the published master catalog with
 // forward-only Relay-style cursors (first, after). An `after` without a
@@ -159,7 +161,7 @@ func (u *masterCatalogUsecase) ListPublishedConnection(
 		func(ctx context.Context) error {
 			return requireCallerSub(auth.UserFrom(ctx))
 		},
-		u.repo.FindPublishedPage,
+		u.repo.FindPublishedPage, u.repo.CountPublished,
 	)
 }
 
@@ -173,7 +175,9 @@ func (u *masterCatalogUsecase) ListPublishedConnection(
 // rejected as cursor-not-found so invisible decks never leak; false = admin,
 // DRAFT and empty decks are valid cursors), and fetch is the repository page
 // method (FindPublishedPage /
-// FindPageAnyStatus). opPrefix is the caller's eris wrap message, supplied so the shared
+// FindPageAnyStatus). The count function (CountPublished / CountAnyStatus)
+// is the second half of the fetch pair.
+// opPrefix is the caller's eris wrap message, supplied so the shared
 // find-page wrap carries the correct attribution (error-wrapping rule: shared helpers
 // take the caller prefix as an argument, never hardcode it).
 func (u *masterCatalogUsecase) listMasterCatalogCore(
@@ -183,6 +187,7 @@ func (u *masterCatalogUsecase) listMasterCatalogCore(
 	opPrefix string,
 	gate func(context.Context) error,
 	fetch masterCatalogPageFetch,
+	count func(context.Context, *string) (int64, error),
 ) (*Connection[*MasterCatalogItem], error) {
 	if err := gate(ctx); err != nil {
 		return nil, err
@@ -211,16 +216,22 @@ func (u *masterCatalogUsecase) listMasterCatalogCore(
 			}
 			return item.Cardgroup.ID, masterCatalogOrderKey(item.Cardgroup), true
 		},
-	}, func(want int) ([]*MasterCatalogItem, int64, error) {
-		rows, t, e := fetch(ctx, after, want, search)
+	}, func(want int) ([]*MasterCatalogItem, error) {
+		rows, e := fetch(ctx, after, want, search)
 		if e != nil {
-			return nil, 0, wrapInfraErr(e, opPrefix)
+			return nil, wrapInfraErr(e, opPrefix)
 		}
 		out := make([]*MasterCatalogItem, len(rows))
 		for i, r := range rows {
 			out[i] = &MasterCatalogItem{Cardgroup: r.Cardgroup, CardCount: r.CardCount}
 		}
-		return out, t, nil
+		return out, nil
+	}, func(ctx context.Context) (int64, error) {
+		total, err := count(ctx, search)
+		if err != nil {
+			return 0, wrapInfraErr(err, opPrefix+": count")
+		}
+		return total, nil
 	})
 }
 

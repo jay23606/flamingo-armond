@@ -107,7 +107,7 @@ func TestAdminMasterCardsConnection_Success(t *testing.T) {
 			{ID: "c1", MasterCardgroupID: "m1", CardFace: domain.CardFace{Front: domain.CardText("front"), Back: domain.CardText("back")}, Position: 1},
 			{ID: "c2", MasterCardgroupID: "m1", CardFace: domain.CardFace{Front: domain.CardText("f2"), Back: domain.CardText("b2")}, Position: 2},
 		},
-		TotalCount: 2,
+		CountTotal: fixedTotal(2),
 		HasNext:    true,
 		HasPrev:    false,
 		StartCur:   "c1",
@@ -124,7 +124,7 @@ func TestAdminMasterCardsConnection_Success(t *testing.T) {
 
 	// Output mapping: edges, node fields, totalCount, pageInfo.
 	require.Len(t, conn.Edges, 2)
-	assert.Equal(t, 2, conn.TotalCount)
+	assert.Equal(t, 2, mustResolveTotal(t, conn.CountTotal))
 	assert.Equal(t, "c1", conn.Edges[0].Node.ID)
 	assert.Equal(t, "front", conn.Edges[0].Node.Front)
 	assert.Equal(t, "back", conn.Edges[0].Node.Back)
@@ -190,7 +190,7 @@ func TestAdminMasterCardsConnection_CursorRoundTrip(t *testing.T) {
 			{ID: "first-id", MasterCardgroupID: "m1", CardFace: domain.CardFace{Front: domain.CardText("F"), Back: domain.CardText("B")}, Position: 1},
 			{ID: "last-id", MasterCardgroupID: "m1", CardFace: domain.CardFace{Front: domain.CardText("F2"), Back: domain.CardText("B2")}, Position: 2},
 		},
-		TotalCount: 2,
+		CountTotal: fixedTotal(2),
 		HasNext:    false,
 		HasPrev:    false,
 		StartCur:   "first-id",
@@ -253,7 +253,7 @@ func TestMasterCardsConnection_Success(t *testing.T) {
 		Items: []*domain.MasterCard{
 			{ID: "c1", MasterCardgroupID: "m1", CardFace: domain.CardFace{Front: domain.CardText("front"), Back: domain.CardText("back")}, Position: 1},
 		},
-		TotalCount: 1,
+		CountTotal: fixedTotal(1),
 		StartCur:   "c1",
 		EndCur:     "c1",
 	}}
@@ -269,7 +269,7 @@ func TestMasterCardsConnection_Success(t *testing.T) {
 	assert.Equal(t, "m1", stub.gotPublicListInput.MasterCardgroupID)
 
 	require.Len(t, conn.Edges, 1)
-	assert.Equal(t, 1, conn.TotalCount)
+	assert.Equal(t, 1, mustResolveTotal(t, conn.CountTotal))
 	assert.Equal(t, "c1", conn.Edges[0].Node.ID)
 	assert.Equal(t, "front", conn.Edges[0].Node.Front)
 	assert.Equal(t, "m1", conn.Edges[0].Node.MasterCardgroupID)

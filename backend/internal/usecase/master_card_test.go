@@ -38,8 +38,12 @@ func (panicMasterCardRepo) FindByID(_ context.Context, _ string) (*domain.Master
 
 func (panicMasterCardRepo) FindPageByMasterCardgroup(
 	_ context.Context, _ string, _ *repository.MasterCardCursor, _ int, _ *string,
-) ([]*domain.MasterCard, int64, error) {
+) ([]*domain.MasterCard, error) {
 	panic("not used in this test")
+}
+
+func (panicMasterCardRepo) CountByMasterCardgroup(ctx context.Context, masterCardgroupID string, search *string) (int64, error) {
+	panic("unexpected count")
 }
 
 func (panicMasterCardRepo) Create(_ context.Context, _ *domain.MasterCard) error {
@@ -90,6 +94,8 @@ type mockMasterCardReadRepo struct {
 
 	findPageRows  []*domain.MasterCard
 	findPageTotal int64
+	countGroup    string
+	countSearch   *string
 	findPageErr   error
 	findPageCalls []findPageByMasterCardgroupCall
 
@@ -105,7 +111,7 @@ func (m *mockMasterCardReadRepo) FindPageByMasterCardgroup(
 	after *repository.MasterCardCursor,
 	first int,
 	search *string,
-) ([]*domain.MasterCard, int64, error) {
+) ([]*domain.MasterCard, error) {
 	m.findPageCalls = append(m.findPageCalls, findPageByMasterCardgroupCall{
 		MasterCardgroupID: masterCardgroupID,
 		After:             after,
@@ -113,9 +119,15 @@ func (m *mockMasterCardReadRepo) FindPageByMasterCardgroup(
 		Search:            search,
 	})
 	if m.findPageErr != nil {
-		return nil, 0, m.findPageErr
+		return nil, m.findPageErr
 	}
-	return m.findPageRows, m.findPageTotal, nil
+	return m.findPageRows, nil
+}
+
+func (m *mockMasterCardReadRepo) CountByMasterCardgroup(ctx context.Context, masterCardgroupID string, search *string) (int64, error) {
+	m.countGroup = masterCardgroupID
+	m.countSearch = search
+	return m.findPageTotal, nil
 }
 
 func (m *mockMasterCardReadRepo) FindByID(_ context.Context, id string) (*domain.MasterCard, error) {
@@ -285,10 +297,7 @@ func TestMasterCard_ListMasterCards_FixedOrdering_PositionAsc(t *testing.T) {
 
 func TestMasterCard_ListMasterCards_TotalCountOnly(t *testing.T) {
 	t.Parallel()
-	// first==0 short-circuit: totalCount must still surface, the row
-	// fetch returns no edges. totalCount is the search-aware count returned by
-	// FindPageByMasterCardgroup, which the repository computes before its own
-	// no-rows short-circuit (so a first=0 request still observes the real count).
+	// A zero-sized page still exposes a counter.
 	mc := &mockMasterCardReadRepo{findPageTotal: 17}
 	uc := newMasterCardUC(t, mc, &mockMasterCardgroupReadRepo{}, true)
 	out, err := uc.ListMasterCards(authedCtx("admin1"), MasterCardConnectionInput{
@@ -298,8 +307,8 @@ func TestMasterCard_ListMasterCards_TotalCountOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out.TotalCount != 17 {
-		t.Fatalf("expected TotalCount 17, got %d", out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); total != 17 {
+		t.Fatalf("expected TotalCount 17, got %d", total)
 	}
 	if len(out.Items) != 0 {
 		t.Fatalf("expected no cards, got %d", len(out.Items))
@@ -328,8 +337,8 @@ func TestMasterCard_ListMasterCards_ReturnsEdgesAndCursors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out.TotalCount != 2 {
-		t.Fatalf("expected TotalCount 2, got %d", out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); total != 2 {
+		t.Fatalf("expected TotalCount 2, got %d", total)
 	}
 	if len(out.Items) != 2 {
 		t.Fatalf("expected 2 cards, got %d", len(out.Items))
@@ -399,10 +408,6 @@ func TestMasterCard_ListMasterCards_RepoErrorWrapped(t *testing.T) {
 	assertInternalChain(t, err, "usecase: master card: list")
 }
 
-// I1 regression guard: with an active search, TotalCount must equal the
-// search-FILTERED count returned by FindPageByMasterCardgroup, never an
-// unfiltered count. The mock returns findPageTotal=2 for a 2-match/4-card
-// scenario; before the fix the usecase used a separate search-unaware count.
 func TestMasterCard_ListMasterCards_SearchAwareTotalCount(t *testing.T) {
 	t.Parallel()
 	rows := []*domain.MasterCard{
@@ -423,10 +428,12 @@ func TestMasterCard_ListMasterCards_SearchAwareTotalCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out.TotalCount != 2 {
-		t.Fatalf("expected search-filtered TotalCount 2, got %d", out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); total != 2 {
+		t.Fatalf("expected search-filtered TotalCount 2, got %d", total)
 	}
-	// The search reached the repository (trimmed, non-nil).
+	if mc.countGroup != "id-1" || mc.countSearch == nil || *mc.countSearch != "apple" {
+		t.Fatal("count must use the same deck and search as the page")
+	}
 	got := mc.findPageCalls[0].Search
 	if got == nil || *got != "apple" {
 		t.Fatalf("expected search %q to reach repo, got %v", "apple", got)

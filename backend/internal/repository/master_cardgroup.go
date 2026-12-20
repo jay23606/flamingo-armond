@@ -80,23 +80,23 @@ type MasterCardgroupRepository interface {
 	// second pooled connection. Starters whose cards have all been deleted are skipped.
 	ListPublishedDefaultStartersTx(ctx context.Context, tx *gorm.DB) ([]*domain.MasterCardgroup, error)
 	// FindPublishedPage returns a window of PUBLISHED, NON-EMPTY master
-	// cardgroups ordered by (sort_order ASC, id ASC), each bundled with its card count,
-	// plus the search-aware total of all matching rows. Catalog visibility is
+	// cardgroups ordered by (sort_order ASC, id ASC), each bundled with its card count.
+	// Catalog visibility is
 	// the conjunction `status = published AND at least one master card exists`;
 	// it is enforced in SQL and is never caller-overridable, so a published deck
 	// whose cards have all been deleted is absent from the list and from the
 	// total alike. Paging is forward-only (after, first). An optional
 	// case-insensitive substring search filters by name (ILIKE metacharacters
-	// in the search are escaped so they match literally). The returned total
-	// applies the same visibility + search filter as the page query and is
-	// computed before the zero-page short-circuit, so a totalCount-only request
-	// still observes the real count.
+	// in the search are escaped so they match literally). CountPublished
+	// applies the same visibility + search filter as the page query.
 	FindPublishedPage(
 		ctx context.Context,
 		after *MasterCatalogCursor,
 		first int,
 		search *string,
-	) ([]*MasterCatalogItem, int64, error)
+	) ([]*MasterCatalogItem, error)
+	// CountPublished applies the catalog visibility and name filters without a cursor.
+	CountPublished(ctx context.Context, search *string) (int64, error)
 	// CountCards returns the number of master cards belonging to the given
 	// master cardgroup. Used by the admin UI to display a card count per deck.
 	CountCards(ctx context.Context, masterCardgroupID string) (int64, error)
@@ -123,18 +123,20 @@ type MasterCardgroupRepository interface {
 	// enumeration they actually consume, which no interleaving can defeat.
 	FindPublishedByIDTx(ctx context.Context, tx *gorm.DB, id string) (*domain.MasterCardgroup, error)
 	// FindPageAnyStatus returns a window of master cardgroups of ANY status (draft
-	// or published) and ANY card count, each bundled with its card count, plus
-	// the search-aware total of all matching rows. Unlike FindPublishedPage it
+	// or published) and ANY card count, each bundled with its card count.
+	// Unlike FindPublishedPage it
 	// applies neither the status filter nor the non-empty filter, so admin users
 	// still see draft decks and published-but-empty decks. All other pagination,
-	// ordering, search, and totalCount semantics are identical to
-	// FindPublishedPage.
+	// ordering, and search semantics are identical to FindPublishedPage.
+	// CountAnyStatus applies the same filters as FindPageAnyStatus.
 	FindPageAnyStatus(
 		ctx context.Context,
 		after *MasterCatalogCursor,
 		first int,
 		search *string,
-	) ([]*MasterCatalogItem, int64, error)
+	) ([]*MasterCatalogItem, error)
+	// CountAnyStatus counts matching decks including drafts and empty decks.
+	CountAnyStatus(ctx context.Context, search *string) (int64, error)
 	// FindByIDForUpdateTx locks the row of any status on the caller's transaction.
 	// It returns ErrNotFound when no row matches and requires a non-nil tx.
 	FindByIDForUpdateTx(ctx context.Context, tx *gorm.DB, id string) (*domain.MasterCardgroup, error)

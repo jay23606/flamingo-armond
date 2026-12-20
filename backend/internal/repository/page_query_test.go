@@ -28,7 +28,9 @@ func TestPageQuery_Property_WalkReturnsEveryRowOnce(t *testing.T) {
 			wantCards := sortByID(insertCards(t, ctx, cards, parent.ID, n))
 			var cardAfter *repository.CardCursor
 			for offset := 0; ; offset += first {
-				page, total, err := cards.FindPageByCardgroup(ctx, string(parent.ID), cardAfter, first, nil)
+				page, err := cards.FindPageByCardgroup(ctx, string(parent.ID), cardAfter, first, nil)
+				require.NoError(t, err)
+				total, err := cards.CountByCardgroup(ctx, string(parent.ID), nil)
 				require.NoError(t, err)
 				require.Equal(t, int64(n), total)
 				require.NotNil(t, page)
@@ -61,7 +63,9 @@ func TestPageQuery_Property_WalkReturnsEveryRowOnce(t *testing.T) {
 			wantDecks := sortCardgroupsByUpdatedAt(decks)
 			var deckAfter *repository.CardgroupCursor
 			for offset := 0; ; offset += first {
-				page, total, err := groups.FindPageByOwner(ctx, owner, deckAfter, first, &search)
+				page, err := groups.FindPageByOwner(ctx, owner, deckAfter, first, &search)
+				require.NoError(t, err)
+				total, err := groups.CountByOwnerMatching(ctx, owner, &search)
 				require.NoError(t, err)
 				require.Equal(t, int64(n), total)
 				require.NotNil(t, page)
@@ -102,7 +106,11 @@ func TestPageQuery_ZeroFirst_CountsWithoutReadingRows(t *testing.T) {
 			reads++
 		}
 	})
-	page, total, err := repository.NewCardgroupRepository(db).FindPageByOwner(ctx, owner, nil, 0, &search)
+	repo := repository.NewCardgroupRepository(db)
+	page, err := repo.FindPageByOwner(ctx, owner, nil, 0, &search)
+	require.NoError(t, err)
+	require.Zero(t, counts)
+	total, err := repo.CountByOwnerMatching(ctx, owner, &search)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), total)
 	require.NotNil(t, page)
@@ -131,7 +139,13 @@ func TestPageQuery_WrapMessages(t *testing.T) {
 					tx.AddError(eris.New("injected failure"))
 				}
 			})
-			_, _, err := repository.NewCardgroupRepository(db).FindPageByOwner(t.Context(), owner, tc.after, 1, nil)
+			repo := repository.NewCardgroupRepository(db)
+			var err error
+			if tc.stage == "count" {
+				_, err = repo.CountByOwnerMatching(t.Context(), owner, nil)
+			} else {
+				_, err = repo.FindPageByOwner(t.Context(), owner, tc.after, 1, nil)
+			}
 			require.EqualError(t, err, tc.want)
 		})
 	}
@@ -145,7 +159,9 @@ func TestPageQuery_ClampsFirst(t *testing.T) {
 	repo := repository.NewCardRepository(testDB.GORM)
 	insertCards(t, ctx, repo, parent.ID, 102)
 
-	page, total, err := repo.FindPageByCardgroup(ctx, string(parent.ID), nil, 1000, nil)
+	page, err := repo.FindPageByCardgroup(ctx, string(parent.ID), nil, 1000, nil)
+	require.NoError(t, err)
+	total, err := repo.CountByCardgroup(ctx, string(parent.ID), nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(102), total)
 	require.Len(t, page, 101)

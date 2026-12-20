@@ -39,6 +39,7 @@ type mockCardRepository struct {
 
 	findPageRows  []*domain.Card
 	findPageTotal int64
+	countFn       func(context.Context, string, *string) (int64, error)
 	findPageErr   error
 	// captured arguments from the most recent FindPageByCardgroup call.
 	capturedFindPage struct {
@@ -94,12 +95,19 @@ func (m *mockCardRepository) FindPageByCardgroup(
 	after *repository.CardCursor,
 	first int,
 	search *string,
-) ([]*domain.Card, int64, error) {
+) ([]*domain.Card, error) {
 	m.capturedFindPage.cardgroupID = cardgroupID
 	m.capturedFindPage.after = after
 	m.capturedFindPage.first = first
 	m.capturedFindPage.search = search
-	return m.findPageRows, m.findPageTotal, m.findPageErr
+	return m.findPageRows, m.findPageErr
+}
+
+func (m *mockCardRepository) CountByCardgroup(ctx context.Context, cardgroupID string, search *string) (int64, error) {
+	if m.countFn != nil {
+		return m.countFn(ctx, cardgroupID, search)
+	}
+	return m.findPageTotal, nil
 }
 
 type mockUserCardFSRSRepository struct {
@@ -736,8 +744,8 @@ func TestCardUsecase_ListCardsByCardgroupConnection_DefaultsAndPaging(t *testing
 	if out.HasPrev {
 		t.Fatal("expected HasPrev=false on first page")
 	}
-	if out.TotalCount != 50 {
-		t.Fatalf("expected TotalCount=50, got %d", out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); total != 50 {
+		t.Fatalf("expected TotalCount=50, got %d", total)
 	}
 	if out.StartCur != "card-00" {
 		t.Fatalf("expected StartCur=card-00, got %q", out.StartCur)
@@ -1045,6 +1053,35 @@ func TestCardUsecase_ListCardsByCardgroupConnection_SearchPassthrough(t *testing
 			}
 			if *got != *tc.wantSearch {
 				t.Fatalf("expected search=%q, got %q", *tc.wantSearch, *got)
+			}
+		})
+	}
+}
+
+func TestCardUsecase_ListCardsByCardgroupConnection_CountError(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("count failed")
+	for _, cause := range []error{failure, context.Canceled, context.DeadlineExceeded} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			calls := 0
+			repo := &mockCardRepository{countFn: func(ctx context.Context, id string, search *string) (int64, error) {
+				calls++
+				require.Equal(t, "cg1", id)
+				require.Equal(t, strPtr("apple"), search)
+				require.Equal(t, t.Context(), ctx)
+				return 0, cause
+			}}
+			uc := NewCardUsecase(repo, &mockCardgroupRepoForCard{findResult: &domain.Cardgroup{ID: "cg1", OwnerID: "u1"}}, newTestLogger())
+			out, err := uc.ListCardsByCardgroupConnection(authedCtx("u1"), CardConnectionInput{CardgroupID: "cg1", Search: strPtr(" apple ")})
+			require.NoError(t, err)
+			require.Zero(t, calls)
+			_, err = out.CountTotal(t.Context())
+			require.Equal(t, 1, calls)
+			if cause == failure {
+				require.ErrorIs(t, err, cause)
+				require.ErrorContains(t, err, "usecase: card: list by cardgroup: count")
+			} else {
+				require.Equal(t, cause, err)
 			}
 		})
 	}

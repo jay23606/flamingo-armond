@@ -61,7 +61,8 @@ type adminUserRepository interface {
 		after *string,
 		first int,
 		search *string,
-	) ([]*domain.User, int64, error)
+	) ([]*domain.User, error)
+	CountMatching(ctx context.Context, search *string) (int64, error)
 	// DeleteAuthUserTx deletes the target's auth.users row inside the caller's
 	// transaction, cascading to all associated data. See
 	// repository.UserRepository.DeleteAuthUserTx for details.
@@ -164,15 +165,21 @@ func (u *adminUserUsecase) List(
 
 	return buildConnection(wantFirst, afterPresent, connectionSpec[*domain.User]{
 		id: func(u *domain.User) string { return string(u.ID) },
-	}, func(repoFirst int) ([]*domain.User, int64, error) {
-		rows, t, e := u.users.ListPage(ctx, afterPtr, repoFirst, search)
+	}, func(repoFirst int) ([]*domain.User, error) {
+		rows, e := u.users.ListPage(ctx, afterPtr, repoFirst, search)
 		if e != nil {
 			if errors.Is(e, repository.ErrCursorNotFound) {
-				return nil, 0, ucerr.NewValidationError("after", "cursor not found")
+				return nil, ucerr.NewValidationError("after", "cursor not found")
 			}
-			return nil, 0, wrapInfraErr(e, "usecase: admin user: list")
+			return nil, wrapInfraErr(e, "usecase: admin user: list")
 		}
-		return rows, t, nil
+		return rows, nil
+	}, func(ctx context.Context) (int64, error) {
+		total, err := u.users.CountMatching(ctx, search)
+		if err != nil {
+			return 0, wrapInfraErr(err, "usecase: admin user: list: count")
+		}
+		return total, nil
 	})
 }
 

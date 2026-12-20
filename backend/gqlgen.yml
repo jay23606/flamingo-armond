@@ -23,6 +23,46 @@ autobind:
   - backend/graph/model
 
 models:
+  CardConnection:
+    extraFields:
+      CountTotal:
+        type: backend/graph/model.TotalCountFunc
+        description: Go-only; counts the rows behind totalCount.
+    fields:
+      totalCount:
+        resolver: true
+  CardgroupConnection:
+    extraFields:
+      CountTotal:
+        type: backend/graph/model.TotalCountFunc
+        description: Go-only; counts the rows behind totalCount.
+    fields:
+      totalCount:
+        resolver: true
+  MasterCardConnection:
+    extraFields:
+      CountTotal:
+        type: backend/graph/model.TotalCountFunc
+        description: Go-only; counts the rows behind totalCount.
+    fields:
+      totalCount:
+        resolver: true
+  MasterCatalogConnection:
+    extraFields:
+      CountTotal:
+        type: backend/graph/model.TotalCountFunc
+        description: Go-only; counts the rows behind totalCount.
+    fields:
+      totalCount:
+        resolver: true
+  UserConnection:
+    extraFields:
+      CountTotal:
+        type: backend/graph/model.TotalCountFunc
+        description: Go-only; counts the rows behind totalCount.
+    fields:
+      totalCount:
+        resolver: true
   Time:
     model:
       - github.com/99designs/gqlgen/graphql.Time

@@ -75,9 +75,6 @@ type UserRepository interface {
 	// Whitespace-only input is treated as nil. `%` and `_` literals in the
 	// search term are escaped so they match literally.
 	//
-	// total is computed via a separate COUNT(*) scoped by the same search
-	// predicate as the page query (cursor predicate excluded).
-	//
 	// Repository caps page size at PageCap so callers can use the
 	// usecase-level +1 fetch trick at the documented maximum.
 	ListPage(
@@ -85,7 +82,9 @@ type UserRepository interface {
 		after *string,
 		first int,
 		search *string,
-	) (users []*domain.User, total int64, err error)
+	) ([]*domain.User, error)
+	// CountMatching counts all users matching the display name search.
+	CountMatching(ctx context.Context, search *string) (int64, error)
 
 	// DeleteAuthUserTx deletes the auth.users row identified by id inside the
 	// supplied transaction. The public.users row and every cascade-linked row
@@ -260,6 +259,23 @@ func userUpdates(patch UserUpdate) map[string]any {
 	return updates
 }
 
+// usersMatching shares the display name filter so totalCount matches the rows a caller can walk.
+func usersMatching(db *gorm.DB, search *string) *gorm.DB {
+	q := db.Model(&gormUser{})
+	if pattern, ok := searchLikePattern(search); ok {
+		q = q.Where("display_name ILIKE ?", pattern)
+	}
+	return q
+}
+
+func (r *userRepo) CountMatching(ctx context.Context, search *string) (int64, error) {
+	var total int64
+	if err := usersMatching(r.db.WithContext(ctx), search).Count(&total).Error; err != nil {
+		return 0, eris.Wrap(err, "repository: user: count")
+	}
+	return total, nil
+}
+
 // ListPage implements the cursor-paginated user list. Order is fixed at
 // (created_at DESC, id ASC) so cursors stay deterministic even when multiple
 // users share a created_at.
@@ -268,39 +284,16 @@ func (r *userRepo) ListPage(
 	after *string,
 	first int,
 	search *string,
-) ([]*domain.User, int64, error) {
+) ([]*domain.User, error) {
 	if first < 0 {
-		return nil, 0, eris.New("user repo: first must be >= 0")
+		return nil, eris.New("user repo: first must be >= 0")
 	}
 	first = ClampPageSize(first)
 
-	// Normalise search: trim, treat blank as nil, escape ILIKE wildcards so
-	// "%" and "_" supplied by the caller match literally.
-	searchPattern, hasSearch := searchLikePattern(search)
-
-	// totalCount mirrors the page predicate (search only) but ignores the
-	// cursor predicate, so callers can compute "items after this point" /
-	// "page X of Y" without a second round-trip. Run before the zero-page
-	// short-circuit so callers asking only for totalCount still get a real
-	// value.
-	countQ := r.db.WithContext(ctx).Model(&gormUser{})
-	if hasSearch {
-		countQ = countQ.Where("display_name ILIKE ?", searchPattern)
-	}
-	var total int64
-	if err := countQ.Count(&total).Error; err != nil {
-		return nil, 0, eris.Wrap(err, "repository: user: count")
-	}
-
 	if first == 0 {
-		return []*domain.User{}, total, nil
+		return []*domain.User{}, nil
 	}
-
-	q := r.db.WithContext(ctx).Model(&gormUser{})
-	if hasSearch {
-		q = q.Where("display_name ILIKE ?", searchPattern)
-	}
-
+	q := usersMatching(r.db.WithContext(ctx), search)
 	var cursorRow gormUser
 	if after != nil {
 		// Hydrate the cursor user's created_at so we can build the tuple
@@ -313,9 +306,9 @@ func (r *userRepo) ListPage(
 		if err != nil {
 			// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.
 			if errors.Is(err, gorm.ErrRecordNotFound) || pgInvalidTextRepresentation(err) {
-				return nil, 0, ErrCursorNotFound
+				return nil, ErrCursorNotFound
 			}
-			return nil, 0, eris.Wrap(err, "repository: user: hydrate cursor")
+			return nil, eris.Wrap(err, "repository: user: hydrate cursor")
 		}
 	}
 
@@ -323,7 +316,7 @@ func (r *userRepo) ListPage(
 	if after != nil {
 		clauseSQL, args, err := buildCursorWhere(spec, SortDesc, cursorRow.ID)
 		if err != nil {
-			return nil, 0, eris.Wrap(err, "repository: user: build cursor where")
+			return nil, eris.Wrap(err, "repository: user: build cursor where")
 		}
 		q = q.Where(clauseSQL, args...)
 	}
@@ -332,14 +325,14 @@ func (r *userRepo) ListPage(
 
 	var rows []gormUser
 	if err := q.Find(&rows).Error; err != nil {
-		return nil, 0, eris.Wrap(err, "repository: user: list page")
+		return nil, eris.Wrap(err, "repository: user: list page")
 	}
 
 	out := make([]*domain.User, len(rows))
 	for i := range rows {
 		out[i] = userToDomain(rows[i])
 	}
-	return out, total, nil
+	return out, nil
 }
 
 // userCursorSpec describes the fixed (created_at DESC, id ASC) user order.

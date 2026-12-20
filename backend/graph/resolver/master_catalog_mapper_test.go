@@ -106,7 +106,7 @@ func TestToMasterCatalogConnectionModel_Mapping(t *testing.T) {
 			{Cardgroup: &domain.MasterCardgroup{ID: "a", Name: domain.CardgroupName("A"), Status: domain.MasterStatusPublished}, CardCount: 1},
 			{Cardgroup: &domain.MasterCardgroup{ID: "b", Name: domain.CardgroupName("B"), Status: domain.MasterStatusPublished}, CardCount: 2},
 		},
-		TotalCount: 9,
+		CountTotal: fixedTotal(9),
 		HasNext:    true,
 		HasPrev:    false,
 		StartCur:   "a",
@@ -126,7 +126,7 @@ func TestToMasterCatalogConnectionModel_Mapping(t *testing.T) {
 	assert.Equal(t, wantA, got.Edges[0].Cursor)
 	assert.Equal(t, "a", got.Edges[0].Node.ID)
 	assert.Equal(t, wantB, got.Edges[1].Cursor)
-	assert.Equal(t, 9, got.TotalCount)
+	assert.Equal(t, 9, mustResolveTotal(t, got.CountTotal))
 	assert.True(t, got.PageInfo.HasNextPage)
 	assert.False(t, got.PageInfo.HasPreviousPage)
 	require.NotNil(t, got.PageInfo.StartCursor)
@@ -146,7 +146,7 @@ func TestToMasterCatalogConnectionModel_SkipsNilNode(t *testing.T) {
 			{Cardgroup: nil, CardCount: 0},
 			{Cardgroup: &domain.MasterCardgroup{ID: "b", Name: domain.CardgroupName("B"), Status: domain.MasterStatusPublished}, CardCount: 2},
 		},
-		TotalCount: 1,
+		CountTotal: fixedTotal(1),
 	}
 
 	got := toMasterCatalogConnectionModel(context.Background(), out)

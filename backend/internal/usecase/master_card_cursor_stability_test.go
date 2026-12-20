@@ -64,7 +64,7 @@ func (r *masterCardWalkRepo) FindPageByMasterCardgroup(
 	after *repository.MasterCardCursor,
 	first int,
 	_ *string,
-) ([]*domain.MasterCard, int64, error) {
+) ([]*domain.MasterCard, error) {
 	scoped := make([]*domain.MasterCard, 0, len(r.rows))
 	for _, c := range r.rows {
 		if c.BelongsToMasterCardgroup(masterCardgroupID) {
@@ -77,12 +77,11 @@ func (r *masterCardWalkRepo) FindPageByMasterCardgroup(
 		}
 		return scoped[i].ID < scoped[j].ID
 	})
-	total := int64(len(scoped))
 
 	if after != nil {
 		key, err := mcWalkCursorKey(after)
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		rest := make([]*domain.MasterCard, 0, len(scoped))
 		for _, c := range scoped {
@@ -95,7 +94,17 @@ func (r *masterCardWalkRepo) FindPageByMasterCardgroup(
 	if first > 0 && len(scoped) > first {
 		scoped = scoped[:first]
 	}
-	return scoped, total, nil
+	return scoped, nil
+}
+
+func (r *masterCardWalkRepo) CountByMasterCardgroup(ctx context.Context, masterCardgroupID string, search *string) (int64, error) {
+	var total int64
+	for _, c := range r.rows {
+		if c.BelongsToMasterCardgroup(masterCardgroupID) {
+			total++
+		}
+	}
+	return total, nil
 }
 
 // mcWalkBase is a fixed instant so the fixture timestamps are deterministic.

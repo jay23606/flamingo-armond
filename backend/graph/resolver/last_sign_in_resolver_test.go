@@ -209,7 +209,7 @@ func TestAdminUserResolver_LastSignInAt_OneAuthUsersReadPerPage(t *testing.T) {
 				{ID: "u2"},
 				{ID: "u3"},
 			},
-			TotalCount: 3,
+			CountTotal: func(context.Context) (int64, error) { return 3, nil },
 		},
 	}
 	counter := &lastSignInBatchCounter{byUserID: map[string]*time.Time{"u1": &ts, "u3": &ts}}

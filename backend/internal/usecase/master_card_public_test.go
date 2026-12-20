@@ -113,8 +113,8 @@ func TestListPublicMasterCards_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out.TotalCount != 2 {
-		t.Fatalf("expected TotalCount 2, got %d", out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); total != 2 {
+		t.Fatalf("expected TotalCount 2, got %d", total)
 	}
 	if len(out.Items) != 2 {
 		t.Fatalf("expected 2 cards, got %d", len(out.Items))

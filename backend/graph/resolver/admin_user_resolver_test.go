@@ -158,7 +158,7 @@ func TestAdminUserResolver_Users_AdminHappyPath(t *testing.T) {
 			},
 			StartCur:   "u1",
 			EndCur:     "u2",
-			TotalCount: 2,
+			CountTotal: func(context.Context) (int64, error) { return 2, nil },
 		},
 	}
 	srv := newAdminUserSrv(mock)
@@ -236,7 +236,7 @@ func TestAdminUserResolver_Roles_BatchesIntoOneQueryPerPage(t *testing.T) {
 				{ID: "u2"},
 				{ID: "u3"},
 			},
-			TotalCount: 3,
+			CountTotal: func(context.Context) (int64, error) { return 3, nil },
 		},
 	}
 	// The caller "admin" holds the admin role so the gate passes for the three

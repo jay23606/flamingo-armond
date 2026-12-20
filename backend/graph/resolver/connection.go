@@ -2,11 +2,13 @@ package resolver
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"backend/graph/model"
 	"backend/internal/cursor"
 	"backend/internal/domain"
+	"backend/internal/gqlerr"
 	"backend/internal/usecase"
 )
 
@@ -84,7 +86,7 @@ func buildEdges[Item any, Node any, Edge any](
 type connectionParts[E any] struct {
 	Edges      []*E
 	PageInfo   *model.PageInfo
-	TotalCount int
+	CountTotal model.TotalCountFunc
 }
 
 func toConnectionParts[T, N, E any](
@@ -92,14 +94,18 @@ func toConnectionParts[T, N, E any](
 	toNode func(T) *N, getID func(T) string, mkEdge func(cur string, n *N) *E,
 ) connectionParts[E] {
 	if conn == nil {
-		return connectionParts[E]{Edges: []*E{}, PageInfo: &model.PageInfo{}}
+		return connectionParts[E]{
+			Edges:      []*E{},
+			PageInfo:   &model.PageInfo{},
+			CountTotal: func(context.Context) (int64, error) { return 0, nil },
+		}
 	}
 	enc := cursorEncoderFor(conn)
 	return connectionParts[E]{
 		Edges: buildEdges(ctx, conn.Items, label, enc, toNode, getID, mkEdge),
 		PageInfo: buildPageInfo(conn.HasNext, conn.HasPrev,
 			encodeBoundaryCursor(enc, conn.StartCur), encodeBoundaryCursor(enc, conn.EndCur)),
-		TotalCount: int(conn.TotalCount),
+		CountTotal: conn.CountTotal,
 	}
 }
 
@@ -109,7 +115,7 @@ func toCardConnectionModel(ctx context.Context, out *usecase.Connection[*domain.
 		func(c *domain.Card) string { return c.ID },
 		func(cur string, n *model.Card) *model.CardEdge { return &model.CardEdge{Cursor: cur, Node: n} },
 	)
-	return &model.CardConnection{Edges: parts.Edges, PageInfo: parts.PageInfo, TotalCount: parts.TotalCount}
+	return &model.CardConnection{Edges: parts.Edges, PageInfo: parts.PageInfo, CountTotal: parts.CountTotal}
 }
 
 func toCardgroupConnectionModel(ctx context.Context, out *usecase.Connection[*domain.Cardgroup]) *model.CardgroupConnection {
@@ -120,7 +126,7 @@ func toCardgroupConnectionModel(ctx context.Context, out *usecase.Connection[*do
 			return &model.CardgroupEdge{Cursor: cur, Node: n}
 		},
 	)
-	return &model.CardgroupConnection{Edges: parts.Edges, PageInfo: parts.PageInfo, TotalCount: parts.TotalCount}
+	return &model.CardgroupConnection{Edges: parts.Edges, PageInfo: parts.PageInfo, CountTotal: parts.CountTotal}
 }
 
 func toMasterCatalogConnectionModel(ctx context.Context, out *usecase.Connection[*usecase.MasterCatalogItem]) *model.MasterCatalogConnection {
@@ -131,7 +137,7 @@ func toMasterCatalogConnectionModel(ctx context.Context, out *usecase.Connection
 			return &model.MasterCatalogEdge{Cursor: cur, Node: n}
 		},
 	)
-	return &model.MasterCatalogConnection{Edges: parts.Edges, PageInfo: parts.PageInfo, TotalCount: parts.TotalCount}
+	return &model.MasterCatalogConnection{Edges: parts.Edges, PageInfo: parts.PageInfo, CountTotal: parts.CountTotal}
 }
 
 func toMasterCardConnectionModel(ctx context.Context, out *usecase.Connection[*domain.MasterCard]) *model.MasterCardConnection {
@@ -142,7 +148,7 @@ func toMasterCardConnectionModel(ctx context.Context, out *usecase.Connection[*d
 			return &model.MasterCardEdge{Cursor: cur, Node: n}
 		},
 	)
-	return &model.MasterCardConnection{Edges: parts.Edges, PageInfo: parts.PageInfo, TotalCount: parts.TotalCount}
+	return &model.MasterCardConnection{Edges: parts.Edges, PageInfo: parts.PageInfo, CountTotal: parts.CountTotal}
 }
 
 func toUserConnectionModel(ctx context.Context, out *usecase.Connection[*domain.User]) *model.UserConnection {
@@ -151,5 +157,16 @@ func toUserConnectionModel(ctx context.Context, out *usecase.Connection[*domain.
 		func(u *domain.User) string { return string(u.ID) },
 		func(cur string, n *model.User) *model.UserEdge { return &model.UserEdge{Cursor: cur, Node: n} },
 	)
-	return &model.UserConnection{Edges: parts.Edges, PageInfo: parts.PageInfo, TotalCount: parts.TotalCount}
+	return &model.UserConnection{Edges: parts.Edges, PageInfo: parts.PageInfo, CountTotal: parts.CountTotal}
+}
+
+func resolveTotalCount(ctx context.Context, count model.TotalCountFunc) (int, error) {
+	if count == nil {
+		return 0, gqlerr.Internal(ctx, errors.New("connection: missing total count function"))
+	}
+	total, err := count(ctx)
+	if err != nil {
+		return 0, gqlerr.FromUsecaseError(ctx, err)
+	}
+	return int(total), nil
 }

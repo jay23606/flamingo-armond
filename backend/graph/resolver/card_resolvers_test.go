@@ -57,8 +57,12 @@ func (m *cardMockRepo) FindPageByCardgroup(
 	_ *repository.CardCursor,
 	_ int,
 	_ *string,
-) ([]*domain.Card, int64, error) {
-	return nil, 0, nil
+) ([]*domain.Card, error) {
+	return nil, nil
+}
+
+func (m *cardMockRepo) CountByCardgroup(ctx context.Context, cardgroupID string, search *string) (int64, error) {
+	return 0, nil
 }
 func (m *cardMockRepo) FindByCardgroupAndFront(_ context.Context, _, _ string) (*domain.Card, error) {
 	return nil, nil

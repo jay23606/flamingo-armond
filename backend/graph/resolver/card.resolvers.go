@@ -66,6 +66,11 @@ func (r *cardResolver) CefrLevel(ctx context.Context, obj *model.Card) (*model.C
 	return &m, nil
 }
 
+// TotalCount is the resolver for the totalCount field.
+func (r *cardConnectionResolver) TotalCount(ctx context.Context, obj *model.CardConnection) (int, error) {
+	return resolveTotalCount(ctx, obj.CountTotal)
+}
+
 // CreateCard is the resolver for the createCard field.
 //
 // Returns a union: `model.CreateCardSuccess` on the happy path, or
@@ -172,4 +177,12 @@ func (r *queryResolver) CardsByCardgroupConnection(ctx context.Context, cardgrou
 // Card returns generated.CardResolver implementation.
 func (r *Resolver) Card() generated.CardResolver { return &cardResolver{r} }
 
-type cardResolver struct{ *Resolver }
+// CardConnection returns generated.CardConnectionResolver implementation.
+func (r *Resolver) CardConnection() generated.CardConnectionResolver {
+	return &cardConnectionResolver{r}
+}
+
+type (
+	cardResolver           struct{ *Resolver }
+	cardConnectionResolver struct{ *Resolver }
+)

@@ -174,7 +174,7 @@ func TestAdminMasters_Success(t *testing.T) {
 		Items: []*usecase.MasterCatalogItem{
 			{Cardgroup: &domain.MasterCardgroup{ID: "m1", Name: domain.CardgroupName("Draft"), Status: domain.MasterStatusDraft}, CardCount: 0},
 		},
-		TotalCount: 1,
+		CountTotal: fixedTotal(1),
 		StartCur:   "m1",
 		EndCur:     "m1",
 	}}
@@ -184,5 +184,5 @@ func TestAdminMasters_Success(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, conn.Edges, 1)
 	assert.Equal(t, "m1", conn.Edges[0].Node.ID)
-	assert.Equal(t, 1, conn.TotalCount)
+	assert.Equal(t, 1, mustResolveTotal(t, conn.CountTotal))
 }

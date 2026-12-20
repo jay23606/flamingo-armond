@@ -1,7 +1,7 @@
 package repository_test
 
 // Integration tests for the admin master-catalog write and list operations:
-//   - FindPageAnyStatus total (includes draft + published; applies the search filter)
+//   - CountAnyStatus (includes draft + published; applies the search filter)
 //   - CountCards (correlated count over master_cards)
 //   - FindPageAnyStatus (no status filter, otherwise identical to FindPublishedPage)
 //   - FindByIDForUpdateTx (locks a deck of any status)
@@ -27,7 +27,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// FindPageAnyStatus total — includes both draft and published rows
+// CountAnyStatus — includes both draft and published rows
 // ---------------------------------------------------------------------------
 
 func TestMasterCardgroupRepository_FindPageAnyStatus_TotalIncludesDraftAndPublished(t *testing.T) {
@@ -41,10 +41,12 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_TotalIncludesDraftAndPublis
 
 	// Search on the base UUID suffix so both names match (ILIKE %base%).
 	search := base
-	_, total, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
+	_, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
+	require.NoError(t, err)
+	total, err := repo.CountAnyStatus(ctx, &search)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), total,
-		"FindPageAnyStatus total must count both draft and published rows")
+		"CountAnyStatus must count both draft and published rows")
 }
 
 func TestMasterCardgroupRepository_FindPageAnyStatus_TotalSearchFilter(t *testing.T) {
@@ -57,7 +59,9 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_TotalSearchFilter(t *testin
 	insertDraftMCG(t, ctx, "AdminFilter NoMatch "+uuid.NewString())
 
 	search := "AdminFilter Match " + base
-	_, total, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
+	_, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
+	require.NoError(t, err)
+	total, err := repo.CountAnyStatus(ctx, &search)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total, "search filters the total by name ILIKE")
 }
@@ -112,7 +116,7 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_DraftVisible(t *testing.T) 
 
 	// Search on the base UUID suffix so both names match (ILIKE %base%).
 	search := base
-	page, _, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
+	page, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
 	require.NoError(t, err)
 
 	ours := filterCatalogByIDs(page, ourIDs)
@@ -140,7 +144,7 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_OrderBySortOrder(t *testing
 	ourIDs := []string{m1.ID, m2.ID, m3.ID}
 
 	search := base
-	page, _, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
+	page, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
 	require.NoError(t, err)
 
 	ours := filterCatalogByIDs(page, ourIDs)
@@ -160,7 +164,7 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_CardCountAggregation(t *tes
 
 	// Search on the base UUID suffix so both names match (ILIKE %base%).
 	search := base
-	page, _, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
+	page, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
 	require.NoError(t, err)
 
 	ours := filterCatalogByIDs(page, []string{withCards.ID, empty.ID})
@@ -192,7 +196,7 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_ForwardPagination(t *testin
 	search := base
 
 	// Forward page 1: first=2 yields [m1, m2].
-	fwd1, _, err := repo.FindPageAnyStatus(ctx, nil, 2, &search)
+	fwd1, err := repo.FindPageAnyStatus(ctx, nil, 2, &search)
 	require.NoError(t, err)
 	ours1 := filterCatalogByIDs(fwd1, ourIDs)
 	require.Equal(t, []string{m1.ID, m2.ID}, catalogIDs(ours1),
