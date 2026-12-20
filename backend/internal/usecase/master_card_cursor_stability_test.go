@@ -193,7 +193,7 @@ func newMasterCardWalkUsecase(repo *masterCardWalkRepo) MasterCardUsecase {
 // was served under plus that row's ordering-key value as captured at serve time.
 // It mirrors orderedCursorEncoder in graph/resolver/connection.go — the usecase
 // itself never encodes cursors.
-func mcEncodeWalkCursor(out *MasterCardConnectionOutput, id string) string {
+func mcEncodeWalkCursor(out *Connection[*domain.MasterCard], id string) string {
 	return cursor.EncodeV2(cursor.Payload{
 		ID:        id,
 		OrderBy:   out.Ordering.OrderBy,
@@ -203,16 +203,16 @@ func mcEncodeWalkCursor(out *MasterCardConnectionOutput, id string) string {
 }
 
 // mcWalkIDs lists the master card ids of a page in order.
-func mcWalkIDs(out *MasterCardConnectionOutput) []string {
-	ids := make([]string, 0, len(out.Cards))
-	for _, c := range out.Cards {
+func mcWalkIDs(out *Connection[*domain.MasterCard]) []string {
+	ids := make([]string, 0, len(out.Items))
+	for _, c := range out.Items {
 		ids = append(ids, c.ID)
 	}
 	return ids
 }
 
 // mcFetchWalkPage runs one forward page of size two, optionally after a cursor.
-func mcFetchWalkPage(t *testing.T, uc MasterCardUsecase, after *string) *MasterCardConnectionOutput {
+func mcFetchWalkPage(t *testing.T, uc MasterCardUsecase, after *string) *Connection[*domain.MasterCard] {
 	t.Helper()
 	first := 2
 	out, err := uc.ListMasterCards(authedCtx("admin1"), MasterCardConnectionInput{
@@ -413,7 +413,7 @@ func TestMasterCardCursorWalk_OrderKeysCoverEveryReturnedRow(t *testing.T) {
 	if out.Ordering != (PageOrdering{OrderBy: "position", Direction: "ASC"}) {
 		t.Fatalf("Ordering = %+v, want the fixed (position, ASC)", out.Ordering)
 	}
-	for _, c := range out.Cards {
+	for _, c := range out.Items {
 		got, ok := out.OrderKeys[c.ID]
 		if !ok {
 			t.Fatalf("OrderKeys is missing row %q", c.ID)

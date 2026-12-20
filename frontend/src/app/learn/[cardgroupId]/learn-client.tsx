@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { AllCaughtUp } from "@/components/learn/all-caught-up";
 import { SwipeSession } from "@/components/learn/swipe-session";
-import type { LearnDisplayMode } from "@/components/learn/types";
+import { hasCards, type LearnDisplayMode } from "@/components/learn/types";
 import { Button } from "@/components/ui/button";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { useMarkLastViewedCardgroup } from "@/features/learn/use-mark-last-viewed-cardgroup";
@@ -33,7 +33,6 @@ export function LearnClient({ cardgroupId, initialCards, displayMode }: Props) {
     completionCheckError,
     retryCompletionCheck,
     queue,
-    completedCount,
     errorMessage,
     retryFailedSwipe,
     onSwipe,
@@ -63,7 +62,7 @@ export function LearnClient({ cardgroupId, initialCards, displayMode }: Props) {
     );
   }
 
-  if (status === "complete") {
+  if (!hasCards(queue)) {
     return <AllCaughtUp onStudyAgain={() => setPhase("practice")} />;
   }
 
@@ -72,7 +71,6 @@ export function LearnClient({ cardgroupId, initialCards, displayMode }: Props) {
       cards={queue}
       displayMode={displayMode}
       onCardSwiped={onSwipe}
-      completedCount={completedCount}
       // When no banner, SwipeSession renders an `aria-hidden` spacer in the
       // leading row so the card and action bar keep their grid rows.
       topSlot={
