@@ -30,6 +30,23 @@ func TestQueryCache_SkipsOversizedDocuments(t *testing.T) {
 	require.False(t, ok)
 }
 
+func TestQueryCache_QueryTextLimit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	cache := newQueryCache()
+	doc := &ast.QueryDocument{}
+	introspection := strings.Repeat("x", 2100)
+	oversized := strings.Repeat("x", 4097)
+	cache.Add(ctx, introspection, doc)
+	cache.Add(ctx, oversized, doc)
+
+	got, ok := cache.Get(ctx, introspection)
+	require.True(t, ok)
+	require.Same(t, doc, got)
+	_, ok = cache.Get(ctx, oversized)
+	require.False(t, ok)
+}
+
 func TestQueryCache_EvictsBeyondCapacity(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
