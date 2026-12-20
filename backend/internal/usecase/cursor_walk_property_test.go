@@ -19,13 +19,13 @@ type walkRow struct {
 }
 
 type walkCase struct {
-	rows            []walkRow
+	rows, ordered   []walkRow
 	first           int
 	editAfter       int // Zero means no edit.
 	index, newValue int
 }
 
-func drawWalk(t *rapid.T) walkCase {
+func drawWalk(t *rapid.T, descending bool) walkCase {
 	n := rapid.IntRange(1, 20).Draw(t, "rows")
 	w := walkCase{first: rapid.IntRange(1, 7).Draw(t, "first")}
 	for i := range n {
@@ -35,30 +35,35 @@ func drawWalk(t *rapid.T) walkCase {
 		})
 	}
 	w.rows = rapid.Permutation(w.rows).Draw(t, "repository order")
+	w.ordered = slices.Clone(w.rows)
+	slices.SortFunc(w.ordered, func(a, b walkRow) int {
+		return cmp.Or(cmp.Compare(a.value, b.value), cmp.Compare(a.id, b.id))
+	})
+	if descending {
+		slices.Reverse(w.ordered)
+	}
 	if n > w.first && rapid.Bool().Draw(t, "edit") {
 		w.editAfter = rapid.IntRange(1, (n-1)/w.first).Draw(t, "after page")
-		w.index = rapid.IntRange(0, n-1).Draw(t, "row")
+		if rapid.Bool().Draw(t, "edit boundary") {
+			boundary := w.ordered[w.editAfter*w.first-1]
+			w.index = slices.Index(w.rows, boundary)
+		} else {
+			w.index = rapid.IntRange(0, n-1).Draw(t, "row")
+		}
 		old := w.rows[w.index].value
 		w.newValue = 1 + (old-1+rapid.IntRange(1, 3).Draw(t, "offset"))%4
 	}
 	return w
 }
 
-func (w walkCase) check(t *rapid.T, got []string, descending bool) {
-	rows := slices.Clone(w.rows)
-	slices.SortFunc(rows, func(a, b walkRow) int {
-		return cmp.Or(cmp.Compare(a.value, b.value), cmp.Compare(a.id, b.id))
-	})
-	if descending {
-		slices.Reverse(rows)
-	}
+func (w walkCase) check(t *rapid.T, got []string) {
 	var edited string
 	if w.editAfter != 0 {
 		edited = w.rows[w.index].id
 		got = slices.DeleteFunc(got, func(id string) bool { return id == edited })
 	}
 	var want []string
-	for _, row := range rows {
+	for _, row := range w.ordered {
 		if row.id != edited {
 			want = append(want, row.id)
 		}
@@ -112,7 +117,7 @@ func walkAll[T any](
 func TestCursorWalk_Property_CardgroupsVisitUneditedRowsOnce(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
-		w := drawWalk(t)
+		w := drawWalk(t, true)
 		at := func(value int) time.Time { return walkBase.Add(time.Duration(value) * time.Minute) }
 		repo := &cursorWalkRepo{}
 		for _, row := range w.rows {
@@ -126,7 +131,7 @@ func TestCursorWalk_Property_CardgroupsVisitUneditedRowsOnce(t *testing.T) {
 			}
 			return out, walkIDs(out)
 		}, func(index, value int) { repo.rows[index].UpdatedAt = at(value) })
-		w.check(t, got, true)
+		w.check(t, got)
 	})
 }
 
@@ -135,7 +140,7 @@ func TestCursorWalk_Property_MasterCardsVisitUneditedRowsOnce(t *testing.T) {
 	for _, listing := range []string{"admin", "public"} {
 		t.Run(listing, func(t *testing.T) {
 			rapid.Check(t, func(t *rapid.T) {
-				w := drawWalk(t)
+				w := drawWalk(t, false)
 				repo := &masterCardWalkRepo{}
 				for _, row := range w.rows {
 					repo.rows = append(repo.rows, &domain.MasterCard{ID: row.id, MasterCardgroupID: mcWalkDeckID, Position: row.value})
@@ -152,7 +157,7 @@ func TestCursorWalk_Property_MasterCardsVisitUneditedRowsOnce(t *testing.T) {
 					}
 					return out, mcWalkIDs(out)
 				}, func(index, value int) { repo.rows[index].Position = value })
-				w.check(t, got, false)
+				w.check(t, got)
 			})
 		})
 	}
