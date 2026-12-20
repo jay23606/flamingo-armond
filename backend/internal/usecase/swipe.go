@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"time"
 
 	"github.com/rotisserie/eris"
 
@@ -42,15 +41,14 @@ type SwipeUsecase interface {
 }
 
 type swipeUsecase struct {
-	cardRepo       CardRepoForSwipe
-	cardgroupRepo  CardgroupRepoForSwipe
-	swipeRepo      SwipeRecordRepoForSwipe
-	userFSRSRepo   UserCardFSRSRepoForSwipe
-	scheduler      *service.FSRSScheduler
-	newSwipeRecord func(userID domain.UserID, cardID string, cardgroupID domain.CardgroupID, rating domain.Rating, reviewedAt time.Time, stateBefore domain.FSRSState, difficultyAfter float64) (*domain.SwipeRecord, error)
-	tx             txRunner
-	clock          Clock
-	logger         *slog.Logger
+	cardRepo      CardRepoForSwipe
+	cardgroupRepo CardgroupRepoForSwipe
+	swipeRepo     SwipeRecordRepoForSwipe
+	userFSRSRepo  UserCardFSRSRepoForSwipe
+	scheduler     domain.FSRSScheduler
+	tx            txRunner
+	clock         Clock
+	logger        *slog.Logger
 }
 
 type HandleSwipeInput struct {
@@ -94,14 +92,13 @@ func NewSwipeUsecase(
 		scheduler = service.NewFSRSScheduler()
 	}
 	uc := &swipeUsecase{
-		cardRepo:       cardRepo,
-		cardgroupRepo:  cardgroupRepo,
-		swipeRepo:      swipeRepo,
-		userFSRSRepo:   userCardFSRSRepo,
-		scheduler:      scheduler,
-		newSwipeRecord: domain.NewSwipeRecord,
-		clock:          systemClock{},
-		logger:         logger,
+		cardRepo:      cardRepo,
+		cardgroupRepo: cardgroupRepo,
+		swipeRepo:     swipeRepo,
+		userFSRSRepo:  userCardFSRSRepo,
+		scheduler:     scheduler,
+		clock:         systemClock{},
+		logger:        logger,
 	}
 	uc.tx = newTxRunner(db)
 	return uc
@@ -166,44 +163,39 @@ func (u *swipeUsecase) HandleSwipe(ctx context.Context, in HandleSwipeInput) (Ha
 		if err != nil {
 			return wrapInfraErr(err, "usecase: swipe: find user-card fsrs")
 		}
-		// AdmitReview applies the learn queue's review window to existing rows.
-		// Cards without a row enter through the new-card window.
 		existing := byCardID[card.ID]
-		if existing != nil {
-			switch adm := existing.AdmitReview(now); adm {
-			case domain.ReviewIgnoredRepeat:
-				u.logger.InfoContext(ctx, "swipe: repeat review ignored",
-					"card_id", card.ID,
-					"learn_day_start", domain.StartOfLearnDay(now),
-					"last_review", existing.State.LastReview,
-				)
-				return nil
-			case domain.ReviewIgnoredNotDue:
-				u.logger.InfoContext(ctx, "swipe: not-due review ignored",
-					"card_id", card.ID,
-					"learn_day_end", domain.EndOfLearnDay(now),
-					"due", existing.State.Due,
-				)
-				return nil
-			case domain.ReviewAccepted:
-			default:
-				return eris.Errorf("usecase: swipe: unknown review admission %d", adm)
-			}
+		review, err := domain.ReviewCard(u.scheduler, existing, domain.ReviewInput{
+			UserID:      domain.UserID(user.Sub),
+			CardID:      card.ID,
+			CardgroupID: card.CardgroupID,
+			Rating:      rating,
+			Now:         now,
+		})
+		if err != nil {
+			return eris.Wrap(err, "usecase: swipe: review card")
 		}
-		current := domain.UserCardFSRSOrNew(existing, domain.UserID(user.Sub), card.ID, now)
-		// Snapshot the pre-swipe state before ApplyRating mutates current.State
-		// in place. For a brand-new card current came from
-		// NewUserCardFSRSForNewCard, so before.Phase == FSRSPhaseNew.
-		before := current.State
-		current.ApplyRating(u.scheduler, rating, now)
-		if err := u.userFSRSRepo.UpsertTx(ctx, tx, current); err != nil {
+		switch review.Admission {
+		case domain.ReviewIgnoredRepeat:
+			u.logger.InfoContext(ctx, "swipe: repeat review ignored",
+				"card_id", card.ID,
+				"learn_day_start", domain.StartOfLearnDay(now),
+				"last_review", existing.State.LastReview,
+			)
+			return nil
+		case domain.ReviewIgnoredNotDue:
+			u.logger.InfoContext(ctx, "swipe: not-due review ignored",
+				"card_id", card.ID,
+				"learn_day_end", domain.EndOfLearnDay(now),
+				"due", existing.State.Due,
+			)
+			return nil
+		case domain.ReviewAccepted:
+		}
+
+		if err := u.userFSRSRepo.UpsertTx(ctx, tx, review.Schedule); err != nil {
 			return wrapInfraErr(err, "usecase: swipe: upsert user-card fsrs")
 		}
-		sr, err := u.newSwipeRecord(domain.UserID(user.Sub), card.ID, card.CardgroupID, rating, now, before, current.State.Difficulty)
-		if err != nil {
-			return eris.Wrap(err, "usecase: swipe: new swipe record")
-		}
-		if err := u.swipeRepo.CreateTx(ctx, tx, sr); err != nil {
+		if err := u.swipeRepo.CreateTx(ctx, tx, review.Record); err != nil {
 			return wrapInfraErr(err, "usecase: swipe: insert swipe record")
 		}
 		return nil
