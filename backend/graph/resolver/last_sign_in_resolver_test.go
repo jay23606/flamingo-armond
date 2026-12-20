@@ -321,8 +321,8 @@ func TestAdminUserResolver_LastSignInAt_OneAuthUsersReadPerPage(t *testing.T) {
 
 	ts := time.Date(2026, 6, 15, 10, 30, 0, 0, time.UTC)
 	mock := &mockAdminUserUsecase{
-		listResult: &usecase.AdminUserConnection{
-			Users: []*domain.User{
+		listResult: &usecase.Connection[*domain.User]{
+			Items: []*domain.User{
 				{ID: "u1"},
 				{ID: "u2"},
 				{ID: "u3"},

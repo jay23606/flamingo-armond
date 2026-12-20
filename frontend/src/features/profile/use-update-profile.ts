@@ -6,6 +6,7 @@ import { graphql } from "@/generated";
 import type { UpdateProfileInput } from "@/generated/graphql";
 import { classifyMutationAuthError, getBackendErrorBanner } from "@/lib/apollo/errors";
 import { liftGraphQLCodes } from "@/lib/apollo/graphql-errors";
+import type { UnexpectedPayload, ValidationFailure } from "@/lib/apollo/mutation-outcome";
 
 const UpdateProfileMutation = graphql(`
   mutation UpdateProfile($input: UpdateProfileInput!) {
@@ -50,11 +51,11 @@ const UpdateProfileMutation = graphql(`
  * `useCreateCardgroup`: the hook owns the mutation document and the typed-outcome
  * classification; the caller owns presentation (i18n copy, navigation, re-throw).
  */
-export type UpdateProfileOutcome =
+type UpdateProfileOutcome =
   | { status: "success" }
-  | { status: "validation"; field: string; message: string }
+  | ValidationFailure
   | { status: "unauthenticated" }
-  | { status: "unexpected" }
+  | UnexpectedPayload
   | { status: "rejected"; banner: string | null };
 
 /**

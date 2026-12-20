@@ -5,6 +5,24 @@ import { BIO_MAX, DISPLAY_NAME_MAX } from "./limits";
 import { updateProfileSchema } from "./profile";
 
 describe("updateProfileSchema", () => {
+  it("rejects a reserved name after normalization", () => {
+    expect(() => updateProfileSchema.parse({ displayName: "\uFF21d\u200Bmin" })).toThrow(
+      "Display name is reserved",
+    );
+  });
+
+  it("rejects NUL in displayName", () => {
+    expect(() => updateProfileSchema.parse({ displayName: "a\0b" })).toThrow(
+      "Display name contains a character that cannot be saved",
+    );
+  });
+
+  it("rejects NUL in bio", () => {
+    expect(() => updateProfileSchema.parse({ displayName: "Alice", bio: "a\0b" })).toThrow(
+      "Bio contains a character that cannot be saved",
+    );
+  });
+
   it(`displayName: accepts 1..${DISPLAY_NAME_MAX} graphemes after Go TrimSpace and outputs the trimmed name (property)`, () => {
     assertBoundedTextLaw(
       (displayName) => updateProfileSchema.safeParse({ displayName }),
@@ -30,6 +48,10 @@ describe("updateProfileSchema", () => {
       }),
       { examples: boundedTextExamples(BIO_MAX) },
     );
+  });
+
+  it("passes an invisible bio through unchanged", () => {
+    expect(updateProfileSchema.parse({ displayName: "Alice", bio: "\u200B" }).bio).toBe("\u200B");
   });
 
   it("accepts undefined bio", () => {
@@ -66,10 +88,10 @@ describe("updateProfileSchema", () => {
     }
   });
 
-  it("accepts a displayName of only U+FEFF (Go TrimSpace keeps it)", () => {
-    const result = updateProfileSchema.safeParse({ displayName: "\uFEFF" });
-    expect(result.success).toBe(true);
-    if (result.success) expect(result.data.displayName).toBe("\uFEFF");
+  it("requires visible text for a display name of only U+FEFF", () => {
+    expect(() => updateProfileSchema.parse({ displayName: "\uFEFF" })).toThrow(
+      "Display name is required",
+    );
   });
 
   it("rejects a reserved displayName (exact)", () => {

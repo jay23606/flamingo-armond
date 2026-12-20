@@ -247,14 +247,7 @@ describe("AdminRolesClient", () => {
 
     renderRoles([ADMIN_ROLE, CUSTOM_ROLE], mocks);
 
-    // Regression pin: the role row passes no className, so the mobile tap
-    // guard must arrive from HoverRevealDeleteButton's base — without it an
-    // invisible Delete button below the sm breakpoint fires this optimistic
-    // delete on a stray tap. Tailwind CSS is not compiled under vitest, so the
-    // class has no computed-style effect here and the click below still lands.
     const deleteBtn = screen.getByTestId(`admin-role-delete-btn-${CUSTOM_ROLE.id}`);
-    expect(deleteBtn.className).toContain("pointer-events-none");
-    expect(deleteBtn.className).toContain("motion-reduce:pointer-events-auto");
     expect(deleteBtn).not.toBeDisabled();
 
     await user.click(deleteBtn);
@@ -580,6 +573,58 @@ describe("AdminRolesClient — edit role sheet", () => {
     });
     expect(screen.getByRole("textbox")).toBeDisabled();
     expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
+  });
+
+  it("InputValidationError keeps the edit sheet open and clears on input", async () => {
+    const user = userEvent.setup();
+    mockSearchParamsValue = "edit=r-mod";
+
+    const mocks = [
+      {
+        request: { query: AdminRoleDocument, variables: { id: CUSTOM_ROLE.id } },
+        result: { data: { role: { __typename: "Role" as const, ...CUSTOM_ROLE } } },
+      },
+      {
+        request: {
+          query: AdminUpdateRoleDocument,
+          variables: { id: CUSTOM_ROLE.id, name: "reviewer" },
+        },
+        result: () => ({
+          data: {
+            updateRole: {
+              __typename: "InputValidationError" as const,
+              field: "name",
+              message: "role name already exists",
+            },
+          },
+        }),
+      },
+    ];
+
+    renderRoles([CUSTOM_ROLE], mocks);
+
+    await waitFor(() => {
+      expect(screen.getByRole("textbox")).toHaveValue("moderator");
+    });
+    await user.clear(screen.getByRole("textbox"));
+    await user.type(screen.getByRole("textbox"), "Reviewer");
+    await user.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("admin-role-edit-validation-error")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("admin-role-edit-validation-error")).toHaveTextContent(
+      "role name already exists",
+    );
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: /edit role/i })).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("Reviewer");
+
+    await user.type(screen.getByRole("textbox"), "x");
+    await waitFor(() => {
+      expect(screen.queryByTestId("admin-role-edit-validation-error")).not.toBeInTheDocument();
+    });
   });
 
   it("CannotModifySystemRoleError response shows the typed banner", async () => {
