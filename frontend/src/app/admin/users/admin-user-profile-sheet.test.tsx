@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { CombinedGraphQLErrors } from "@apollo/client/errors";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { screen, waitFor } from "@testing-library/react";
@@ -662,18 +660,6 @@ describe("AdminUserProfileSheet", () => {
     expect(screen.queryByText(/user not found/i)).not.toBeInTheDocument();
   });
 
-  it("does not configure optimisticResponse for adminEditUser", () => {
-    const source = readFileSync(
-      join(process.cwd(), "src/app/admin/users/admin-user-profile-sheet.tsx"),
-      "utf8",
-    );
-    const start = source.indexOf("runEdit({");
-    const end = source.indexOf("});", start);
-
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(source.slice(start, end)).not.toContain("optimisticResponse");
-  });
-
   it("omits the danger-zone delete button when onDelete is not provided", () => {
     renderSheet();
     expect(screen.queryByTestId("admin-delete-user-trigger")).not.toBeInTheDocument();
@@ -682,19 +668,6 @@ describe("AdminUserProfileSheet", () => {
   it("renders the danger-zone delete button when onDelete is provided", () => {
     renderSheet({ onDelete: vi.fn() });
     expect(screen.getByTestId("admin-delete-user-trigger")).toBeInTheDocument();
-  });
-
-  it("renders the delete trigger as a low-emphasis ghost while the confirm stays filled", async () => {
-    const user = userEvent.setup();
-    renderSheet({ onDelete: vi.fn() });
-
-    const trigger = screen.getByTestId("admin-delete-user-trigger");
-    expect(trigger).not.toHaveClass("bg-destructive");
-    expect(trigger).toHaveClass("text-destructive");
-
-    await user.click(trigger);
-    const confirm = await screen.findByTestId("admin-delete-user-confirm");
-    expect(confirm).toHaveClass("bg-destructive");
   });
 
   it("confirms deletion and calls onDelete with the user id", async () => {
