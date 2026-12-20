@@ -6,8 +6,8 @@ import userEvent from "@testing-library/user-event";
 import { GraphQLError } from "graphql";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AdminUsersClient } from "@/app/admin/users/admin-users-client";
-import { ADMIN_USERS_PAGE_SIZE } from "@/app/admin/users/queries";
 import { AdminRolesDocument, AdminUsersDocument } from "@/generated/graphql";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 // ---------------------------------------------------------------------------
@@ -197,7 +197,7 @@ describe("AdminUsersClient", () => {
       {
         request: {
           query: AdminUsersDocument,
-          variables: { first: ADMIN_USERS_PAGE_SIZE, search: null },
+          variables: { first: LIST_PAGE_SIZE, search: null },
         },
         result: { data: { users: connection } },
       },
@@ -206,7 +206,7 @@ describe("AdminUsersClient", () => {
     const cache = new InMemoryCache();
     cache.writeQuery({
       query: AdminUsersDocument,
-      variables: { first: ADMIN_USERS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { users: connection },
     });
 
@@ -258,14 +258,14 @@ describe("AdminUsersClient", () => {
       {
         request: {
           query: AdminUsersDocument,
-          variables: { first: ADMIN_USERS_PAGE_SIZE, search: null },
+          variables: { first: LIST_PAGE_SIZE, search: null },
         },
         result: { data: { users: makeConnection(initialUsers, false) } },
       },
       {
         request: {
           query: AdminUsersDocument,
-          variables: { first: ADMIN_USERS_PAGE_SIZE, search: "ali" },
+          variables: { first: LIST_PAGE_SIZE, search: "ali" },
         },
         result: searchResult,
       },
@@ -274,7 +274,7 @@ describe("AdminUsersClient", () => {
     const cache = new InMemoryCache();
     cache.writeQuery({
       query: AdminUsersDocument,
-      variables: { first: ADMIN_USERS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { users: makeConnection(initialUsers, false) },
     });
 
@@ -328,7 +328,7 @@ describe("AdminUsersClient", () => {
     });
 
     const fetchMoreVars = {
-      first: ADMIN_USERS_PAGE_SIZE,
+      first: LIST_PAGE_SIZE,
       after: endCursor,
       search: null,
     };
@@ -338,7 +338,7 @@ describe("AdminUsersClient", () => {
       {
         request: {
           query: AdminUsersDocument,
-          variables: { first: ADMIN_USERS_PAGE_SIZE, search: null },
+          variables: { first: LIST_PAGE_SIZE, search: null },
         },
         result: { data: { users: makeConnection(firstBatch, true) } },
       },
@@ -363,7 +363,7 @@ describe("AdminUsersClient", () => {
     const cache = new InMemoryCache();
     cache.writeQuery({
       query: AdminUsersDocument,
-      variables: { first: ADMIN_USERS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { users: makeConnection(firstBatch, true) },
     });
 
@@ -416,7 +416,7 @@ describe("AdminUsersClient", () => {
       {
         request: {
           query: AdminUsersDocument,
-          variables: { first: ADMIN_USERS_PAGE_SIZE, search: null },
+          variables: { first: LIST_PAGE_SIZE, search: null },
         },
         result: { data: { users: makeConnection(firstBatch, true) } },
       },
@@ -425,7 +425,7 @@ describe("AdminUsersClient", () => {
         request: {
           query: AdminUsersDocument,
           variables: {
-            first: ADMIN_USERS_PAGE_SIZE,
+            first: LIST_PAGE_SIZE,
             after: endCursor,
             search: null,
           },
@@ -438,7 +438,7 @@ describe("AdminUsersClient", () => {
     const cache = new InMemoryCache();
     cache.writeQuery({
       query: AdminUsersDocument,
-      variables: { first: ADMIN_USERS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { users: makeConnection(firstBatch, true) },
     });
 
@@ -475,7 +475,7 @@ describe("AdminUsersClient", () => {
       {
         request: {
           query: AdminUsersDocument,
-          variables: { first: ADMIN_USERS_PAGE_SIZE, search: null },
+          variables: { first: LIST_PAGE_SIZE, search: null },
         },
         result: {
           errors: [
@@ -508,14 +508,14 @@ describe("AdminUsersClient", () => {
     const cache = new InMemoryCache();
     cache.writeQuery({
       query: AdminUsersDocument,
-      variables: { first: ADMIN_USERS_PAGE_SIZE, search: null },
+      variables: { first: LIST_PAGE_SIZE, search: null },
       data: { users: connection },
     });
     const mocks = [
       {
         request: {
           query: AdminUsersDocument,
-          variables: { first: ADMIN_USERS_PAGE_SIZE, search: null },
+          variables: { first: LIST_PAGE_SIZE, search: null },
         },
         result: { data: { users: connection } },
       },
