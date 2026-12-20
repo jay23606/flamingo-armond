@@ -196,8 +196,7 @@ func (r *masterCardRepo) FindByID(ctx context.Context, id string) (*domain.Maste
 // FindPageByMasterCardgroup paginates the master cards of a single group with
 // Relay-style cursors. The window is ordered by (position ASC, id ASC), so the
 // ordering is always total. totalCount comes from a separate COUNT(*) scoped to
-// the group and the optional search filter, computed before the no-rows
-// short-circuit so a first=0 request still observes the real count.
+// the group and the optional search filter.
 func (r *masterCardRepo) FindPageByMasterCardgroup(
 	ctx context.Context,
 	masterCardgroupID string,
@@ -205,8 +204,6 @@ func (r *masterCardRepo) FindPageByMasterCardgroup(
 	first int,
 	search *string,
 ) ([]*domain.MasterCard, int64, error) {
-	first = ClampPageSize(first)
-
 	// Base query scoped to the master cardgroup.
 	base := r.db.WithContext(ctx).Model(&gormMasterCard{}).Where("master_cards.master_cardgroup_id = ?", masterCardgroupID)
 
@@ -219,39 +216,26 @@ func (r *masterCardRepo) FindPageByMasterCardgroup(
 		base = base.Where("(master_cards.front ILIKE ? OR master_cards.back ILIKE ?)", pattern, pattern)
 	}
 
-	// totalCount from a separate COUNT(*), computed before the no-rows
-	// short-circuit so callers passing first=0 still observe the real count.
-	var total int64
-	if err := base.Count(&total).Error; err != nil {
-		return nil, 0, eris.Wrap(err, "repository: master card: count page by master cardgroup")
-	}
-
-	if first == 0 {
-		return []*domain.MasterCard{}, total, nil
-	}
-
-	q := base.Order(masterCardOrderClause())
-
+	var afterID *string
 	if after != nil {
-		clauseStr, args, err := masterCardCursorWhere(after)
-		if err != nil {
-			return nil, 0, eris.Wrap(err, "repository: master card: build cursor where")
-		}
-		q = q.Where(clauseStr, args...)
+		afterID = &after.ID
 	}
-
-	q = q.Limit(first)
-
-	var rows []gormMasterCard
-	if err := q.Find(&rows).Error; err != nil {
-		return nil, 0, eris.Wrap(err, "repository: master card: find page by master cardgroup")
+	page := pageQuery[gormMasterCard, *domain.MasterCard]{
+		count:   base.Session(&gorm.Session{}),
+		rows:    base.Session(&gorm.Session{}),
+		order:   MasterCardPageOrder,
+		spec:    masterCardCursorSpec(after),
+		afterID: afterID,
+		toDomain: func(row gormMasterCard) (*domain.MasterCard, error) {
+			return masterCardToDomain(row), nil
+		},
+		wrap: pageQueryWrap{
+			count:  "repository: master card: count page by master cardgroup",
+			cursor: "repository: master card: build cursor where",
+			find:   "repository: master card: find page by master cardgroup",
+		},
 	}
-
-	out := make([]*domain.MasterCard, len(rows))
-	for i := range rows {
-		out[i] = masterCardToDomain(rows[i])
-	}
-	return out, total, nil
+	return page.run(first)
 }
 
 // masterCardCursorSpec describes the master-card aggregate's cursor geometry:
@@ -264,18 +248,6 @@ func masterCardCursorSpec(c *MasterCardCursor) cursorSpec {
 		isIDOrder:  MasterCardPageOrder.Key == SortByID,
 		fieldValue: func() (any, error) { return masterCardCursorFieldValue(c) },
 	}
-}
-
-// masterCardOrderClause renders the SQL ORDER BY tail; the secondary `id` keeps
-// order deterministic.
-func masterCardOrderClause() string {
-	return buildOrderClause(masterCardCursorSpec(nil), MasterCardPageOrder.Direction)
-}
-
-// masterCardCursorWhere builds the tuple-comparison WHERE for the supplied
-// cursor. Returns an error when the cursor lacks Position.
-func masterCardCursorWhere(c *MasterCardCursor) (string, []any, error) {
-	return buildCursorWhere(masterCardCursorSpec(c), MasterCardPageOrder.Direction, c.ID)
 }
 
 // masterCardCursorFieldValue returns the cursor's position value. An unset
