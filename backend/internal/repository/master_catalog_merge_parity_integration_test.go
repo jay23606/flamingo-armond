@@ -113,7 +113,7 @@ func TestMergeCaseFold_PreservesCardIDAndFSRS(t *testing.T) {
 		LastReview:    studiedAt,
 	}
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fsrsRepo.UpsertTx(ctx, tx, state)
+		return upsertUserCardFSRSTx(ctx, tx, state)
 	}))
 	before, err := fsrsRepo.FindByUserAndCardIDs(ctx, ownerID, []string{original.ID})
 	require.NoError(t, err)

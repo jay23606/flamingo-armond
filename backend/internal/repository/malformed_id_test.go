@@ -115,14 +115,6 @@ func TestClassifyMalformedClientIDAtRepositoryLookups(t *testing.T) {
 			want: ErrNotFound,
 		},
 		{
-			name: "card FindByIDForUpdateTx",
-			run: func(ctx context.Context, db *gorm.DB) error {
-				_, err := NewCardRepository(db).FindByIDForUpdateTx(ctx, db, "malformed")
-				return err
-			},
-			want: ErrNotFound,
-		},
-		{
 			name: "master cardgroup FindByID",
 			run: func(ctx context.Context, db *gorm.DB) error {
 				_, err := NewMasterCardgroupRepository(db).FindByID(ctx, "malformed")

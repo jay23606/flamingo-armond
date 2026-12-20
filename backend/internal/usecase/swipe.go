@@ -11,11 +11,10 @@ import (
 	"backend/internal/domain"
 	"backend/internal/domain/service"
 	"backend/internal/repository"
-	"backend/internal/usecase/ucerr"
 )
 
 type CardRepoForSwipe interface {
-	FindByIDForUpdateTx(ctx context.Context, tx repository.Tx, id string) (*domain.Card, error)
+	LockSwipeTargetTx(ctx context.Context, tx repository.Tx, cardID string, cardgroupID domain.CardgroupID, ownerID domain.UserID) (repository.SwipeTarget, error)
 }
 
 type CardgroupRepoForSwipe interface {
@@ -23,11 +22,10 @@ type CardgroupRepoForSwipe interface {
 }
 
 type SwipeRecordRepoForSwipe interface {
-	CreateTx(ctx context.Context, tx repository.Tx, sr *domain.SwipeRecord) error
+	SaveReviewTx(ctx context.Context, tx repository.Tx, review domain.CardReview) error
 }
 
 type UserCardFSRSRepoForSwipe interface {
-	UpsertTx(ctx context.Context, tx repository.Tx, u *domain.UserCardFSRS) error
 	FindByUserAndCardIDsTx(ctx context.Context, tx repository.Tx, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
 }
 
@@ -59,7 +57,7 @@ type HandleSwipeInput struct {
 }
 
 type SwipeOutput struct {
-	// CardID echoes the swiped card. It is set for a recorded swipe and for an
+	// CardID identifies the swiped card using its stored ID. It is set for a recorded swipe and for an
 	// ignored one alike.
 	CardID string
 }
@@ -129,44 +127,31 @@ func (u *swipeUsecase) HandleSwipe(ctx context.Context, in HandleSwipeInput) (Ha
 		// prefix ("rating: unknown swipe rating N") that is not appropriate on the wire.
 		return HandleSwipeOutcome{Validation: NewInputValidationInfo("rating", "unknown swipe rating")}, nil
 	}
-	if err := authorizeCardgroupOrBadInput(ctx, u.cardgroupRepo, in.CardgroupID, domain.UserID(user.Sub)); err != nil {
-		// authorizeCardgroupOrBadInput returns ucerr.NewValidationError("cardgroupId", ...) for
-		// not-found and ucerr.ErrUnauthenticated for non-owner. The not-found case
-		// is a validation variant; the non-owner case stays on the error channel.
-		info, err := liftValidationErr(err)
-		if err != nil {
-			return HandleSwipeOutcome{}, err
-		}
-		if info != nil {
-			return HandleSwipeOutcome{Validation: info}, nil
-		}
-	}
-
 	if u.userFSRSRepo == nil {
 		return HandleSwipeOutcome{}, eris.New("usecase: swipe: user card fsrs repository is not configured")
 	}
+	var card repository.SwipeTarget
+	var targetMissing bool
 	err = runInTx(ctx, u.tx, func(tx repository.Tx) error {
-		card, err := u.cardRepo.FindByIDForUpdateTx(ctx, tx, in.CardID)
+		var err error
+		card, err = u.cardRepo.LockSwipeTargetTx(ctx, tx, in.CardID, in.CardgroupID, domain.UserID(user.Sub))
 		if err != nil {
-			if errors.Is(err, repository.ErrNotFound) {
-				return ucerr.NewValidationError("cardId", "card not found")
-			}
+			targetMissing = errors.Is(err, repository.ErrNotFound)
 			return wrapInfraErr(err, "usecase: swipe: find card by id")
 		}
-		if !card.BelongsToCardgroup(in.CardgroupID) {
-			return ucerr.NewValidationError("cardId", "card not found")
-		}
 
-		// Read the request instant through the injected clock port.
+		// A joined schedule can be stale after waiting for the card lock because
+		// PostgreSQL rechecks only locked rows. A separate READ COMMITTED statement
+		// sees the schedule committed by the previous reviewer.
 		now := u.clock.Now().UTC()
-		byCardID, err := u.userFSRSRepo.FindByUserAndCardIDsTx(ctx, tx, user.Sub, []string{card.ID})
+		byCardID, err := u.userFSRSRepo.FindByUserAndCardIDsTx(ctx, tx, user.Sub, []string{card.CardID})
 		if err != nil {
 			return wrapInfraErr(err, "usecase: swipe: find user-card fsrs")
 		}
-		existing := byCardID[card.ID]
+		existing := byCardID[card.CardID]
 		review, err := domain.ReviewCard(u.scheduler, existing, domain.ReviewInput{
 			UserID:      domain.UserID(user.Sub),
-			CardID:      card.ID,
+			CardID:      card.CardID,
 			CardgroupID: card.CardgroupID,
 			Rating:      rating,
 			Now:         now,
@@ -177,14 +162,14 @@ func (u *swipeUsecase) HandleSwipe(ctx context.Context, in HandleSwipeInput) (Ha
 		switch review.Admission {
 		case domain.ReviewIgnoredRepeat:
 			u.logger.InfoContext(ctx, "swipe: repeat review ignored",
-				"card_id", card.ID,
+				"card_id", card.CardID,
 				"learn_day_start", domain.StartOfLearnDay(now),
 				"last_review", existing.State.LastReview,
 			)
 			return nil
 		case domain.ReviewIgnoredNotDue:
 			u.logger.InfoContext(ctx, "swipe: not-due review ignored",
-				"card_id", card.ID,
+				"card_id", card.CardID,
 				"learn_day_end", domain.EndOfLearnDay(now),
 				"due", existing.State.Due,
 			)
@@ -192,25 +177,21 @@ func (u *swipeUsecase) HandleSwipe(ctx context.Context, in HandleSwipeInput) (Ha
 		case domain.ReviewAccepted:
 		}
 
-		if err := u.userFSRSRepo.UpsertTx(ctx, tx, review.Schedule); err != nil {
-			return wrapInfraErr(err, "usecase: swipe: upsert user-card fsrs")
-		}
-		if err := u.swipeRepo.CreateTx(ctx, tx, review.Record); err != nil {
-			return wrapInfraErr(err, "usecase: swipe: insert swipe record")
+		if err := u.swipeRepo.SaveReviewTx(ctx, tx, review); err != nil {
+			return wrapInfraErr(err, "usecase: swipe: save review")
 		}
 		return nil
 	})
-	if err != nil {
-		// Validation errors surfaced from within the transaction closure (e.g.
-		// card not found, cardgroup mismatch) are promoted to the outcome's
-		// Validation variant rather than returned on the error channel.
-		info, err := liftValidationErr(err)
-		if err != nil {
-			return HandleSwipeOutcome{}, err
+	if targetMissing {
+		// Classify a miss after rollback, checking ownership before revealing card existence.
+		if err := authorizeCardgroupOrBadInput(ctx, u.cardgroupRepo, in.CardgroupID, domain.UserID(user.Sub)); err != nil {
+			info, err := liftValidationErr(err)
+			return HandleSwipeOutcome{Validation: info}, err
 		}
-		if info != nil {
-			return HandleSwipeOutcome{Validation: info}, nil
-		}
+		return HandleSwipeOutcome{Validation: NewInputValidationInfo("cardId", "card not found")}, nil
 	}
-	return HandleSwipeOutcome{Swipe: &SwipeOutput{CardID: in.CardID}}, nil
+	if err != nil {
+		return HandleSwipeOutcome{}, err
+	}
+	return HandleSwipeOutcome{Swipe: &SwipeOutput{CardID: card.CardID}}, nil
 }

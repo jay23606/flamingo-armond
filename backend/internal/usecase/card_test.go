@@ -58,9 +58,12 @@ func (m *mockCardRepository) FindByID(_ context.Context, _ string) (*domain.Card
 	m.findByIDCalls++
 	return m.findResult, m.findErr
 }
-func (m *mockCardRepository) FindByIDForUpdateTx(_ context.Context, _ *gorm.DB, _ string) (*domain.Card, error) {
+func (m *mockCardRepository) LockSwipeTargetTx(_ context.Context, _ *gorm.DB, _ string, _ domain.CardgroupID, _ domain.UserID) (repository.SwipeTarget, error) {
 	m.findForUpdateCalls++
-	return m.findResult, m.findErr
+	if m.findErr != nil {
+		return repository.SwipeTarget{}, m.findErr
+	}
+	return repository.SwipeTarget{CardID: m.findResult.ID, CardgroupID: m.findResult.CardgroupID}, nil
 }
 func (m *mockCardRepository) DeleteByIDs(_ context.Context, ownerID string, ids []string) (int64, error) {
 	m.deleteByIDsCalls++
@@ -100,10 +103,8 @@ func (m *mockCardRepository) FindPageByCardgroup(
 }
 
 type mockUserCardFSRSRepository struct {
-	byCardID  map[string]*domain.UserCardFSRS
-	findErr   error
-	upserted  *domain.UserCardFSRS
-	upsertErr error
+	byCardID map[string]*domain.UserCardFSRS
+	findErr  error
 }
 
 func (m *mockUserCardFSRSRepository) FindByUserAndCardIDs(_ context.Context, _ string, ids []string) (map[string]*domain.UserCardFSRS, error) {
@@ -121,15 +122,6 @@ func (m *mockUserCardFSRSRepository) FindByUserAndCardIDs(_ context.Context, _ s
 
 func (m *mockUserCardFSRSRepository) FindByUserAndCardIDsTx(_ context.Context, _ *gorm.DB, _ string, ids []string) (map[string]*domain.UserCardFSRS, error) {
 	return m.FindByUserAndCardIDs(context.Background(), "", ids)
-}
-
-func (m *mockUserCardFSRSRepository) UpsertTx(_ context.Context, _ *gorm.DB, u *domain.UserCardFSRS) error {
-	if m.upsertErr != nil {
-		return m.upsertErr
-	}
-	cp := *u
-	m.upserted = &cp
-	return nil
 }
 
 type mockCardgroupRepoForCard struct {

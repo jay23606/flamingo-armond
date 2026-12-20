@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/rotisserie/eris"
@@ -28,7 +29,8 @@ func (gormSwipeRecord) TableName() string { return "swipe_records" }
 
 type SwipeRecordRepository interface {
 	TallyReviewsByUser(ctx context.Context, userID string, window domain.ReviewTallyWindow) ([]domain.ReviewTally, error)
-	CreateTx(ctx context.Context, tx *gorm.DB, sr *domain.SwipeRecord) error
+	// SaveReviewTx stores an accepted review: the schedule and its record, in one statement.
+	SaveReviewTx(ctx context.Context, tx Tx, review domain.CardReview) error
 }
 
 type swipeRecordRepo struct{ db *gorm.DB }
@@ -103,9 +105,34 @@ GROUP BY review_day, in_last30, in_last7, rating, known, on_time`
 	return out, nil
 }
 
-func (r *swipeRecordRepo) CreateTx(ctx context.Context, tx *gorm.DB, sr *domain.SwipeRecord) error {
-	if err := tx.WithContext(ctx).Create(swipeRecordToRow(sr)).Error; err != nil {
-		return eris.Wrap(err, "repository: swipe record: create")
+func (r *swipeRecordRepo) SaveReviewTx(ctx context.Context, tx Tx, review domain.CardReview) error {
+	if review.Schedule == nil || review.Record == nil {
+		return eris.New("repository: swipe record: save review: schedule and record are required")
+	}
+	const query = `
+WITH s AS (
+    INSERT INTO user_card_fsrs (user_id, card_id, state, due, stability, difficulty,
+                                reps, lapses, last_review, scheduled_days, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (user_id, card_id) DO UPDATE SET
+        state = EXCLUDED.state, due = EXCLUDED.due,
+        stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty,
+        reps = EXCLUDED.reps, lapses = EXCLUDED.lapses,
+        last_review = EXCLUDED.last_review, scheduled_days = EXCLUDED.scheduled_days
+)
+INSERT INTO swipe_records (id, user_id, card_id, cardgroup_id, rating, reviewed_at,
+                           difficulty, phase_before, stability_before, due_before)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	f := userCardFSRSToRow(review.Schedule)
+	sr := swipeRecordToRow(review.Record)
+	if err := tx.WithContext(ctx).Exec(query,
+		f.UserID, f.CardID, f.State, f.Due, f.Stability, f.Difficulty, f.Reps, f.Lapses, f.LastReview, f.ScheduledDays, f.CreatedAt,
+		sr.ID, sr.UserID, sr.CardID, sr.CardgroupID, sr.Rating, sr.ReviewedAt, sr.Difficulty, sr.PhaseBefore, sr.StabilityBefore, sr.DueBefore,
+	).Error; err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return eris.Wrap(err, "repository: swipe record: save review")
 	}
 	return nil
 }

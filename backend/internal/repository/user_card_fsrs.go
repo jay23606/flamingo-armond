@@ -6,7 +6,6 @@ import (
 
 	"github.com/rotisserie/eris"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"backend/internal/domain"
 )
@@ -28,7 +27,6 @@ type gormUserCardFSRS struct {
 func (gormUserCardFSRS) TableName() string { return "user_card_fsrs" }
 
 type UserCardFSRSRepository interface {
-	UpsertTx(ctx context.Context, tx *gorm.DB, u *domain.UserCardFSRS) error
 	FindByUserAndCardIDs(ctx context.Context, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
 	FindByUserAndCardIDsTx(ctx context.Context, tx *gorm.DB, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
 	// ListFSRSStatesByUser returns one lightweight domain.FSRSStat per studied
@@ -46,26 +44,6 @@ type userCardFSRSRepo struct{ db *gorm.DB }
 
 func NewUserCardFSRSRepository(db *gorm.DB) UserCardFSRSRepository {
 	return &userCardFSRSRepo{db: db}
-}
-
-func (r *userCardFSRSRepo) UpsertTx(ctx context.Context, tx *gorm.DB, u *domain.UserCardFSRS) error {
-	row := userCardFSRSToRow(u)
-	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "user_id"}, {Name: "card_id"}},
-		DoUpdates: clause.Assignments(map[string]any{
-			"state":          int(u.State.Phase),
-			"due":            u.State.Due,
-			"stability":      u.State.Stability,
-			"difficulty":     u.State.Difficulty,
-			"reps":           u.State.Reps,
-			"lapses":         u.State.Lapses,
-			"last_review":    u.State.LastReview,
-			"scheduled_days": u.State.ScheduledDays,
-		}),
-	}).Create(row).Error; err != nil {
-		return eris.Wrap(err, "repository: user card fsrs: upsert")
-	}
-	return nil
 }
 
 // ListFSRSStatesByUser returns one row per studied card for userID, joined to

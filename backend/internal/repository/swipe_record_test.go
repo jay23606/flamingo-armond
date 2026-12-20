@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
@@ -12,29 +13,61 @@ import (
 	"backend/internal/repository"
 )
 
-func TestSwipeRecordRepository_CreateTxAndFind(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
+func insertSwipeRecord(ctx context.Context, tx *gorm.DB, sr *domain.SwipeRecord) error {
+	return tx.WithContext(ctx).Exec(`
+ INSERT INTO swipe_records (id,user_id,card_id,cardgroup_id,rating,reviewed_at,difficulty,phase_before,stability_before,due_before)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, sr.ID, sr.UserID, sr.CardID, sr.CardgroupID, sr.Rating, sr.ReviewedAt, sr.DifficultyAfter, sr.PhaseBefore, sr.StabilityBefore, sr.DueBefore).Error
+}
+
+func swipeReviewFixture(t *testing.T, ctx context.Context) domain.CardReview {
+	t.Helper()
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
-	cardRepo := repository.NewCardRepository(testDB.GORM)
-	swipeRepo := repository.NewSwipeRecordRepository(testDB.GORM)
-
 	card := newCard(cg.ID, "front", "back")
-	require.NoError(t, cardRepo.Create(ctx, card))
-	reviewedAt := time.Now().UTC().Truncate(time.Microsecond)
-	stateBefore := domain.NewFSRSStateForNewCard(reviewedAt)
-	stateBefore.Phase = domain.FSRSPhaseReview
-	stateBefore.ScheduledDays = 3
-	stateBefore.Stability = 6.6
-	stateBefore.Due = reviewedAt.Add(3 * 24 * time.Hour)
-	state := domain.NewFSRSStateForNewCard(reviewedAt)
-	sr, err := domain.NewSwipeRecord(domain.UserID(ownerID), card.ID, cg.ID, domain.RatingEasy, reviewedAt, stateBefore, state.Difficulty)
+	require.NoError(t, repository.NewCardRepository(testDB.GORM).Create(ctx, card))
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	schedule := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), card.ID, now)
+	before := schedule.State
+	before.Phase = domain.FSRSPhaseReview
+	before.Stability = 6.6
+	before.Due = now.Add(3 * 24 * time.Hour)
+	sr, err := domain.NewSwipeRecord(schedule.UserID, card.ID, cg.ID, domain.RatingEasy, now, before, schedule.State.Difficulty)
 	require.NoError(t, err)
+	return domain.CardReview{Admission: domain.ReviewAccepted, Schedule: schedule, Record: sr}
+}
 
-	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return swipeRepo.CreateTx(ctx, tx, sr)
-	}))
+func TestSwipeRecordRepository_SaveReviewTx_WritesBoth(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	review := swipeReviewFixture(t, ctx)
+	repo := repository.NewSwipeRecordRepository(testDB.GORM)
+	fsrs := repository.NewUserCardFSRSRepository(testDB.GORM)
+	sr := review.Record
+	created := review.Schedule.CreatedAt
+	saveAndCheck := func(count int64) {
+		t.Helper()
+		require.NoError(t, repo.SaveReviewTx(ctx, testDB.GORM, review))
+		got, err := fsrs.FindByUserAndCardIDs(ctx, string(sr.UserID), []string{sr.CardID})
+		require.NoError(t, err)
+		actual := got[sr.CardID]
+		require.NotNil(t, actual)
+		require.True(t, created.Equal(actual.CreatedAt))
+		want := review.Schedule.State
+		actual.State.Due = actual.State.Due.UTC()
+		actual.State.LastReview = actual.State.LastReview.UTC()
+		require.Equal(t, want, actual.State)
+		var n int64
+		require.NoError(t, testDB.GORM.Table("swipe_records").Where("user_id = ? AND card_id = ?", sr.UserID, sr.CardID).Count(&n).Error)
+		require.Equal(t, count, n)
+	}
+	saveAndCheck(1)
+	next := created.Add(24 * time.Hour)
+	record, err := domain.NewSwipeRecord(sr.UserID, sr.CardID, sr.CardgroupID, domain.RatingGood, next, review.Schedule.State, 4)
+	require.NoError(t, err)
+	review.Record = record
+	review.Schedule.CreatedAt = next
+	review.Schedule.State = domain.FSRSState{Phase: domain.FSRSPhaseReview, Due: next.Add(48 * time.Hour), Stability: 3, Difficulty: 4, Reps: 2, Lapses: 1, LastReview: next, ScheduledDays: 2}
+	saveAndCheck(2)
 
 	var rows []struct {
 		Difficulty      float64
@@ -50,14 +83,14 @@ func TestSwipeRecordRepository_CreateTxAndFind(t *testing.T) {
 		Where("id = ?", sr.ID).Find(&rows).Error)
 	require.Len(t, rows, 1)
 	require.Equal(t, sr.ID, rows[0].ID)
-	require.Equal(t, string(cg.ID), rows[0].CardgroupID)
+	require.Equal(t, string(sr.CardgroupID), rows[0].CardgroupID)
 	require.Equal(t, int(domain.RatingEasy), rows[0].Rating)
 	require.Equal(t, int16(domain.FSRSPhaseReview), rows[0].PhaseBefore)
 	require.InDelta(t, 6.6, rows[0].StabilityBefore, 0.000000001)
-	require.True(t, stateBefore.Due.Equal(rows[0].DueBefore))
+	require.True(t, sr.DueBefore.Equal(rows[0].DueBefore))
 
-	require.Equal(t, state.Difficulty, rows[0].Difficulty)
-	require.True(t, reviewedAt.Equal(rows[0].ReviewedAt))
+	require.Equal(t, sr.DifficultyAfter, rows[0].Difficulty)
+	require.True(t, sr.ReviewedAt.Equal(rows[0].ReviewedAt))
 }
 
 // TestSwipeRecordRepository_OnDeleteCardgroup_CascadesSwipeRecords proves the
@@ -81,7 +114,6 @@ func TestSwipeRecordRepository_OnDeleteCardgroup_CascadesSwipeRecords(t *testing
 	cgAtSwipe := insertCardgroup(t, ctx, ownerID)
 	cgCurrent := insertCardgroup(t, ctx, ownerID)
 	cardRepo := repository.NewCardRepository(testDB.GORM)
-	swipeRepo := repository.NewSwipeRecordRepository(testDB.GORM)
 
 	card := newCard(cgCurrent.ID, "fk cascade front", "back")
 	require.NoError(t, cardRepo.Create(ctx, card))
@@ -90,7 +122,7 @@ func TestSwipeRecordRepository_OnDeleteCardgroup_CascadesSwipeRecords(t *testing
 	sr, err := domain.NewSwipeRecord(domain.UserID(ownerID), card.ID, cgAtSwipe.ID, domain.RatingGood, reviewedAt, state, state.Difficulty)
 	require.NoError(t, err)
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return swipeRepo.CreateTx(ctx, tx, sr)
+		return insertSwipeRecord(ctx, tx, sr)
 	}))
 
 	sqlDB := sqlDBHandle(t)
@@ -109,4 +141,35 @@ func TestSwipeRecordRepository_OnDeleteCardgroup_CascadesSwipeRecords(t *testing
 	survivor, err := cardRepo.FindByID(ctx, string(card.ID))
 	require.NoError(t, err)
 	require.Equal(t, card.ID, survivor.ID)
+}
+
+func TestSwipeRecordRepository_SaveReviewTx_FailureWritesNothing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	review := swipeReviewFixture(t, ctx)
+	review.Record.CardgroupID = "00000000-0000-0000-0000-000000000000"
+	// Use autocommit so an outer rollback cannot mask a partial write.
+	err := repository.NewSwipeRecordRepository(testDB.GORM).SaveReviewTx(ctx, testDB.GORM, review)
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, "23503", pgErr.Code)
+	for _, table := range []string{"user_card_fsrs", "swipe_records"} {
+		var n int64
+		require.NoError(t, testDB.GORM.Table(table).Where("card_id = ?", review.Record.CardID).Count(&n).Error)
+		require.Zero(t, n)
+	}
+}
+
+func TestSwipeRecordRepository_SaveReviewTx_RejectsUnacceptedReview(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	review := swipeReviewFixture(t, ctx)
+	repo := repository.NewSwipeRecordRepository(testDB.GORM)
+	require.Error(t, repo.SaveReviewTx(ctx, testDB.GORM, domain.CardReview{Record: review.Record}))
+	require.Error(t, repo.SaveReviewTx(ctx, testDB.GORM, domain.CardReview{Schedule: review.Schedule}))
+	for _, table := range []string{"user_card_fsrs", "swipe_records"} {
+		var n int64
+		require.NoError(t, testDB.GORM.Table(table).Where("card_id = ?", review.Record.CardID).Count(&n).Error)
+		require.Zero(t, n)
+	}
 }

@@ -12,7 +12,7 @@ import (
 	"backend/internal/repository"
 )
 
-func TestUserCardFSRSRepository_UpsertTxAndFindByUserAndCardIDs(t *testing.T) {
+func TestUserCardFSRSRepository_FindByUserAndCardIDs(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	ownerID := insertAuthUser(t, ctx)
@@ -29,7 +29,7 @@ func TestUserCardFSRSRepository_UpsertTxAndFindByUserAndCardIDs(t *testing.T) {
 	first.State.Due = now.Add(time.Hour)
 
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return ucsRepo.UpsertTx(ctx, tx, first)
+		return upsertUserCardFSRSTx(ctx, tx, first)
 	}))
 
 	got, err := ucsRepo.FindByUserAndCardIDs(ctx, ownerID, []string{card.ID})
@@ -43,7 +43,7 @@ func TestUserCardFSRSRepository_UpsertTxAndFindByUserAndCardIDs(t *testing.T) {
 	second.State.Lapses = 1
 	second.State.Due = now.Add(24 * time.Hour)
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return ucsRepo.UpsertTx(ctx, tx, second)
+		return upsertUserCardFSRSTx(ctx, tx, second)
 	}))
 
 	got, err = ucsRepo.FindByUserAndCardIDs(ctx, ownerID, []string{card.ID})
@@ -135,7 +135,7 @@ func TestUserCardFSRSRepository_OnCardDelete_CascadesFSRSRow(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	state := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), card.ID, now)
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return ucsRepo.UpsertTx(ctx, tx, state)
+		return upsertUserCardFSRSTx(ctx, tx, state)
 	}))
 
 	// Precondition: the FSRS row exists before the card is deleted.
@@ -171,10 +171,10 @@ func TestUserCardFSRSRepository_FindByUserAndCardIDs_ScopesByViewer(t *testing.T
 	otherState.State.Reps = 7
 
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := ucsRepo.UpsertTx(ctx, tx, ownerState); err != nil {
+		if err := upsertUserCardFSRSTx(ctx, tx, ownerState); err != nil {
 			return err
 		}
-		return ucsRepo.UpsertTx(ctx, tx, otherState)
+		return upsertUserCardFSRSTx(ctx, tx, otherState)
 	}))
 
 	got, err := ucsRepo.FindByUserAndCardIDs(ctx, ownerID, []string{card.ID})
@@ -253,7 +253,7 @@ func TestUserCardFSRSRepository_ListFSRSStatesByUser_ScopesByViewer(t *testing.T
 
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, s := range []*domain.UserCardFSRS{ownerMature, ownerLearned, otherOwn, otherOnOwnerCard} {
-			if err := ucsRepo.UpsertTx(ctx, tx, s); err != nil {
+			if err := upsertUserCardFSRSTx(ctx, tx, s); err != nil {
 				return err
 			}
 		}
@@ -293,7 +293,7 @@ func TestUserCardFSRSRepository_ListFSRSStatesByUser_ScopesByViewer(t *testing.T
 // ListFSRSStatesByUser rejects a row whose persisted state column does not map
 // to a known FSRSPhase, mirroring the userCardFSRSToDomain IsValid guard used
 // by FindByUserAndCardIDs. A raw SQL insert is required to seed the invalid
-// value because the domain constructor and UpsertTx never produce one.
+// value because the domain constructor and the schedule writer never produce one.
 func TestUserCardFSRSRepository_ListFSRSStatesByUser_InvalidPhaseErrors(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -400,4 +400,15 @@ func TestUserCardFSRSRepository_CountCardsByCardgroupForUser_ScopesByOwner(t *te
 	require.Equal(t, 1, totals[domain.CardgroupID(cgB)], "a deck with zero studied cards still reports its total")
 	require.NotContains(t, totals, domain.CardgroupID(cgOther), "another user's deck must never leak")
 	require.NotContains(t, totals, domain.CardgroupID(cgEmpty), "an owned deck with zero cards is omitted (no acquisition denominator)")
+}
+
+func upsertUserCardFSRSTx(ctx context.Context, tx *gorm.DB, ucs *domain.UserCardFSRS) error {
+	f := ucs.State
+	return tx.WithContext(ctx).Exec(`
+ INSERT INTO user_card_fsrs (user_id,card_id,state,due,stability,difficulty,reps,lapses,last_review,scheduled_days,created_at)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ ON CONFLICT (user_id,card_id) DO UPDATE SET
+ state=EXCLUDED.state, due=EXCLUDED.due, stability=EXCLUDED.stability, difficulty=EXCLUDED.difficulty,
+ reps=EXCLUDED.reps, lapses=EXCLUDED.lapses, last_review=EXCLUDED.last_review, scheduled_days=EXCLUDED.scheduled_days`,
+		ucs.UserID, ucs.CardID, f.Phase, f.Due, f.Stability, f.Difficulty, f.Reps, f.Lapses, f.LastReview, f.ScheduledDays, ucs.CreatedAt).Error
 }

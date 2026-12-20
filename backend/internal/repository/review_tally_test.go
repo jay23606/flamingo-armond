@@ -32,7 +32,6 @@ func seedTallyReviews(t *testing.T, reviews ...domain.SwipeRecord) (string, stri
 	cg := insertCardgroup(t, ctx, owner)
 	card := newCard(cg.ID, "tally front", "back")
 	require.NoError(t, repository.NewCardRepository(testDB.GORM).Create(ctx, card))
-	repo := repository.NewSwipeRecordRepository(testDB.GORM)
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for i := range reviews {
 			id, err := domain.NewID()
@@ -44,7 +43,7 @@ func seedTallyReviews(t *testing.T, reviews ...domain.SwipeRecord) (string, stri
 			r.UserID = domain.UserID(owner)
 			r.CardID = card.ID
 			r.CardgroupID = cg.ID
-			if err := repo.CreateTx(ctx, tx, r); err != nil {
+			if err := insertSwipeRecord(ctx, tx, r); err != nil {
 				return err
 			}
 		}

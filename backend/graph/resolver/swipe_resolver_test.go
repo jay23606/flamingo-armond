@@ -24,12 +24,12 @@ import (
 
 // swipeCardRepo satisfies usecase.CardRepoForSwipe.
 type swipeCardRepo struct {
-	findByIDForUpdateTxResult *domain.Card
-	findByIDForUpdateTxErr    error
+	lockSwipeTargetTxResult repository.SwipeTarget
+	lockSwipeTargetTxErr    error
 }
 
-func (m *swipeCardRepo) FindByIDForUpdateTx(_ context.Context, _ *gorm.DB, _ string) (*domain.Card, error) {
-	return m.findByIDForUpdateTxResult, m.findByIDForUpdateTxErr
+func (m *swipeCardRepo) LockSwipeTargetTx(_ context.Context, _ *gorm.DB, _ string, _ domain.CardgroupID, _ domain.UserID) (repository.SwipeTarget, error) {
+	return m.lockSwipeTargetTxResult, m.lockSwipeTargetTxErr
 }
 
 // swipeCGRepo satisfies usecase.CardgroupRepoForSwipe.
@@ -44,22 +44,17 @@ func (m *swipeCGRepo) FindByID(_ context.Context, _ string) (*domain.Cardgroup, 
 
 // swipeRecordRepo satisfies usecase.SwipeRecordRepoForSwipe.
 type swipeRecordRepo struct {
-	createTxErr error
+	saveReviewErr error
 }
 
-func (m *swipeRecordRepo) CreateTx(_ context.Context, _ *gorm.DB, _ *domain.SwipeRecord) error {
-	return m.createTxErr
+func (m *swipeRecordRepo) SaveReviewTx(_ context.Context, _ *gorm.DB, _ domain.CardReview) error {
+	return m.saveReviewErr
 }
 
 // userCardFSRSRepo satisfies usecase.UserCardFSRSRepoForSwipe.
 type userCardFSRSRepo struct {
 	findByIDsTxResult map[string]*domain.UserCardFSRS
 	findByIDsTxErr    error
-	upsertTxErr       error
-}
-
-func (m *userCardFSRSRepo) UpsertTx(_ context.Context, _ *gorm.DB, _ *domain.UserCardFSRS) error {
-	return m.upsertTxErr
 }
 
 func (m *userCardFSRSRepo) FindByUserAndCardIDsTx(_ context.Context, _ *gorm.DB, _ string, _ []string) (map[string]*domain.UserCardFSRS, error) {
@@ -132,10 +127,10 @@ func handleSwipeMutation(cardID, cardgroupID string, rating int) string {
 func TestResolver_HandleSwipe_HappyPath(t *testing.T) {
 	t.Parallel()
 
-	card := &domain.Card{ID: "c-1", CardgroupID: domain.CardgroupID("cg-1"), CardFace: domain.CardFace{Front: "Q", Back: "A"}}
+	card := repository.SwipeTarget{CardID: "c-1", CardgroupID: "cg-1"}
 
 	cardRepo := &swipeCardRepo{
-		findByIDForUpdateTxResult: card,
+		lockSwipeTargetTxResult: card,
 	}
 	cgRepo := &swipeCGRepo{
 		findByIDResult: &domain.Cardgroup{ID: "cg-1", OwnerID: "u-1"},
@@ -238,7 +233,7 @@ func TestResolver_HandleSwipe_InfrastructureError_ReturnsInternal(t *testing.T) 
 	// runInTx invokes the closure directly with a nil handle, which the fakes
 	// ignore, so the injected lookup error is what surfaces as INTERNAL.
 	swipeUC := usecase.NewSwipeUsecaseWithTx(
-		&swipeCardRepo{findByIDForUpdateTxErr: errors.New("card lookup failed")},
+		&swipeCardRepo{lockSwipeTargetTxErr: errors.New("card lookup failed")},
 		&swipeCGRepo{
 			findByIDResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "u-1"},
 		},
@@ -297,7 +292,7 @@ func TestResolver_HandleSwipe_CardNotFound_InputValidation(t *testing.T) {
 	t.Parallel()
 
 	cardRepo := &swipeCardRepo{
-		findByIDForUpdateTxErr: repository.ErrNotFound,
+		lockSwipeTargetTxErr: repository.ErrNotFound,
 	}
 	cgRepo := &swipeCGRepo{
 		findByIDResult: &domain.Cardgroup{ID: "cg-1", OwnerID: "u-1"},

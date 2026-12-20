@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,7 +125,6 @@ func TestCardRepository_FindDueCards_UsesPerUserFSRSRows(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
 	dueCard := newCard(cg.ID, "due", "back")
@@ -138,7 +138,7 @@ func TestCardRepository_FindDueCards_UsesPerUserFSRSRows(t *testing.T) {
 		state := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), futureCard.ID, now)
 		state.State.Due = now.Add(24 * time.Hour)
 		state.State.Reps = 1
-		return ucsRepo.UpsertTx(ctx, tx, state)
+		return upsertUserCardFSRSTx(ctx, tx, state)
 	}))
 
 	due, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
@@ -163,7 +163,6 @@ func TestCardRepository_FindDueCards_IgnoresOtherUsersFSRSRows(t *testing.T) {
 	otherUserID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
 	card := newCard(cg.ID, "shared-card", "back")
@@ -176,7 +175,7 @@ func TestCardRepository_FindDueCards_IgnoresOtherUsersFSRSRows(t *testing.T) {
 		state := domain.NewUserCardFSRSForNewCard(domain.UserID(otherUserID), card.ID, now)
 		state.State.Due = now.Add(24 * time.Hour)
 		state.State.Reps = 1
-		return ucsRepo.UpsertTx(ctx, tx, state)
+		return upsertUserCardFSRSTx(ctx, tx, state)
 	}))
 
 	// ownerID has no FSRS row for card → the JOIN for ownerID returns NULL →
@@ -192,8 +191,7 @@ func TestCardRepository_FindDueCards_IgnoresOtherUsersFSRSRows(t *testing.T) {
 		"otherUser's future-due row must not hide the card from the calling user's new-card window")
 }
 
-func TestCardRepository_FindByIDForUpdateTx_LocksRowForUpdate(t *testing.T) {
-	t.Parallel()
+func TestCardRepository_LockSwipeTargetTx_LocksCardOnly(t *testing.T) {
 	ctx := context.Background()
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
@@ -204,15 +202,50 @@ func TestCardRepository_FindByIDForUpdateTx_LocksRowForUpdate(t *testing.T) {
 	tx1 := testDB.GORM.WithContext(ctx).Begin()
 	require.NoError(t, tx1.Error)
 	defer tx1.Rollback()
-	_, err := repo.FindByIDForUpdateTx(ctx, tx1, card.ID)
+	target, err := repo.LockSwipeTargetTx(ctx, tx1, strings.ToUpper(card.ID), cg.ID, domain.UserID(ownerID))
 	require.NoError(t, err)
 
 	tx2 := testDB.GORM.WithContext(ctx).Begin()
 	require.NoError(t, tx2.Error)
 	defer tx2.Rollback()
+	require.Equal(t, repository.SwipeTarget{CardID: card.ID, CardgroupID: cg.ID}, target)
 	var id string
-	err = tx2.Raw("SELECT id FROM cards WHERE id = ? FOR UPDATE NOWAIT", card.ID).Scan(&id).Error
-	require.Error(t, err, "second transaction should fail to acquire a NOWAIT lock")
+	require.NoError(t, tx2.Raw("SELECT id FROM cardgroups WHERE id = ? FOR UPDATE NOWAIT", cg.ID).Row().Scan(&id))
+	err = tx2.Raw("SELECT id FROM cards WHERE id = ? FOR UPDATE NOWAIT", card.ID).Row().Scan(&id)
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, "55P03", pgErr.Code)
+}
+
+func TestCardRepository_LockSwipeTargetTx_RejectsMismatch(t *testing.T) {
+	ctx := context.Background()
+	owner := insertAuthUser(t, ctx)
+	cg := insertCardgroup(t, ctx, owner)
+	repo := repository.NewCardRepository(testDB.GORM)
+	card := newCard(cg.ID, "front", "back")
+	require.NoError(t, repo.Create(ctx, card))
+	for _, tc := range []struct {
+		name, id string
+		group    domain.CardgroupID
+		user     string
+	}{
+		{"other group", card.ID, insertCardgroup(t, ctx, owner).ID, owner},
+		{"other owner", card.ID, cg.ID, insertAuthUser(t, ctx)},
+		{"missing", uuid.NewString(), cg.ID, owner},
+		{"invalid card", "invalid", cg.ID, owner},
+		{"invalid group", card.ID, "invalid", owner},
+		{"invalid owner", card.ID, cg.ID, "invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tx := testDB.GORM.Begin()
+			require.NoError(t, tx.Error)
+			defer tx.Rollback()
+			_, err := repo.LockSwipeTargetTx(ctx, tx, tc.id, tc.group, domain.UserID(tc.user))
+			require.ErrorIs(t, err, repository.ErrNotFound)
+			var id string
+			require.NoError(t, testDB.GORM.Raw("SELECT id FROM cards WHERE id = ? FOR UPDATE NOWAIT", card.ID).Row().Scan(&id))
+		})
+	}
 }
 
 func TestCardRepository_FindDueCards_ScopedAndLimited(t *testing.T) {
@@ -222,7 +255,6 @@ func TestCardRepository_FindDueCards_ScopedAndLimited(t *testing.T) {
 	cg1 := insertCardgroup(t, ctx, ownerID)
 	cg2 := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	// Fixtures are stamped with a LastReview well beyond the review window's
 	// UTC-date credit bound, so the assertions below exercise the due/limit
@@ -252,7 +284,7 @@ func TestCardRepository_FindDueCards_ScopedAndLimited(t *testing.T) {
 			state := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), card.ID, now)
 			state.State.Due = due
 			state.State.LastReview = lastReview
-			if err := ucsRepo.UpsertTx(ctx, tx, state); err != nil {
+			if err := upsertUserCardFSRSTx(ctx, tx, state); err != nil {
 				return err
 			}
 		}
@@ -313,7 +345,6 @@ func TestCardRepository_FindDueCards_ScheduleMatchesFSRSRepository(t *testing.T)
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	card := newCard(cg.ID, "scheduled", "back")
 	require.NoError(t, repo.Create(ctx, card))
 	now := time.Now().UTC()
@@ -323,9 +354,9 @@ func TestCardRepository_FindDueCards_ScheduleMatchesFSRSRepository(t *testing.T)
 		Stability: 3.5, Difficulty: 6.25, Reps: 7, Lapses: 1, ScheduledDays: 2,
 	}
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return ucsRepo.UpsertTx(ctx, tx, ucs)
+		return upsertUserCardFSRSTx(ctx, tx, ucs)
 	}))
-	want, err := ucsRepo.FindByUserAndCardIDs(ctx, ownerID, []string{card.ID})
+	want, err := repository.NewUserCardFSRSRepository(testDB.GORM).FindByUserAndCardIDs(ctx, ownerID, []string{card.ID})
 	require.NoError(t, err)
 	require.NotNil(t, want[card.ID])
 	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.NewLearnWindow(now), 10)
@@ -343,7 +374,6 @@ func TestCardRepository_FindDueCards_FSRSStateMapping(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
 	cases := []struct {
@@ -370,7 +400,7 @@ func TestCardRepository_FindDueCards_FSRSStateMapping(t *testing.T) {
 			// Every review row must clear the UTC-date credit bound, so the
 			// last review is stamped on an earlier UTC calendar date.
 			ucs.State.LastReview = now.Add(-25 * time.Hour)
-			if err := ucsRepo.UpsertTx(ctx, tx, ucs); err != nil {
+			if err := upsertUserCardFSRSTx(ctx, tx, ucs); err != nil {
 				return err
 			}
 		}
@@ -493,7 +523,6 @@ func repoCardIDs(cards []domain.DueCard) []string {
 func upsertDueCardState(
 	t *testing.T,
 	ctx context.Context,
-	ucsRepo repository.UserCardFSRSRepository,
 	ownerID string,
 	card *domain.Card,
 	now, due, lastReview time.Time,
@@ -507,7 +536,7 @@ func upsertDueCardState(
 		state.State.LastReview = lastReview
 		state.State.Stability = stability
 		state.State.Reps = 1
-		return ucsRepo.UpsertTx(ctx, tx, state)
+		return upsertUserCardFSRSTx(ctx, tx, state)
 	}))
 }
 
@@ -797,7 +826,6 @@ func TestCardRepository_FindDueCards_ReviewRowsPrecedeNewRows(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
 	// reviewEarly: has an FSRS row with due = now-2h (earlier than now).
@@ -822,7 +850,7 @@ func TestCardRepository_FindDueCards_ReviewRowsPrecedeNewRows(t *testing.T) {
 		state.State.Due = now.Add(-2 * time.Hour)
 		state.State.LastReview = now.Add(-25 * time.Hour)
 		state.State.Reps = 1
-		return ucsRepo.UpsertTx(ctx, tx, state)
+		return upsertUserCardFSRSTx(ctx, tx, state)
 	}))
 
 	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
@@ -879,7 +907,6 @@ func TestCardRepository_FindDueCards_ReviewsNotStarvedByNewBacklog(t *testing.T)
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
 	// Five new cards with an OLD created_at and no user_card_fsrs row. Under the
@@ -907,7 +934,7 @@ func TestCardRepository_FindDueCards_ReviewsNotStarvedByNewBacklog(t *testing.T)
 			state := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), card.ID, now)
 			state.State.Due = due
 			state.State.LastReview = now.Add(-25 * time.Hour)
-			if err := ucsRepo.UpsertTx(ctx, tx, state); err != nil {
+			if err := upsertUserCardFSRSTx(ctx, tx, state); err != nil {
 				return err
 			}
 		}
@@ -949,7 +976,6 @@ func TestCardRepository_FindDueCards_ExcludesCardsReviewedToday(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	startOfToday := now.Add(-6 * time.Hour) // arbitrary boundary for the test
 
@@ -965,14 +991,14 @@ func TestCardRepository_FindDueCards_ExcludesCardsReviewedToday(t *testing.T) {
 		old.State.Phase = domain.FSRSPhaseLearning
 		old.State.Due = now.Add(-time.Hour)
 		old.State.LastReview = startOfToday.Add(-time.Hour) // before boundary → included
-		if err := ucsRepo.UpsertTx(ctx, tx, old); err != nil {
+		if err := upsertUserCardFSRSTx(ctx, tx, old); err != nil {
 			return err
 		}
 		fresh := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), reviewedToday.ID, now)
 		fresh.State.Phase = domain.FSRSPhaseLearning
 		fresh.State.Due = now.Add(-time.Hour)
 		fresh.State.LastReview = startOfToday.Add(time.Hour) // after boundary → excluded
-		if err := ucsRepo.UpsertTx(ctx, tx, fresh); err != nil {
+		if err := upsertUserCardFSRSTx(ctx, tx, fresh); err != nil {
 			return err
 		}
 		// Exact-boundary case: last_review == startOfToday; predicate is strict <
@@ -981,7 +1007,7 @@ func TestCardRepository_FindDueCards_ExcludesCardsReviewedToday(t *testing.T) {
 		boundary.State.Phase = domain.FSRSPhaseLearning
 		boundary.State.Due = now.Add(-time.Hour)
 		boundary.State.LastReview = startOfToday // exactly at boundary → excluded
-		return ucsRepo.UpsertTx(ctx, tx, boundary)
+		return upsertUserCardFSRSTx(ctx, tx, boundary)
 	}))
 
 	// This test isolates the reviewedBefore cutoff, so the review window's
@@ -1008,7 +1034,6 @@ func TestCardRepository_FindDueCards_ReviewWindowUsesJSTDayEnd(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	// 2026-07-19 08:00 JST.
 	now := time.Date(2026, 7, 18, 23, 0, 0, 0, time.UTC)
 	start := domain.StartOfLearnDay(now)
@@ -1024,9 +1049,9 @@ func TestCardRepository_FindDueCards_ReviewWindowUsesJSTDayEnd(t *testing.T) {
 	// An earlier UTC calendar date than now, so the review rows clear the credit
 	// bound and the due cutoff alone decides inclusion.
 	lastReview := now.Add(-25 * time.Hour)
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, dueLaterToday, now, dueAt23JST, lastReview, 20)
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, atBoundary, now, end, lastReview, 20)
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, afterBoundary, now, end.Add(time.Second), lastReview, 20)
+	upsertDueCardState(t, ctx, ownerID, dueLaterToday, now, dueAt23JST, lastReview, 20)
+	upsertDueCardState(t, ctx, ownerID, atBoundary, now, end, lastReview, 20)
+	upsertDueCardState(t, ctx, ownerID, afterBoundary, now, end.Add(time.Second), lastReview, 20)
 
 	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
@@ -1048,7 +1073,6 @@ func TestCardRepository_FindDueCards_ReviewWindowUsesUTCCreditBound(t *testing.T
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Date(2026, 7, 18, 23, 0, 0, 0, time.UTC) // 08:00 JST on 2026-07-19
 	start := domain.StartOfLearnDay(now)
 	end := domain.EndOfLearnDay(now)
@@ -1065,12 +1089,12 @@ func TestCardRepository_FindDueCards_ReviewWindowUsesUTCCreditBound(t *testing.T
 		require.NoError(t, repo.Create(ctx, card))
 	}
 	oneSecondBeforeLastReview := bound.Add(-time.Second)
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, sameUTCDate, now, due,
+	upsertDueCardState(t, ctx, ownerID, sameUTCDate, now, due,
 		time.Date(2026, 7, 18, 9, 0, 0, 0, time.UTC), 20)
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, atBound, now, due, bound, 20)
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, oneSecondBefore, now, due,
+	upsertDueCardState(t, ctx, ownerID, atBound, now, due, bound, 20)
+	upsertDueCardState(t, ctx, ownerID, oneSecondBefore, now, due,
 		oneSecondBeforeLastReview, 20)
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, fullDayElapsed, now, due, now.Add(-25*time.Hour), 20)
+	upsertDueCardState(t, ctx, ownerID, fullDayElapsed, now, due, now.Add(-25*time.Hour), 20)
 
 	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
@@ -1104,7 +1128,6 @@ func TestCardRepository_FindDueCards_ReviewWindowAdmitsOvernightReviewButNotSame
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Date(2026, 7, 19, 0, 0, 0, 0, time.UTC) // 09:00 JST on 2026-07-19
 	start := domain.StartOfLearnDay(now)
 	end := domain.EndOfLearnDay(now)
@@ -1119,9 +1142,9 @@ func TestCardRepository_FindDueCards_ReviewWindowAdmitsOvernightReviewButNotSame
 		require.NoError(t, repo.Create(ctx, card))
 	}
 	overnightLastReview := time.Date(2026, 7, 18, 14, 0, 0, 0, time.UTC)
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, overnight, now, due,
+	upsertDueCardState(t, ctx, ownerID, overnight, now, due,
 		overnightLastReview, 20)
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, sameLearnDay, now, due,
+	upsertDueCardState(t, ctx, ownerID, sameLearnDay, now, due,
 		time.Date(2026, 7, 18, 15, 30, 0, 0, time.UTC), 20)
 
 	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
@@ -1215,7 +1238,6 @@ func TestCardRepository_FindPracticeCards_BoundaryComplementarity(t *testing.T) 
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	boundary := now.Add(-6 * time.Hour) // arbitrary start-of-day cutoff for the test
 
@@ -1233,7 +1255,7 @@ func TestCardRepository_FindPracticeCards_BoundaryComplementarity(t *testing.T) 
 		yesterday.State.Phase = domain.FSRSPhaseLearning
 		yesterday.State.Due = now.Add(-time.Hour)                  // due has arrived
 		yesterday.State.LastReview = boundary.Add(-24 * time.Hour) // before boundary → learn window
-		if err := ucsRepo.UpsertTx(ctx, tx, yesterday); err != nil {
+		if err := upsertUserCardFSRSTx(ctx, tx, yesterday); err != nil {
 			return err
 		}
 		// Exact-boundary case: last_review == boundary. The practice predicate is
@@ -1243,14 +1265,14 @@ func TestCardRepository_FindPracticeCards_BoundaryComplementarity(t *testing.T) 
 		atBoundary.State.Phase = domain.FSRSPhaseLearning
 		atBoundary.State.Due = now.Add(-time.Hour)
 		atBoundary.State.LastReview = boundary // exactly at boundary → practice pool (>=)
-		if err := ucsRepo.UpsertTx(ctx, tx, atBoundary); err != nil {
+		if err := upsertUserCardFSRSTx(ctx, tx, atBoundary); err != nil {
 			return err
 		}
 		today := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), reviewedToday.ID, now)
 		today.State.Phase = domain.FSRSPhaseLearning
 		today.State.Due = now.Add(-time.Hour)
 		today.State.LastReview = boundary.Add(time.Hour) // after boundary → practice pool
-		return ucsRepo.UpsertTx(ctx, tx, today)
+		return upsertUserCardFSRSTx(ctx, tx, today)
 	}))
 
 	// This test isolates the shared boundary, so the review window's UTC-date
@@ -1293,7 +1315,6 @@ func TestCardRepository_FindPracticeCards_CoversUTCCreditBandBeforeNineJST(t *te
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Date(2026, 7, 18, 23, 0, 0, 0, time.UTC) // 08:00 JST on 2026-07-19
 	w := domain.NewLearnWindow(now)
 	due := now.Add(-time.Hour)
@@ -1304,11 +1325,11 @@ func TestCardRepository_FindPracticeCards_CoversUTCCreditBandBeforeNineJST(t *te
 	for _, card := range []*domain.Card{eveningBefore, atCreditBound, beforeCreditBound} {
 		require.NoError(t, repo.Create(ctx, card))
 	}
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, eveningBefore, now, due,
+	upsertDueCardState(t, ctx, ownerID, eveningBefore, now, due,
 		time.Date(2026, 7, 18, 11, 0, 0, 0, time.UTC), 20)
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, atCreditBound, now, due,
+	upsertDueCardState(t, ctx, ownerID, atCreditBound, now, due,
 		w.CreditReviewedBefore, 20)
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, beforeCreditBound, now, due,
+	upsertDueCardState(t, ctx, ownerID, beforeCreditBound, now, due,
 		time.Date(2026, 7, 17, 23, 0, 0, 0, time.UTC), 20)
 
 	learn, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, w, 10)
@@ -1345,7 +1366,6 @@ func TestCardRepository_FindPracticeCards_IgnoresOtherUsersFSRSRows(t *testing.T
 	otherUserID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	boundary := now.Add(-6 * time.Hour)
 
@@ -1358,7 +1378,7 @@ func TestCardRepository_FindPracticeCards_IgnoresOtherUsersFSRSRows(t *testing.T
 		state := domain.NewUserCardFSRSForNewCard(domain.UserID(otherUserID), card.ID, now)
 		state.State.LastReview = boundary.Add(time.Hour)
 		state.State.Reps = 1
-		return ucsRepo.UpsertTx(ctx, tx, state)
+		return upsertUserCardFSRSTx(ctx, tx, state)
 	}))
 
 	got, err := repo.FindPracticeCardsForUser(ctx, domain.UserID(ownerID), cg.ID, boundary, 10)
@@ -1377,7 +1397,6 @@ func TestCardRepository_FindPracticeCards_CardgroupScoped(t *testing.T) {
 	cg1 := insertCardgroup(t, ctx, ownerID)
 	cg2 := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	boundary := now.Add(-6 * time.Hour)
 
@@ -1391,7 +1410,7 @@ func TestCardRepository_FindPracticeCards_CardgroupScoped(t *testing.T) {
 			state := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), c.ID, now)
 			state.State.LastReview = boundary.Add(time.Hour) // reviewed today
 			state.State.Reps = 1
-			if err := ucsRepo.UpsertTx(ctx, tx, state); err != nil {
+			if err := upsertUserCardFSRSTx(ctx, tx, state); err != nil {
 				return err
 			}
 		}
@@ -1414,7 +1433,6 @@ func TestCardRepository_FindPracticeCards_Limited(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	boundary := now.Add(-6 * time.Hour)
 
@@ -1431,7 +1449,7 @@ func TestCardRepository_FindPracticeCards_Limited(t *testing.T) {
 			state := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), c.ID, now)
 			state.State.LastReview = boundary.Add(time.Hour) // reviewed today
 			state.State.Reps = 1
-			if err := ucsRepo.UpsertTx(ctx, tx, state); err != nil {
+			if err := upsertUserCardFSRSTx(ctx, tx, state); err != nil {
 				return err
 			}
 		}
@@ -1515,7 +1533,6 @@ func TestCardRepository_FindDueCards_ReviewRowsOrderedByRetrievabilityDesc(t *te
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Date(2026, 9, 13, 3, 0, 0, 0, time.UTC)
 	// Keys (elapsed/stability): A 0.5, B 1.0, C 0.3, D 3.0, so the expected
 	// order [C, A, B, D] differs from stability DESC [C, D, A, B],
@@ -1530,7 +1547,7 @@ func TestCardRepository_FindDueCards_ReviewRowsOrderedByRetrievabilityDesc(t *te
 	} {
 		card := newCard(cg.ID, fixture.name, "back")
 		require.NoError(t, repo.Create(ctx, card))
-		upsertDueCardState(t, ctx, ucsRepo, ownerID, card, now,
+		upsertDueCardState(t, ctx, ownerID, card, now,
 			now.Add(-time.Duration(fixture.overdue)*24*time.Hour),
 			now.Add(-time.Duration(fixture.elapsed)*24*time.Hour), fixture.stability)
 		ids = append(ids, card.ID)
@@ -1546,7 +1563,6 @@ func TestCardRepository_FindDueCards_ReviewKeyFloorsElapsedDays(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Date(2026, 9, 13, 3, 0, 0, 0, time.UTC)
 	due := now.Add(-time.Hour)
 	// Sub-day offsets separate the floored key from the raw one: A is 47h/S=2
@@ -1555,10 +1571,10 @@ func TestCardRepository_FindDueCards_ReviewKeyFloorsElapsedDays(t *testing.T) {
 	// [A, B]; the unfloored key would yield [B, A].
 	a := newCard(cg.ID, "A", "back")
 	require.NoError(t, repo.Create(ctx, a))
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, a, now, due, now.Add(-47*time.Hour), 2)
+	upsertDueCardState(t, ctx, ownerID, a, now, due, now.Add(-47*time.Hour), 2)
 	b := newCard(cg.ID, "B", "back")
 	require.NoError(t, repo.Create(ctx, b))
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, b, now, due, now.Add(-25*time.Hour), 1.2)
+	upsertDueCardState(t, ctx, ownerID, b, now, due, now.Add(-25*time.Hour), 1.2)
 	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.NewLearnWindow(now), 10)
 	require.NoError(t, err)
 	require.Equal(t, []string{a.ID, b.ID}, repoCardIDs(got))
@@ -1570,15 +1586,14 @@ func TestCardRepository_FindDueCards_HighStabilityReviewIsServed(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 	now := time.Date(2026, 9, 13, 3, 0, 0, 0, time.UTC)
 	card := newCard(cg.ID, "high-stability", "back")
 	require.NoError(t, repo.Create(ctx, card))
-	upsertDueCardState(t, ctx, ucsRepo, ownerID, card, now, now.Add(-24*time.Hour), now.Add(-2*24*time.Hour), 20)
+	upsertDueCardState(t, ctx, ownerID, card, now, now.Add(-24*time.Hour), now.Add(-2*24*time.Hour), 20)
 	for i := 0; i < 25; i++ {
 		low := newCard(cg.ID, fmt.Sprintf("low-stability-%d", i), "back")
 		require.NoError(t, repo.Create(ctx, low))
-		upsertDueCardState(t, ctx, ucsRepo, ownerID, low, now, now.Add(-24*time.Hour), now.Add(-10*24*time.Hour), 2)
+		upsertDueCardState(t, ctx, ownerID, low, now, now.Add(-24*time.Hour), now.Add(-10*24*time.Hour), 2)
 	}
 	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.NewLearnWindow(now), 20)
 	require.NoError(t, err)
