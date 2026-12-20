@@ -17,6 +17,8 @@ import {
   type MyCardgroupsConnectionQuery,
 } from "@/generated/graphql";
 import { useHeaderTakeoverSearch } from "@/hooks/use-header-takeover-search";
+import type { MutationAuthKind } from "@/lib/apollo/errors";
+import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import { formatCardgroupLimit } from "@/lib/cardgroups/quota";
 import { FLAMINGO_EVENT, subscribeFlamingo } from "@/lib/events/flamingo-events";
 import {
@@ -54,8 +56,8 @@ function CreateCardgroupSheetContent({
 }: {
   submit: (values: { name: string }) => Promise<void>;
   submitting: boolean;
-  validationError: { field: string; message: string } | null;
-  authError: "unauthenticated" | "forbidden" | null;
+  validationError: ValidationError | null;
+  authError: MutationAuthKind | null;
   unexpectedError: string | null;
   limitError: string | null;
   onDirtyChange: (dirty: boolean) => void;

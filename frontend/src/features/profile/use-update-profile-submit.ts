@@ -3,10 +3,8 @@
 import { useTranslations } from "next-intl";
 import { useCallback, useState } from "react";
 import type { UpdateProfileInput } from "@/generated/graphql";
+import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import { useUpdateProfile } from "./use-update-profile";
-
-/** Field-scoped backend validation error surfaced by the `InputValidationError` outcome variant. */
-type FieldValidationError = { field: string; message: string };
 
 type UseUpdateProfileSubmitParams = {
   /**
@@ -54,7 +52,7 @@ export function useUpdateProfileSubmit({
 
   // Typed InputValidationError variant — field-level validation failure surfaced by the server
   // via the outcome union. Cleared on each new submission.
-  const [validationError, setValidationError] = useState<FieldValidationError | null>(null);
+  const [validationError, setValidationError] = useState<ValidationError | null>(null);
 
   // Mid-session auth failures or unexpected payloads. Cleared on each submission.
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
