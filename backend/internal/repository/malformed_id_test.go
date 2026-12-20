@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -250,5 +251,88 @@ func TestFindRolesByIDs_DropsMalformedIDsWithoutQuerying(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Fatalf("expected an empty map, got %v", got)
+	}
+}
+
+// The fake driver fails every query and execution, including deletes.
+func TestEmptyIDs_IssueNoQuery(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		run  func(*testing.T, context.Context, *gorm.DB, []string)
+	}{
+		{
+			name: "card FindByIDs",
+			run: func(t *testing.T, ctx context.Context, db *gorm.DB, ids []string) {
+				got, err := NewCardRepository(db).FindByIDs(ctx, ids)
+				require.NoError(t, err)
+				require.Empty(t, got)
+			},
+		},
+		{
+			name: "card DeleteByIDs",
+			run: func(t *testing.T, ctx context.Context, db *gorm.DB, ids []string) {
+				got, err := NewCardRepository(db).DeleteByIDs(ctx, "owner-id", ids)
+				require.NoError(t, err)
+				require.Zero(t, got)
+			},
+		},
+		{
+			name: "cardgroup FindByIDs",
+			run: func(t *testing.T, ctx context.Context, db *gorm.DB, ids []string) {
+				got, err := NewCardgroupRepository(db).FindByIDs(ctx, ids)
+				require.NoError(t, err)
+				require.Empty(t, got)
+			},
+		},
+		{
+			name: "master card DeleteMany",
+			run: func(t *testing.T, ctx context.Context, db *gorm.DB, ids []string) {
+				got, err := NewMasterCardRepository(db).DeleteMany(ctx, ids)
+				require.NoError(t, err)
+				require.Zero(t, got)
+			},
+		},
+		{
+			name: "user card FSRS FindByUserAndCardIDs",
+			run: func(t *testing.T, ctx context.Context, db *gorm.DB, ids []string) {
+				got, err := NewUserCardFSRSRepository(db).FindByUserAndCardIDs(ctx, "user-id", ids)
+				require.NoError(t, err)
+				require.Empty(t, got)
+			},
+		},
+		{
+			name: "user preference FindByUserIDs",
+			run: func(t *testing.T, ctx context.Context, db *gorm.DB, ids []string) {
+				got, err := NewUserPreferenceRepository(db, nil).FindByUserIDs(ctx, ids)
+				require.NoError(t, err)
+				require.Empty(t, got)
+			},
+		},
+		{
+			name: "user role ListByUserIDs",
+			run: func(t *testing.T, ctx context.Context, db *gorm.DB, ids []string) {
+				got, err := NewUserRoleRepository(db).ListByUserIDs(ctx, ids)
+				require.NoError(t, err)
+				require.NotNil(t, got)
+				require.Empty(t, got)
+			},
+		},
+		{
+			name: "user LastSignInByUserIDs",
+			run: func(t *testing.T, ctx context.Context, db *gorm.DB, ids []string) {
+				got, err := NewUserRepository(db).LastSignInByUserIDs(ctx, ids)
+				require.NoError(t, err)
+				require.Empty(t, got)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := newInvalidTextRepresentationDB(t)
+			tt.run(t, t.Context(), db, nil)
+			tt.run(t, t.Context(), db, []string{})
+		})
 	}
 }

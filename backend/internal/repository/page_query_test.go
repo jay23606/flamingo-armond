@@ -136,3 +136,17 @@ func TestPageQuery_WrapMessages(t *testing.T) {
 		})
 	}
 }
+
+func TestPageQuery_ClampsFirst(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	owner := insertAuthUser(t, ctx)
+	parent := insertCardgroup(t, ctx, owner)
+	repo := repository.NewCardRepository(testDB.GORM)
+	insertCards(t, ctx, repo, parent.ID, 102)
+
+	page, total, err := repo.FindPageByCardgroup(ctx, string(parent.ID), nil, 1000, nil)
+	require.NoError(t, err)
+	require.Equal(t, int64(102), total)
+	require.Len(t, page, 101)
+}
