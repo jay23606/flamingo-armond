@@ -23,8 +23,8 @@ func (stubPublishAdminChecker) IsAdmin(_ context.Context, _ string) (bool, error
 func newPublishTestUsecase(repo repository.MasterCardgroupRepository) usecase.MasterCatalogUsecase {
 	db := testDB.GORM
 	deckUC := usecase.NewMasterDeckUsecase(repo, repository.NewMasterCardRepository(db),
-		repository.NewCardRepository(db), repository.NewCardgroupRepository(db), repository.NewUserRoleRepository(db), db, slog.New(slog.DiscardHandler))
-	return usecase.NewMasterCatalogUsecase(db, repo, deckUC, usecase.NewAdminGate(stubPublishAdminChecker{}))
+		repository.NewCardRepository(db), repository.NewCardgroupRepository(db), repository.NewUserRoleRepository(db), repository.NewTxRunner(db), slog.New(slog.DiscardHandler))
+	return usecase.NewMasterCatalogUsecase(repository.NewTxRunner(db), repo, deckUC, usecase.NewAdminGate(stubPublishAdminChecker{}))
 }
 
 func TestPublishMaster_Integration_ConcurrentBumpsVersionExactlyOnce(t *testing.T) {

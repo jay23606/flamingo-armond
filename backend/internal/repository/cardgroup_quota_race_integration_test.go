@@ -42,7 +42,7 @@ func TestCardgroupCreate_Integration_ConcurrentCreatesRespectQuota(t *testing.T)
 	ctx, cancel := context.WithTimeout(authedCtx, 15*time.Second)
 	defer cancel()
 	cgRepo := repository.NewCardgroupRepository(testDB.GORM)
-	uc := usecase.NewCardgroupUsecase(testDB.GORM, cgRepo, repository.NewUserRoleRepository(testDB.GORM))
+	uc := usecase.NewCardgroupUsecase(repository.NewTxRunner(testDB.GORM), cgRepo, repository.NewUserRoleRepository(testDB.GORM))
 
 	const workers = 8
 	outcomes := make([]usecase.CreateCardgroupOutcome, workers)
@@ -85,7 +85,7 @@ func TestCardgroupCreate_Integration_DemotionWhileWaitingOnOwnerLockEnforcesQuot
 	db := testDB.GORM.WithContext(ctx)
 	cgRepo := repository.NewCardgroupRepository(testDB.GORM)
 	roles := repository.NewUserRoleRepository(testDB.GORM)
-	uc := usecase.NewCardgroupUsecase(testDB.GORM, cgRepo, roles)
+	uc := usecase.NewCardgroupUsecase(repository.NewTxRunner(testDB.GORM), cgRepo, roles)
 
 	adminID := roleIDByName(t, ctx, string(domain.AdminRoleName))
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
@@ -155,7 +155,7 @@ func TestCardgroupQuota_Integration_ConcurrentCreateAndImportRespectQuota(t *tes
 	ctx, cancel := context.WithTimeout(authedCtx, 15*time.Second)
 	defer cancel()
 	cgRepo := repository.NewCardgroupRepository(testDB.GORM)
-	cgUC := usecase.NewCardgroupUsecase(testDB.GORM, cgRepo, repository.NewUserRoleRepository(testDB.GORM))
+	cgUC := usecase.NewCardgroupUsecase(repository.NewTxRunner(testDB.GORM), cgRepo, repository.NewUserRoleRepository(testDB.GORM))
 	catalogUC := newMasterCatalogUsecaseForParityTest(t)
 	masterID := seedMasterDeck(t, context.Background(), "Quota Race Master "+uuid.NewString(), []*domain.MasterCard{
 		masterCardFixture("front", "back", 0),

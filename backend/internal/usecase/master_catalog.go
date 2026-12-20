@@ -107,7 +107,7 @@ type MasterCatalogUsecase interface {
 type masterCatalogUsecase struct {
 	clock     Clock
 	gate      publishedMasterGate
-	tx        txRunner
+	tx        repository.TxRunner
 	repo      MasterCatalogRepository
 	deckUC    masterDeckUsecaseFacade
 	adminGate *AdminGate
@@ -119,10 +119,8 @@ type masterCatalogUsecase struct {
 // adminGate authorizes every admin method. ListPublishedConnection requires
 // only authentication. A nil repo, deckUC, or adminGate causes a startup panic.
 //
-// Production supplies db for publish and unpublish transactions. Tests using
-// repository fakes can pass a nil db, in which case runInTx calls the closure
-// with a nil transaction handle.
-func NewMasterCatalogUsecase(db repository.Tx, repo MasterCatalogRepository, deckUC masterDeckUsecaseFacade, adminGate *AdminGate) MasterCatalogUsecase {
+// The runner scopes publish and unpublish transactions. Tests using repository fakes may pass nil.
+func NewMasterCatalogUsecase(tx repository.TxRunner, repo MasterCatalogRepository, deckUC masterDeckUsecaseFacade, adminGate *AdminGate) MasterCatalogUsecase {
 	if repo == nil {
 		panic("usecase: master catalog: repo is required")
 	}
@@ -132,7 +130,7 @@ func NewMasterCatalogUsecase(db repository.Tx, repo MasterCatalogRepository, dec
 	if adminGate == nil {
 		panic("usecase: master catalog: adminGate is required")
 	}
-	return &masterCatalogUsecase{clock: systemClock{}, tx: newTxRunner(db), repo: repo, gate: newPublishedMasterGate(repo), deckUC: deckUC, adminGate: adminGate}
+	return &masterCatalogUsecase{clock: systemClock{}, tx: tx, repo: repo, gate: newPublishedMasterGate(repo), deckUC: deckUC, adminGate: adminGate}
 }
 
 // masterCatalogPageFetch is the repository page-fetch closure shape shared by

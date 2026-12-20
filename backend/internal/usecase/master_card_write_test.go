@@ -125,12 +125,12 @@ func newMasterCardWriteUC(t *testing.T, mc repository.MasterCardRepository, isAd
 func newMasterCardImportUC(
 	t *testing.T,
 	mc repository.MasterCardRepository,
-	tx txRunner,
+	tx repository.TxRunner,
 	isAdmin bool,
 	process func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error),
 ) MasterCardUsecase {
 	t.Helper()
-	uc := newMasterCardUsecaseWithTx(mc, &mockMasterCardgroupReadRepo{}, tx, newTestAdminGate(isAdmin), newTestLogger())
+	uc := NewMasterCardUsecase(tx, mc, &mockMasterCardgroupReadRepo{}, newTestAdminGate(isAdmin), newTestLogger())
 	if process != nil {
 		uc.(*masterCardUsecase).processCardImport = process
 	}

@@ -55,26 +55,13 @@ type cardgroupUsecase struct {
 	clock Clock
 	repo  CardgroupRepository
 	roles AdminRoleTxReader
-	tx    txRunner
+	tx    repository.TxRunner
 }
 
 // NewCardgroupUsecase constructs a CardgroupUsecase backed by the given
 // repository. The transaction scopes the quota lock, role read, count, and
-// insert. Tests that inject repository fakes may pass a nil db (see runInTx).
-func NewCardgroupUsecase(db repository.Tx, repo CardgroupRepository, roles AdminRoleTxReader) CardgroupUsecase {
-	if roles == nil {
-		panic("usecase: cardgroup: admin role reader is required")
-	}
-	return &cardgroupUsecase{clock: systemClock{}, repo: repo, roles: roles, tx: newTxRunner(db)}
-}
-
-// newCardgroupUsecaseWithTx is the test-time constructor that injects an
-// explicit transaction runner. Production callers must use NewCardgroupUsecase.
-// Panics when the admin role reader or the tx runner is nil.
-func newCardgroupUsecaseWithTx(tx txRunner, repo CardgroupRepository, roles AdminRoleTxReader) CardgroupUsecase {
-	if tx == nil {
-		panic("usecase: cardgroup: tx runner is required")
-	}
+// insert. Tests that inject repository fakes may pass a nil runner (see runInTx).
+func NewCardgroupUsecase(tx repository.TxRunner, repo CardgroupRepository, roles AdminRoleTxReader) CardgroupUsecase {
 	if roles == nil {
 		panic("usecase: cardgroup: admin role reader is required")
 	}

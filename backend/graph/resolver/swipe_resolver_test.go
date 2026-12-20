@@ -63,7 +63,7 @@ func (m *userCardFSRSRepo) FindByUserAndCardIDsTx(_ context.Context, _ *gorm.DB,
 // Server construction helpers
 // ---------------------------------------------------------------------------
 
-// swipeFakeTx returns a txRunner stub that executes fn with a nil *gorm.DB.
+// swipeFakeTx returns a repository.TxRunner stub that executes fn with a nil *gorm.DB.
 // The swipe mock repos ignore the tx argument.
 func swipeFakeTx() func(context.Context, func(*gorm.DB) error) error {
 	return func(_ context.Context, fn func(*gorm.DB) error) error {
@@ -79,12 +79,12 @@ func newSwipeSrv(
 	swipeRepo usecase.SwipeRecordRepoForSwipe,
 	userFSRSRepo usecase.UserCardFSRSRepoForSwipe,
 ) *handler.Server {
-	swipeUC := usecase.NewSwipeUsecaseWithTx(
+	swipeUC := usecase.NewSwipeUsecase(
+		swipeFakeTx(),
 		cardRepo,
 		cgRepo,
 		swipeRepo,
 		nil, // scheduler — nil uses default FSRSScheduler
-		swipeFakeTx(),
 		userFSRSRepo,
 		newDiscardLogger(),
 	)

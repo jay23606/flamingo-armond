@@ -249,7 +249,7 @@ func buildAdminUC(
 	return uc, users, roles, userRoles
 }
 
-func adminUserTxRunner() txRunner {
+func adminUserTxRunner() repository.TxRunner {
 	return func(_ context.Context, fn func(tx *gorm.DB) error) error {
 		return fn(&gorm.DB{})
 	}

@@ -28,7 +28,8 @@ func newSwipeLearnDayFixture(existing *domain.UserCardFSRS, now time.Time, logge
 	userFSRSRepo := &mockUserCardFSRSRepository{byCardID: byCardID}
 	swipeRepo := &mockSwipeRecordRepoForSwipe{}
 	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
+	uc := NewSwipeUsecase(
+		tx,
 		&mockCardRepository{
 			findResult: &domain.Card{
 				ID:          "card-1",
@@ -40,7 +41,6 @@ func newSwipeLearnDayFixture(existing *domain.UserCardFSRS, now time.Time, logge
 		},
 		swipeRepo,
 		service.NewFSRSScheduler(),
-		tx,
 		userFSRSRepo,
 		logger,
 	)

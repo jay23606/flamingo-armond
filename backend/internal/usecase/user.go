@@ -58,18 +58,17 @@ type UserUsecase interface {
 type userUsecase struct {
 	repo   UserRepository
 	roles  UserRolesRepository
-	tx     txRunner
+	tx     repository.TxRunner
 	logger *slog.Logger
 }
 
-// NewUserUsecase constructs the user profile usecase. db backs the transaction
-// runner that scopes DeleteMyAccount's last-admin guard together with the
-// delete; tests that inject repository fakes may pass nil (see runInTx).
-func NewUserUsecase(db repository.Tx, repo UserRepository, roles UserRolesRepository, logger *slog.Logger) UserUsecase {
+// NewUserUsecase uses tx to keep the last-admin check and account deletion in one transaction.
+// Tests that inject repository fakes may pass a nil runner (see runInTx).
+func NewUserUsecase(tx repository.TxRunner, repo UserRepository, roles UserRolesRepository, logger *slog.Logger) UserUsecase {
 	if logger == nil {
 		panic("usecase: user: logger is required")
 	}
-	return &userUsecase{repo: repo, roles: roles, tx: newTxRunner(db), logger: logger}
+	return &userUsecase{repo: repo, roles: roles, tx: tx, logger: logger}
 }
 
 func (u *userUsecase) Me(ctx context.Context) (*domain.User, error) {

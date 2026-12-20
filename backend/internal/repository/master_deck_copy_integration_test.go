@@ -83,7 +83,7 @@ func newMasterDeckUsecaseForTest(t *testing.T) usecase.CopyMasterToUserUsecase {
 		repository.NewCardRepository(testDB.GORM),
 		repository.NewCardgroupRepository(testDB.GORM),
 		repository.NewUserRoleRepository(testDB.GORM),
-		testDB.GORM,
+		repository.NewTxRunner(testDB.GORM),
 		logger,
 	)
 }
