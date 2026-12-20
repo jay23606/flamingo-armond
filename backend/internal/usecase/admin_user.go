@@ -16,20 +16,6 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// AdminUserConnection is the usecase-level Relay-style page result for
-// AdminUser.List. The resolver wraps it into model.UserConnection. It mirrors
-// the other connection outputs (e.g. CardConnectionOutput): Users holds the raw
-// page rows and StartCur/EndCur carry RAW user ids; the resolver applies
-// cursor.Encode exactly once at the resolver→model boundary.
-type AdminUserConnection struct {
-	Users      []*domain.User
-	TotalCount int64
-	HasNext    bool
-	HasPrev    bool
-	StartCur   string
-	EndCur     string
-}
-
 // AdminEditUserInput captures the atomic admin edit shape. DisplayName and
 // Bio are patch fields; RoleIDs is the final declarative role set.
 type AdminEditUserInput struct {
@@ -55,7 +41,7 @@ type AdminUserUsecase interface {
 		ctx context.Context,
 		first *int,
 		after, search *string,
-	) (*AdminUserConnection, error)
+	) (*Connection[*domain.User], error)
 	Get(ctx context.Context, id string) (*domain.User, error)
 	EditUser(ctx context.Context, id string, input AdminEditUserInput) (AdminEditUserOutcome, error)
 	// DeleteUser permanently deletes the user identified by id and all associated
@@ -147,7 +133,7 @@ func (u *adminUserUsecase) List(
 	ctx context.Context,
 	first *int,
 	after, search *string,
-) (*AdminUserConnection, error) {
+) (*Connection[*domain.User], error) {
 	if _, err := u.adminGate.Require(ctx, "usecase: admin user: check admin"); err != nil {
 		return nil, err
 	}
@@ -176,36 +162,18 @@ func (u *adminUserUsecase) List(
 		afterPtr = &afterID
 	}
 
-	var total int64
-	// afterPresent is the post-decode cursor presence that assemblePage expects
-	// (a malformed cursor errored out above).
-	users, hasNext, hasPrev, err := assemblePage(wantFirst, afterPresent,
-		func(repoFirst int) ([]*domain.User, error) {
-			rows, t, e := u.users.ListPage(ctx, afterPtr, repoFirst, search)
-			if e != nil {
-				if errors.Is(e, repository.ErrCursorNotFound) {
-					return nil, ucerr.NewValidationError("after", "cursor not found")
-				}
-				return nil, wrapInfraErr(e, "usecase: admin user: list")
+	return buildConnection(wantFirst, afterPresent, connectionSpec[*domain.User]{
+		id: func(u *domain.User) string { return string(u.ID) },
+	}, func(repoFirst int) ([]*domain.User, int64, error) {
+		rows, t, e := u.users.ListPage(ctx, afterPtr, repoFirst, search)
+		if e != nil {
+			if errors.Is(e, repository.ErrCursorNotFound) {
+				return nil, 0, ucerr.NewValidationError("after", "cursor not found")
 			}
-			total = t
-			return rows, nil
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	out := &AdminUserConnection{
-		Users:      users,
-		TotalCount: total,
-		HasNext:    hasNext,
-		HasPrev:    hasPrev,
-	}
-	// firstLastCursor returns "","" on an empty page; encodeCursor maps "" to a
-	// nil cursor at the resolver, preserving the absent-cursor empty-page shape.
-	out.StartCur, out.EndCur = firstLastCursor(users, func(u *domain.User) string { return string(u.ID) })
-	return out, nil
+			return nil, 0, wrapInfraErr(e, "usecase: admin user: list")
+		}
+		return rows, t, nil
+	})
 }
 
 // Get returns a single user by id. Missing rows resolve to (nil, nil) so the

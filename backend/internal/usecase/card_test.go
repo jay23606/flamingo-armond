@@ -735,8 +735,8 @@ func TestCardUsecase_ListCardsByCardgroupConnection_DefaultsAndPaging(t *testing
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(out.Cards) != 20 {
-		t.Fatalf("expected 20 cards after trim, got %d", len(out.Cards))
+	if len(out.Items) != 20 {
+		t.Fatalf("expected 20 cards after trim, got %d", len(out.Items))
 	}
 	if !out.HasNext {
 		t.Fatal("expected HasNext=true")
