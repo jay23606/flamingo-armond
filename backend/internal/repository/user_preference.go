@@ -51,7 +51,7 @@ type UserPreferenceRepository interface {
 	// when no row is written — the same sentinel for "cardgroup missing" and
 	// "cardgroup not owned" so the caller cannot probe other users' cardgroups
 	// via error shape.
-	UpsertLastViewedCardgroup(ctx context.Context, userID, cardgroupID string) error
+	UpsertLastViewedCardgroup(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID) error
 	// UpsertLearnDisplayMode upserts userID's learn display mode. The mode string
 	// is the persisted form of a domain.LearnDisplayMode converted via
 	// mode.String() at the usecase call site; unvalidated strings are never passed
@@ -116,7 +116,7 @@ func (r *userPreferenceRepo) FindByUserIDs(ctx context.Context, userIDs []string
 // DELETE on the cardgroup row between the EXISTS check and the actual insert
 // (TOCTOU race) raises Postgres FK violation 23503; the classifier maps it to
 // the same sentinel so both code paths converge.
-func (r *userPreferenceRepo) UpsertLastViewedCardgroup(ctx context.Context, userID, cardgroupID string) error {
+func (r *userPreferenceRepo) UpsertLastViewedCardgroup(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID) error {
 	sql := `INSERT INTO user_preferences (user_id, last_viewed_cardgroup_id, updated_at)
 SELECT ?, ?, now()
 WHERE EXISTS (
@@ -126,7 +126,7 @@ ON CONFLICT (user_id) DO UPDATE
 SET last_viewed_cardgroup_id = EXCLUDED.last_viewed_cardgroup_id,
     updated_at               = EXCLUDED.updated_at`
 
-	res := r.db.WithContext(ctx).Exec(sql, userID, cardgroupID, cardgroupID, userID)
+	res := r.db.WithContext(ctx).Exec(sql, string(userID), string(cardgroupID), string(cardgroupID), string(userID))
 	if res.Error != nil {
 		if classified := classifyUserPreferenceCardgroupFKError(res.Error); classified != nil {
 			return classified
@@ -206,7 +206,7 @@ func toDomainUserPreference(ctx context.Context, logger *slog.Logger, g gormUser
 	}
 	return &domain.UserPreference{
 		UserID:                domain.UserID(g.UserID),
-		LastViewedCardgroupID: g.LastViewedCardgroupID,
+		LastViewedCardgroupID: (*domain.CardgroupID)(g.LastViewedCardgroupID),
 		LearnDisplayMode:      mode,
 		NewCardRatio:          ratio,
 	}

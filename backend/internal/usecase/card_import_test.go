@@ -639,6 +639,67 @@ func TestCardImportUsecase_BadRowsSurfaceAsErrors(t *testing.T) {
 	}
 }
 
+func TestCardImportUsecase_ValidateAndImportRejectNUL(t *testing.T) {
+	t.Parallel()
+	payload := base64.StdEncoding.EncodeToString([]byte("apple " + uniqueBack(1) + "\ndog " + uniqueBack(2) + "\x00bad\ncat " + uniqueBack(3) + "\n"))
+	repo := &mockDictCardRepo{}
+	tx, calls := dictTxRunner()
+	uc := NewCardImportUsecaseWithTx(ownedCardImportCardgroupRepo("user-1"), repo, tx)
+	ctx := authedCtx("user-1")
+	preview, err := uc.Validate(ctx, payload)
+	if err != nil || preview.Valid || len(preview.Errors) != 1 {
+		t.Fatalf("expected one validation failure, got %+v, %v", preview, err)
+	}
+	failure := preview.Errors[0]
+	if failure.Line != 2 || failure.Kind != CardImportErrKindHard || failure.Message != "back contains a character that cannot be saved" {
+		t.Fatalf("unexpected row error: %+v", failure)
+	}
+	_, err = uc.Import(ctx, ImportCardsInput{CardgroupID: "cg-target", Payload: payload})
+	assertValidationError(t, err, "back", failure.Message)
+	if *calls != 0 || repo.upsertCalls != 0 {
+		t.Fatal("invalid row reached the write path")
+	}
+}
+
+func TestCardImportUsecase_ValidateAndImportRejectZeroWidthFront(t *testing.T) {
+	t.Parallel()
+	const front = "\u200b\ufeff"
+	raw := "apple " + uniqueBack(1) + "\n" + front + " " + uniqueBack(2) + "\ncat " + uniqueBack(3) + "\n"
+	payload := base64.StdEncoding.EncodeToString([]byte(raw))
+	repo := &mockDictCardRepo{}
+	tx, calls := dictTxRunner()
+	uc := NewCardImportUsecaseWithTx(ownedCardImportCardgroupRepo("user-1"), repo, tx)
+	// textdic requires a visible first character, so supply the parsed rows
+	// directly to exercise domain validation in both paths.
+	words := []textdic.ParsedWord{
+		{Line: 1, Front: "apple", Back: uniqueBack(1)},
+		{Line: 2, Front: front, Back: uniqueBack(2)},
+		{Line: 3, Front: "cat", Back: uniqueBack(3)},
+	}
+	uc.processCardImport = func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error) {
+		return words, nil, nil
+	}
+	// Import exposes only the field and message, so check the line here.
+	_, violations := validateImportRows(words)
+	if len(violations) != 1 || violations[0].Line != 2 {
+		t.Fatalf("expected one violation on line 2, got %+v", violations)
+	}
+	ctx := authedCtx("user-1")
+	preview, err := uc.Validate(ctx, payload)
+	if err != nil || preview.Valid || len(preview.Errors) != 1 {
+		t.Fatalf("expected one validation failure, got %+v, %v", preview, err)
+	}
+	failure := preview.Errors[0]
+	if failure.Line != 2 || failure.Kind != CardImportErrKindHard || failure.Message != "front is required" {
+		t.Fatalf("unexpected row error: %+v", failure)
+	}
+	_, err = uc.Import(ctx, ImportCardsInput{CardgroupID: "cg-target", Payload: payload})
+	assertValidationError(t, err, "front", failure.Message)
+	if *calls != 0 || repo.upsertCalls != 0 {
+		t.Fatal("invalid row reached the write path")
+	}
+}
+
 // TestCardImportUsecase_OverLengthFrontAbortsAsValidationError covers the
 // construction-time validation now enforced by domain.NewCard: a row whose
 // front exceeds CardTextMax parses cleanly through textdic but cannot be built
