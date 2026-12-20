@@ -54,11 +54,14 @@ const dueCardJoin = "LEFT JOIN user_card_fsrs ucs ON ucs.user_id = ? AND ucs.car
 const reviewOrder = "floor(extract(epoch FROM (?::timestamptz - ucs_last_review)) / 86400) / greatest(ucs_stability, 0.001) ASC, ucs_due ASC, id ASC"
 const newCardOrder = "created_at DESC, position DESC, id DESC"
 
-// findDueCardsOn excludes reviews from the current JST learn day or UTC credit date.
-// Reviews sort by elapsed whole days divided by stability, then by due time and ID.
-// Each inner LIMIT protects reviews from a backlog of new cards and bounds the
-// rows numbered per window. UNION ALL provides no ordering guarantee, so the
-// outer ORDER BY returns up to 2*limit rows in review order followed by new cards.
+// findDueCardsOn enforces JST learn-day exclusion and UTC-date scheduling credit via last_review guards.
+// Reviews require due < DueBefore (exclusive JST day end) and sort by floor(elapsed days)/stability ASC, then due and ID.
+// In go-fsrs, parameters.go:ForgettingCurve and arithmetic.go:decayAndFactor make retrievability R decrease with t/S.
+// steps.go:dateDiffRaw floors elapsed days, and arithmetic.go:constrainStability clamps stability.
+// Each window has an inner LIMIT so a backlog of new cards cannot displace reviews.
+// Only rows within each limit are numbered. UNION ALL guarantees no order, so the outer ORDER BY
+// puts reviews first, followed by the newest-added cards. The result contains up to 2*limit rows.
+// OrderingPolicy interleaves the two kinds without reordering either.
 func findDueCardsOn(db *gorm.DB, userID, cardgroupID string, window domain.LearnWindow, limit int) ([]domain.DueCard, error) {
 	userID = coalesceUserIDForJoin(userID)
 	if limit <= 0 {
