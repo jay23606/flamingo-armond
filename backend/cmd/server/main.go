@@ -219,6 +219,7 @@ func buildNotionIntegration(
 
 func newGraphQLServer(r *resolver.Resolver, introspectionEnabled bool) *handler.Server {
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: r}))
+	srv.SetQueryCache(newQueryCache())
 	srv.AddTransport(transport.Options{})
 	srv.AddTransport(transport.POST{
 		ResponseHeaders: http.Header{
