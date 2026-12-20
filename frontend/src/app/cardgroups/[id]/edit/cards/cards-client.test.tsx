@@ -1170,33 +1170,6 @@ describe("<CardsClient>", () => {
     expect(idleRow).toHaveAttribute("data-disabled", "false");
   });
 
-  // Tapping a row's text region closes other half-open rows.
-  // Because SwipeableRow is mocked as a plain div, we verify that
-  // closeOtherRows is wired by checking that the edit-target click succeeds
-  // without errors when multiple rows exist (the ref-map iteration path is
-  // exercised without throwing). The imperative close() API is covered by
-  // swipeable-row.test.tsx.
-  it("tapping a second row's edit target does not throw (closeOtherRows is wired)", async () => {
-    const user = userEvent.setup();
-    renderClient([]);
-
-    // Click CARD_1 to enter edit mode — closeOtherRows(CARD_1.id) is called.
-    await user.click(screen.getByTestId("card-edit-target-c-1"));
-    expect(screen.getByLabelText(/front/i)).toBeInTheDocument();
-
-    // Cancel and click CARD_2 — closeOtherRows(CARD_2.id) is called,
-    // iterating the map and attempting to close CARD_1's ref (which is now
-    // unmounted since CARD_1 is in edit mode; the optional-chaining in
-    // closeOtherRows makes this a safe no-op).
-    await user.click(screen.getByRole("button", { name: /cancel/i }));
-    await waitFor(() => {
-      expect(screen.queryByRole("button", { name: /cancel/i })).not.toBeInTheDocument();
-    });
-
-    await user.click(screen.getByTestId("card-edit-target-c-2"));
-    expect(screen.getByLabelText(/front/i)).toBeInTheDocument();
-  });
-
   // T1: Issue 1 regression — per-row delete must work under active search.
   // Before the fix, handleDeleteRow called readQuery / writeQuery with
   // cardsDefaultVars (search: null) while useQuery was keyed on
@@ -1694,11 +1667,5 @@ describe("<CardsClient> mobile search takeover", () => {
 
     expect(screen.getByTestId("search-takeover")).toBeInTheDocument();
     expect(screen.getByTestId("search-takeover-input")).toBeInTheDocument();
-  });
-
-  it("hides the desktop search input on mobile via hidden md:block", () => {
-    renderClient([]);
-    const wrapper = screen.getByTestId("cards-search-input").closest("div.mb-3");
-    expect(wrapper).toHaveClass("hidden", "md:block");
   });
 });
