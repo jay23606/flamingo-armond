@@ -1,14 +1,5 @@
 // @vitest-environment happy-dom
-/**
- * Tests for <CardgroupPickerSheet>.
- *
- * The component renders a Radix Sheet (portal-based) that queries
- * MyCardgroupsConnectionQuery via Apollo useQuery, skipping the query while
- * closed. Tests use MockedProvider from @apollo/client/testing.
- *
- * Use installApolloMockLeakSpy in every MockedProvider test to catch
- * unexpected pagination requests.
- */
+// Use installApolloMockLeakSpy in every MockedProvider test to catch unexpected pagination requests.
 import type { MockedResponse } from "@apollo/client/testing";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -24,19 +15,11 @@ import {
 import enMessages from "../../../messages/en.json";
 import CardgroupPickerSheet from "./cardgroup-picker-sheet";
 
-// ---------------------------------------------------------------------------
-// Module mocks
-// ---------------------------------------------------------------------------
-
 vi.mock("next/link", () => ({
   default: ({ children, ...rest }: { children: React.ReactNode; [key: string]: unknown }) => (
     <a {...rest}>{children}</a>
   ),
 }));
-
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
 
 const CG_1 = {
   __typename: "Cardgroup" as const,
@@ -87,10 +70,6 @@ function baseMocks(cardgroups: (typeof CG_1)[]): MockedResponse[] {
   ];
 }
 
-// ---------------------------------------------------------------------------
-// Render helper
-// ---------------------------------------------------------------------------
-
 type SheetProps = {
   open?: boolean;
   selectedId?: string | null;
@@ -124,10 +103,6 @@ function renderSheet({
   return { onOpenChange, onSelect };
 }
 
-// ---------------------------------------------------------------------------
-// Leak guard — installed per-test in beforeEach, asserted in afterEach
-// ---------------------------------------------------------------------------
-
 let leakSpy: ApolloMockLeakSpyResult;
 
 beforeEach(() => {
@@ -139,20 +114,13 @@ afterEach(() => {
   leakSpy.teardown();
 });
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("<CardgroupPickerSheet>", () => {
-  // S1: closed sheet skips the query entirely — no mock entries consumed.
   it("does not fire the query when open=false", () => {
     renderSheet({ open: false, mocks: [] });
-    // No mocked responses means any accidental query would trigger a leak warning
-    // that our afterEach spy would catch. No assertions needed beyond a clean teardown.
+    // The leak spy catches any unexpected query because no responses are mocked.
     expect(screen.queryByText("Select cardgroup")).toBeNull();
   });
 
-  // S2: loading indicator visible while the mocked response is pending.
   it("shows a loading indicator while the query is in flight", async () => {
     renderSheet({
       mocks: [
@@ -167,13 +135,10 @@ describe("<CardgroupPickerSheet>", () => {
       ],
     });
 
-    // Radix Sheet renders the portal content when open=true.
-    // While the query is pending (delay: Infinity), Apollo sets loading=true.
     const loading = await screen.findByText(/loading/i);
     expect(loading).toBeInTheDocument();
   });
 
-  // S3: error state shows a message and a Retry button.
   it("shows error message and Retry button when the query fails", async () => {
     const errorMock: MockedResponse = {
       request: { query: MyCardgroupsConnectionDocument, variables: { first: PICKER_PAGE_SIZE } },
@@ -186,12 +151,9 @@ describe("<CardgroupPickerSheet>", () => {
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
   });
 
-  // S12: clicking Retry triggers a refetch — error UI replaced by loaded list.
   it("clicking Retry triggers a refetch and shows the cardgroup list on success", async () => {
     const user = userEvent.setup();
 
-    // Two mock entries for the same query: first errors, second succeeds.
-    // MockedProvider consumes entries in order; the refetch consumes the second.
     const retryMocks: MockedResponse[] = [
       {
         request: { query: MyCardgroupsConnectionDocument, variables: { first: PICKER_PAGE_SIZE } },
@@ -205,24 +167,19 @@ describe("<CardgroupPickerSheet>", () => {
 
     renderSheet({ mocks: retryMocks });
 
-    // Wait for the error state to appear.
     expect(await screen.findByText(/failed to load cardgroups/i)).toBeInTheDocument();
 
     const retryButton = screen.getByRole("button", { name: /retry/i });
 
-    // Click Retry — this fires refetch(), consuming the second mock.
     await user.click(retryButton);
 
-    // After the refetch resolves, the cardgroup list must be rendered.
     expect(await screen.findByText("Spanish Vocab")).toBeInTheDocument();
     expect(screen.getByText("Japanese Kanji")).toBeInTheDocument();
   });
 
-  // S13: Retry that fails again warns once — rejection is caught and logged.
   it("S13: Retry that fails again warns once", async () => {
     const user = userEvent.setup();
 
-    // Two mock entries that both error: initial load fails, refetch also fails.
     const doubleErrorMocks: MockedResponse[] = [
       {
         request: { query: MyCardgroupsConnectionDocument, variables: { first: PICKER_PAGE_SIZE } },
@@ -234,20 +191,16 @@ describe("<CardgroupPickerSheet>", () => {
       },
     ];
 
-    // Outer spy layered AFTER the leak spy (LIFO restore: outer first, then leak).
-    // No mockImplementation — calls flow through to the leak spy.
+    // Calls must flow through to the leak spy, and spies must be restored in LIFO order.
     const consoleWarnSpy = vi.spyOn(console, "warn");
 
     try {
       renderSheet({ mocks: doubleErrorMocks });
 
-      // Wait for the initial error state.
       expect(await screen.findByText(/failed to load cardgroups/i)).toBeInTheDocument();
 
-      // Click Retry — refetch fires and also errors.
       await user.click(screen.getByRole("button", { name: /retry/i }));
 
-      // The .catch handler must have logged a warn with our scope tag.
       await waitFor(() => {
         expect(consoleWarnSpy).toHaveBeenCalledWith(
           "[cardgroup-picker-sheet] refetch failed",
@@ -257,15 +210,12 @@ describe("<CardgroupPickerSheet>", () => {
         );
       });
 
-      // Error UI is still visible after the second failure.
       expect(screen.getByText(/failed to load cardgroups/i)).toBeInTheDocument();
     } finally {
-      // Restore outer spy first (LIFO), then leak spy teardown happens in afterEach.
       consoleWarnSpy.mockRestore();
     }
   });
 
-  // S4: success state renders the list of cardgroup names.
   it("renders all cardgroup names on successful load", async () => {
     renderSheet({ mocks: baseMocks([CG_1, CG_2, CG_3]) });
 
@@ -274,7 +224,6 @@ describe("<CardgroupPickerSheet>", () => {
     expect(screen.getByText("French Phrases")).toBeInTheDocument();
   });
 
-  // S5: the row matching selectedId shows the Check icon (aria-pressed=true).
   it("marks the selected cardgroup row as pressed", async () => {
     renderSheet({ mocks: baseMocks([CG_1, CG_2]), selectedId: "cg-1" });
 
@@ -287,8 +236,6 @@ describe("<CardgroupPickerSheet>", () => {
     expect(unselectedBtn).toHaveAttribute("aria-pressed", "false");
   });
 
-  // S6: clicking a non-selected row calls onSelect with the cardgroup id and
-  //     triggers onOpenChange(false).
   it("calls onSelect and closes the sheet when a row is clicked", async () => {
     const user = userEvent.setup();
     const { onSelect, onOpenChange } = renderSheet({
@@ -304,29 +251,23 @@ describe("<CardgroupPickerSheet>", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  // S7: empty state — no cardgroups shows friendly text; the standalone CTA is gone.
   it("shows empty-state copy and the inline create link when the connection is empty", async () => {
     renderSheet({ mocks: baseMocks([]) });
 
     expect(await screen.findByText(/don't have any cardgroups yet/i)).toBeInTheDocument();
 
-    // The inline "Create new cardgroup…" link must also be present.
     expect(screen.getByRole("link", { name: /create new cardgroup/i })).toBeInTheDocument();
   });
 
-  // S8: sheet title is rendered (accessibility sanity check for aria-labelledby).
   it("renders the 'Select cardgroup' sheet title when open", async () => {
     renderSheet({ mocks: baseMocks([CG_1]) });
 
-    // SheetTitle renders a heading labelling the dialog.
     await waitFor(() => {
       expect(screen.getByText("Select cardgroup")).toBeInTheDocument();
     });
-    // The sr-only SheetDescription resolves through the Cardgroups catalog.
     expect(screen.getByText("Choose the cardgroup for this card.")).toBeInTheDocument();
   });
 
-  // S9: "Create new cardgroup…" link is present even when there are existing cardgroups.
   it("shows the inline create link when the connection is non-empty", async () => {
     renderSheet({ mocks: baseMocks([CG_1, CG_2]) });
 
@@ -335,7 +276,6 @@ describe("<CardgroupPickerSheet>", () => {
     expect(screen.getByRole("link", { name: /create new cardgroup/i })).toBeInTheDocument();
   });
 
-  // S10: the inline create link's href encodes createReturnTo as the returnTo query parameter.
   it("builds the create link href with the encoded createReturnTo value", async () => {
     renderSheet({ mocks: baseMocks([CG_1]), createReturnTo: "/cards/new" });
 
@@ -346,11 +286,9 @@ describe("<CardgroupPickerSheet>", () => {
       "href",
       `/cardgroups/new?returnTo=${encodeURIComponent("/cards/new")}`,
     );
-    // Explicit suffix check per spec: createReturnTo="/cards/new" → %2Fcards%2Fnew
     expect(link.getAttribute("href")).toContain("%2Fcards%2Fnew");
   });
 
-  // S14: Null myCardgroupsConnection in the server response emits a console.warn
   it("warns when myCardgroupsConnection arrives null from the server", async () => {
     const nullConnectionMock: MockedResponse = {
       request: { query: MyCardgroupsConnectionDocument, variables: { first: PICKER_PAGE_SIZE } },
@@ -375,7 +313,6 @@ describe("<CardgroupPickerSheet>", () => {
     }
   });
 
-  // S11: clicking the inline create link calls onOpenChange(false).
   it("calls onOpenChange(false) when the inline create link is clicked", async () => {
     const user = userEvent.setup();
     const { onOpenChange } = renderSheet({ mocks: baseMocks([CG_1]) });

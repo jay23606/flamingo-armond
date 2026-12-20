@@ -69,7 +69,6 @@ describe("<AddCardSheetContent>", () => {
     const user = userEvent.setup();
     const { props } = renderContent();
 
-    // Mounts clean.
     expect(props.onDirtyChange).toHaveBeenLastCalledWith(false);
 
     await user.type(screen.getByRole("textbox", { name: /front/i }), "Hello");

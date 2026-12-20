@@ -77,7 +77,6 @@ describe("<ListingPageShell>", () => {
 
     const pill = screen.getByText("42 total");
     expect(pill.tagName).toBe("SPAN");
-    // The bare number is replaced by the label, not shown alongside it.
     expect(screen.queryByText("42")).toBeNull();
   });
 

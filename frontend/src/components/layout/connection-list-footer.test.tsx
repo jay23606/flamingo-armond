@@ -28,7 +28,6 @@ describe("<ConnectionListFooter>", () => {
     const sentinel = screen.getByTestId("demo-sentinel");
     expect(sentinel).toBeInTheDocument();
     expect(sentinel).toHaveAttribute("aria-hidden", "true");
-    // The observer attaches via the ref, so the ref must resolve to the node.
     expect(sentinelRef.current).toBe(sentinel);
   });
 

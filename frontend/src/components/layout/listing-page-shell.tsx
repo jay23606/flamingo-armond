@@ -1,40 +1,15 @@
 import type { ReactNode } from "react";
 
 interface ListingPageShellProps {
-  /** Page title. Centered on mobile, left-aligned on desktop. */
   title: ReactNode;
-  /** Optional total count rendered as a neutral pill: below the title on mobile, inline to its right on desktop. */
   count?: number;
-  /** Optional fully-formatted, localized label rendered inside the count pill (e.g. "14 total"). Falls back to the bare `count` number when omitted. */
   countLabel?: ReactNode;
-  /** Optional supporting copy under the title. */
   description?: ReactNode;
-  /** Optional CTA cluster (desktop create button etc.): below the title on mobile, on the trailing edge of the header row on desktop. */
   primaryActions?: ReactNode;
-  /** Optional toolbar slot rendered between the header row and the content. */
   toolbar?: ReactNode;
-  /** Main content (table, list, grid). */
   children: ReactNode;
 }
 
-/**
- * Shared shell for listing pages (admin, cardgroups, or any similar page).
- *
- * The header is responsive:
- *  - Mobile (`< md`): a centered column — title, then the `(N)` count under it.
- *    The create button is hidden here (mobile creates via the top-bar `+`).
- *  - Desktop (`>= md`): a `justify-between` row — title with the `(N)` count
- *    inline to its right on the leading edge, `primaryActions` on the trailing
- *    edge. Mirrors the shadcn-admin Tasks/Users `<Main>` header shape.
- *
- * The optional toolbar slot (search/filter input) and the page body sit below
- * the header in both layouts. Padding matches the existing `p-8` adopted across
- * listing pages after the max-width removal, so this shell stays liquid.
- *
- * Intentionally unaware of authorization — admin gating lives in
- * `app/admin/layout.tsx`. ListingPageShell is reusable from any listing page
- * (admin or not) that wants the same header + toolbar geometry.
- */
 export function ListingPageShell({
   title,
   count,

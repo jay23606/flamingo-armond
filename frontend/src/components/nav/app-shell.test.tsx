@@ -6,7 +6,6 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import enMessages from "../../../messages/en.json";
 import jaMessages from "../../../messages/ja.json";
 
-// Mock next/link so it renders a plain <a> in jsdom.
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -16,10 +15,6 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// Mock next/navigation — GlobalRail calls usePathname for active-state resolution.
-// LogoDrawer calls useSheetSearchParam() → useSearchParams(); return an empty
-// URLSearchParams so AppShell tests that do not exercise sheet behaviour remain
-// unaffected.
 const mockUsePathname = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(() => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() })),
@@ -27,7 +22,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-// LogoutButton reaches into Supabase. Stub it to keep the test self-contained.
 vi.mock("./logout-button", () => ({
   LogoutButton: () => (
     <button type="button" data-testid="logout-button">
@@ -44,9 +38,6 @@ import { AppShell } from "./app-shell";
 
 const SIGNED_IN_USER = { email: "shell-user@example.com" };
 
-// jsdom does not implement matchMedia; SidebarProvider calls useIsMobile on
-// mount. Provide a minimal stub that reports non-mobile so the desktop rail
-// layout is exercised by default.
 beforeEach(() => {
   Object.defineProperty(window, "matchMedia", {
     writable: true,
@@ -78,7 +69,6 @@ describe("<AppShell>", () => {
         </AppShell>,
       );
 
-      // Both containers are in the DOM; responsive visibility is class-based.
       const railContainer = screen.getByTestId("rail-container");
       expect(railContainer).toBeInTheDocument();
       expect(railContainer.className).toContain("hidden");
@@ -135,8 +125,6 @@ describe("<AppShell>", () => {
         </AppShell>,
       );
 
-      // The mobile menu trigger uses a Settings icon with aria-label "Open menu".
-      // This assertion guards that the trigger is always present in the mobile header.
       expect(screen.getByRole("button", { name: /^open menu$/i })).toBeInTheDocument();
     });
   });
@@ -149,8 +137,6 @@ describe("<AppShell>", () => {
         </AppShell>,
       );
 
-      // The rail footer legitimately shows the email; scope this assertion to the
-      // mobile-header only, which must not render any email text.
       const mobileHeader = screen.getByTestId("mobile-header");
       expect(within(mobileHeader).queryByText(/@/)).toBeNull();
     });
@@ -165,17 +151,14 @@ describe("<AppShell>", () => {
         </AppShell>,
       );
 
-      // No email text in the mobile header.
       const mobileHeader = screen.getByTestId("mobile-header");
       expect(mobileHeader).not.toHaveTextContent("@");
 
-      // Rail shows no authenticated nav links for anonymous users.
       expect(screen.queryByRole("link", { name: /cardgroups/i })).toBeNull();
       expect(screen.queryByRole("link", { name: /profile/i })).toBeNull();
       expect(screen.queryByRole("link", { name: /admin/i })).toBeNull();
       expect(screen.queryByRole("link", { name: /settings/i })).toBeNull();
 
-      // Anonymous users see a Sign in CTA (in the rail footer).
       expect(screen.getByRole("link", { name: /sign in/i })).toBeInTheDocument();
     });
   });
@@ -189,8 +172,6 @@ describe("<AppShell>", () => {
         </AppShell>,
       );
 
-      // The parent-level /login guard suppresses the Sign in link in the rail
-      // footer and the drawer body — no Sign in link should be mounted anywhere.
       expect(screen.queryAllByRole("link", { name: /sign in/i })).toHaveLength(0);
     });
   });
@@ -216,13 +197,7 @@ describe("<AppShell>", () => {
         </AppShell>,
       );
 
-      // The content column is a flex child of the SidebarProvider row. Without
-      // min-w-0 its min-width defaults to `auto` (content-based), so a long
-      // unbreakable token on any page forces the column wider than the viewport
-      // and `truncate`/`break-words` cannot clamp — the whole page overflows
-      // horizontally. This guards that the load-bearing min-w-0 stays in place.
-      // jsdom has no layout engine, so the class (not a measured width) is the
-      // assertion. The column is the parent of the mobile header.
+      // The test environment has no layout engine, so assert the class instead of measured width.
       const contentColumn = screen.getByTestId("mobile-header").parentElement;
       expect(contentColumn).not.toBeNull();
       expect(contentColumn?.className).toContain("min-w-0");
@@ -238,7 +213,6 @@ describe("<AppShell>", () => {
         </AppShell>,
       );
 
-      // The rail container (always in DOM) must have all admin sub-links.
       const railContainer = screen.getByTestId("rail-container");
       expect(railContainer.querySelector("a[href='/admin/users']")).not.toBeNull();
       expect(railContainer.querySelector("a[href='/admin/roles']")).not.toBeNull();
@@ -253,12 +227,9 @@ describe("<AppShell>", () => {
         </AppShell>,
       );
 
-      // Open the drawer so drawer links enter the DOM.
       const drawerTrigger = screen.getByRole("button", { name: /^open menu$/i });
       await user.click(drawerTrigger);
 
-      // The drawer body must have all admin sub-links (portaled into
-      // document.body by the Sheet component — use screen to search the full document).
       expect(screen.getByRole("link", { name: /users/i })).toHaveAttribute("href", "/admin/users");
       expect(screen.getByRole("link", { name: /roles/i })).toHaveAttribute("href", "/admin/roles");
     });
