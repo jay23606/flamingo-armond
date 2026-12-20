@@ -228,10 +228,10 @@ describe("AdminUserProfileSheet", () => {
     });
   });
 
-  it("sends a U+FEFF display name like Go strings.TrimSpace, not native trim", async () => {
+  it("preserves leading U+FEFF in a display name like Go strings.TrimSpace, not native trim", async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
-    // The mock only matches U+FEFF; native .trim() would send "" and never resolve it.
+    // Native .trim() would send "a" and miss the mock.
     const mocks = [
       {
         request: {
@@ -239,7 +239,7 @@ describe("AdminUserProfileSheet", () => {
           variables: {
             id: "u-1",
             expectedVersion: 41,
-            displayName: "\uFEFF",
+            displayName: "\uFEFFa",
             bio: "bio text",
             roleIds: [ADMIN_ROLE.id],
           },
@@ -251,7 +251,7 @@ describe("AdminUserProfileSheet", () => {
     renderSheet({ mocks, onSaved });
 
     await user.clear(screen.getByLabelText(/display name/i));
-    await user.type(screen.getByLabelText(/display name/i), "\uFEFF");
+    await user.type(screen.getByLabelText(/display name/i), "\uFEFFa");
     await user.click(screen.getByRole("button", { name: /save changes/i }));
 
     await waitFor(() => {

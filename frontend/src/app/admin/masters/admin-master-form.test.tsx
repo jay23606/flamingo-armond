@@ -57,11 +57,11 @@ describe("AdminMasterForm", () => {
     const submit = vi.fn().mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderWithIntl(<AdminMasterForm mode="create" submitting={false} submit={submit} />);
-    await user.type(screen.getByTestId("master-field-name"), "\uFEFF");
+    await user.type(screen.getByTestId("master-field-name"), "\uFEFFa");
     await user.type(screen.getByTestId("master-field-description"), "\u0085");
     await user.click(screen.getByTestId("master-form-submit"));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
-    expect(submit.mock.calls[0]?.[0]).toMatchObject({ name: "\uFEFF", description: null });
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({ name: "\uFEFFa", description: null });
   });
 
   it("blocks submit when sortOrder is not a whole number", async () => {

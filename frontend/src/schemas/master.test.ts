@@ -8,6 +8,12 @@ const INT32_MIN = -(2n ** 31n);
 const INT32_MAX = 2n ** 31n - 1n;
 
 describe("masterNameSchema", () => {
+  it("rejects NUL in name", () => {
+    expect(() => masterNameSchema.parse("a\0b")).toThrow(
+      "name contains a character that cannot be saved",
+    );
+  });
+
   it(`accepts 1..${CARDGROUP_NAME_MAX} graphemes after Go TrimSpace and outputs the trimmed name (property)`, () => {
     assertBoundedTextLaw(
       (name) => masterNameSchema.safeParse(name),
@@ -24,14 +30,18 @@ describe("masterNameSchema", () => {
     expect(masterNameSchema.safeParse("\u0085").success).toBe(false);
   });
 
-  it("accepts a name of only U+FEFF", () => {
-    const r = masterNameSchema.safeParse("\uFEFF");
-    expect(r.success).toBe(true);
-    if (r.success) expect(r.data).toBe("\uFEFF");
+  it("requires visible text for a name of only U+FEFF", () => {
+    expect(() => masterNameSchema.parse("\uFEFF")).toThrow("name is required");
   });
 });
 
 describe("masterDescriptionSchema", () => {
+  it("rejects NUL in description", () => {
+    expect(() => masterDescriptionSchema.parse("a\0b")).toThrow(
+      "description contains a character that cannot be saved",
+    );
+  });
+
   it(`accepts 0..${DESCRIPTION_MAX} graphemes after Go TrimSpace and outputs the trimmed text (property)`, () => {
     assertBoundedTextLaw(
       (description) => masterDescriptionSchema.safeParse(description),
@@ -41,6 +51,10 @@ describe("masterDescriptionSchema", () => {
         tooLong: `description must be at most ${DESCRIPTION_MAX} characters`,
       },
     );
+  });
+
+  it("preserves an invisible description", () => {
+    expect(masterDescriptionSchema.parse("\u200B")).toBe("\u200B");
   });
 
   it("counts description graphemes after Go trim", () => {

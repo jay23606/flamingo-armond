@@ -8,10 +8,9 @@ describe("roleSchema", () => {
     if (result.success) expect(result.data.name).toBe("editor");
   });
 
-  it("maps U+0130 to i like Go strings.ToLower", () => {
+  it("rejects U+0130 before lowercasing", () => {
     const result = roleSchema.safeParse({ name: "ADM\u0130N" });
-    expect(result.success).toBe(true);
-    if (result.success) expect(result.data.name).toBe("admin");
+    expect(result.success).toBe(false);
   });
 
   it("rejects an empty name after trim", () => {
@@ -27,8 +26,8 @@ describe("roleSchema", () => {
     expect(roleSchema.safeParse({ name: "a".repeat(50) }).success).toBe(true);
   });
 
-  it("rejects characters outside [a-z0-9_-]", () => {
-    for (const name of ["a b", "\uFEFFa"]) {
+  it("rejects characters outside [A-Za-z0-9_-]", () => {
+    for (const name of ["a b", "\uFEFFa", "a\0b"]) {
       const result = roleSchema.safeParse({ name });
       expect(result.success).toBe(false);
       if (!result.success) {
