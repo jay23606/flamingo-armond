@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { trimLikeGo } from "./go-text";
+import { hasVisibleText, isStorableText, trimLikeGo } from "./go-text";
 import { graphemeCount } from "./grapheme";
 import { CARD_TEXT_MAX } from "./limits";
 
@@ -8,7 +8,8 @@ const cardSideSchema = (fieldName: string) =>
   z
     .string()
     .overwrite(trimLikeGo)
-    .refine((s) => graphemeCount(s) >= 1, { message: `${fieldName} is required` })
+    .refine(hasVisibleText, { message: `${fieldName} is required` })
+    .refine(isStorableText, { message: `${fieldName} contains a character that cannot be saved` })
     .refine((s) => graphemeCount(s) <= CARD_TEXT_MAX, {
       message: `${fieldName} must be at most ${CARD_TEXT_MAX} characters`,
     });

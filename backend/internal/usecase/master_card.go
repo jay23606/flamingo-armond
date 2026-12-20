@@ -21,13 +21,13 @@ import (
 type MasterCardUsecase interface {
 	// ListMasterCards paginates a master deck's cards with Relay-style
 	// forward-only (first/after) cursors. Admin-only.
-	ListMasterCards(ctx context.Context, in MasterCardConnectionInput) (*MasterCardConnectionOutput, error)
+	ListMasterCards(ctx context.Context, in MasterCardConnectionInput) (*Connection[*domain.MasterCard], error)
 	// ListPublicMasterCards paginates a PUBLISHED master deck's cards for any
 	// authenticated caller (no admin gate). The deck must be catalog-visible
 	// (published AND non-empty) — a DRAFT, card-less or unknown id is rejected as a
 	// validation error on "masterCardgroupId" (non-disclosure gate). Anonymous
 	// callers receive UNAUTHENTICATED.
-	ListPublicMasterCards(ctx context.Context, in MasterCardConnectionInput) (*MasterCardConnectionOutput, error)
+	ListPublicMasterCards(ctx context.Context, in MasterCardConnectionInput) (*Connection[*domain.MasterCard], error)
 	// CreateMasterCard persists a new master card. Admin-only. A duplicate
 	// (case-insensitive) front is returned as data via the outcome's Duplicate
 	// field, not as an error.
@@ -59,28 +59,6 @@ type MasterCardConnectionInput struct {
 	// Search is optional; nil disables the filter. The usecase normalizes
 	// whitespace-only strings to nil before reaching the repository.
 	Search *string
-}
-
-// MasterCardConnectionOutput is the usecase-level page result. The resolver
-// wraps it into a model.MasterCardConnection.
-//
-// Ordering and OrderKeys exist so the resolver can emit v2 cursors: the
-// master-card listing orders by the position column, which an admin batch
-// import rewrites for every conflicting row, so a cursor that carried only an
-// id would move whenever the row it points at is repositioned. Ordering is the
-// fixed (orderBy, direction) this page was served under; OrderKeys maps each
-// returned master card id to the serialized position it held at serve time.
-// Both are consumed only at the resolver→model boundary — the output itself
-// still carries RAW ids, never pre-encoded cursors.
-type MasterCardConnectionOutput struct {
-	Cards      []*domain.MasterCard
-	TotalCount int64
-	HasNext    bool
-	HasPrev    bool
-	StartCur   string
-	EndCur     string
-	Ordering   PageOrdering
-	OrderKeys  map[string]string
 }
 
 // masterCardRepoForMasterCard is the narrow consumer interface for master-card
@@ -400,7 +378,7 @@ func (u *masterCardUsecase) ImportMasterCards(ctx context.Context, in ImportMast
 // short-circuit so a totalCount-only request still observes the real count.
 func (u *masterCardUsecase) ListMasterCards(
 	ctx context.Context, in MasterCardConnectionInput,
-) (*MasterCardConnectionOutput, error) {
+) (*Connection[*domain.MasterCard], error) {
 	return u.listMasterCardsCore(ctx, in, "usecase: master card: list", func(ctx context.Context) error {
 		_, err := u.adminGate.Require(ctx, "usecase: master card: list")
 		return err
@@ -411,11 +389,11 @@ func (u *masterCardUsecase) ListMasterCards(
 // authenticated caller (no admin gate). The body from the page assembly onward
 // mirrors ListMasterCards; only the gate differs — the admin gate is replaced by
 // an authentication check plus the catalog-visibility gate (published AND
-// non-empty). totalCount is the search-aware count captured inside the
-// assemblePage closure (same as the admin path).
+// non-empty). totalCount is the search-aware count the shared listing core
+// returns through buildConnection (same as the admin path).
 func (u *masterCardUsecase) ListPublicMasterCards(
 	ctx context.Context, in MasterCardConnectionInput,
-) (*MasterCardConnectionOutput, error) {
+) (*Connection[*domain.MasterCard], error) {
 	return u.listMasterCardsCore(ctx, in, "usecase: master card: public list", func(ctx context.Context) error {
 		if err := requireCallerSub(auth.UserFrom(ctx)); err != nil {
 			return err
@@ -438,7 +416,7 @@ func (u *masterCardUsecase) ListPublicMasterCards(
 // shared helpers take the caller prefix as an argument, never hardcode it).
 func (u *masterCardUsecase) listMasterCardsCore(
 	ctx context.Context, in MasterCardConnectionInput, opPrefix string, authorize func(context.Context) error,
-) (*MasterCardConnectionOutput, error) {
+) (*Connection[*domain.MasterCard], error) {
 	if err := authorize(ctx); err != nil {
 		return nil, err
 	}
@@ -458,48 +436,24 @@ func (u *masterCardUsecase) listMasterCardsCore(
 	// relies on this invariant.
 	search := normalizeSearch(in.Search)
 
-	// totalCount is the search-aware count returned by FindPageByMasterCardgroup
-	// (captured inside the assemblePage closure). The repository computes it
-	// before its own no-rows short-circuit, so a totalCount-only request
-	// (first==0) still observes the real, search-filtered count.
-	var total int64
-	cards, hasNext, hasPrev, err := assemblePage(first, after != nil,
-		func(want int) ([]*domain.MasterCard, error) {
-			rows, t, e := u.masterCardRepo.FindPageByMasterCardgroup(
-				ctx, in.MasterCardgroupID, after, want, search,
-			)
-			if e != nil {
-				return nil, wrapInfraErr(e, opPrefix+": find page")
-			}
-			total = t
-			return rows, nil
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// OrderKeys snapshots the ordering column of every row in this page so the
-	// resolver can embed it in the cursor it emits. Capturing it here — rather
-	// than re-reading the row when the cursor comes back — is what makes the
-	// bookmark survive a repositioning of the boundary row.
-	// StartCur / EndCur carry the RAW node id; the resolver's connection layer
-	// applies the cursor encoder once. Encoding here would double-encode.
-	out := &MasterCardConnectionOutput{
-		TotalCount: total,
-		HasNext:    hasNext,
-		HasPrev:    hasPrev,
-		Cards:      cards,
-		Ordering:   masterCardOrdering,
-		OrderKeys: orderKeysOf(cards, func(card *domain.MasterCard) (id, key string, ok bool) {
+	return buildConnection(first, after != nil, connectionSpec[*domain.MasterCard]{
+		ordering: masterCardOrdering,
+		id:       func(c *domain.MasterCard) string { return c.ID },
+		orderKey: func(card *domain.MasterCard) (id, key string, ok bool) {
 			if card == nil {
 				return "", "", false
 			}
 			return card.ID, masterCardOrderKey(card), true
-		}),
-	}
-	out.StartCur, out.EndCur = firstLastCursor(cards, func(c *domain.MasterCard) string { return c.ID })
-	return out, nil
+		},
+	}, func(want int) ([]*domain.MasterCard, int64, error) {
+		rows, t, e := u.masterCardRepo.FindPageByMasterCardgroup(
+			ctx, in.MasterCardgroupID, after, want, search,
+		)
+		if e != nil {
+			return nil, 0, wrapInfraErr(e, opPrefix+": find page")
+		}
+		return rows, t, nil
+	})
 }
 
 // masterCardOrderKey serializes one master card's position for embedding in a

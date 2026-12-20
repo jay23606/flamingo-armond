@@ -153,7 +153,6 @@ func (r *appRepos) loaderDeps() loaderDeps {
 // when notion sync is disabled.
 func buildResolver(
 	repos *appRepos,
-	authSvc *auth.Service,
 	adminGate *usecase.AdminGate,
 	logger *slog.Logger,
 	notionEnv notionsync.EnvConfig,
@@ -161,7 +160,7 @@ func buildResolver(
 	pingToken string,
 ) (*resolver.Resolver, *ping.Handler, *notionsync.Handler, error) {
 	masterDeckUC := usecase.NewMasterDeckUsecase(repos.masterCardgroup, repos.masterCard, repos.card, repos.cardgroup, repos.userRole, repos.gorm, logger)
-	userUC := usecase.NewUserUsecase(repos.gorm, repos.user, repos.userRole, authSvc, logger)
+	userUC := usecase.NewUserUsecase(repos.gorm, repos.user, repos.userRole, logger)
 	cardgroupUC := usecase.NewCardgroupUsecase(repos.gorm, repos.cardgroup, repos.userRole)
 	learnUC := usecase.NewLearnUsecase(repos.card, repos.cardgroup, repos.userPreference, service.NewOrderingPolicy(), 0, 0, nil)
 	swipeUC := usecase.NewSwipeUsecase(repos.gorm, repos.card, repos.cardgroup, repos.swipeRecord, service.NewFSRSScheduler(), repos.userCardFSRS, logger)
@@ -267,7 +266,9 @@ func newRouter(
 	// exceed the cap.
 	e.Use(middleware.BodyLimit(queryBodyLimitBytes))
 
-	e.GET("/", func(c *echo.Context) error {
+	// Register HEAD explicitly, as for /health below: a HEAD probe of the root
+	// otherwise returns 405 and is logged as an ERROR.
+	e.Match([]string{http.MethodGet, http.MethodHead}, "/", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{
 			"service": "flamingo-armond-backend",
 		})
@@ -405,7 +406,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 	warnIfNoAdmin(ctx, logger, repos.userRole)
 
-	resolvers, pingHandler, notionSyncHandler, err := buildResolver(repos, authSvc, adminGate, logger, notionEnv, notionSyncDisabled, pingToken)
+	resolvers, pingHandler, notionSyncHandler, err := buildResolver(repos, adminGate, logger, notionEnv, notionSyncDisabled, pingToken)
 	if err != nil {
 		return err
 	}

@@ -143,7 +143,7 @@ func (r *queryResolver) LearnNextDueCards(ctx context.Context, cardgroupID strin
 	if err != nil {
 		return nil, gqlerr.FromUsecaseError(ctx, err)
 	}
-	return toCardModels(ctx, cards), nil
+	return toDueCardModels(ctx, cards), nil
 }
 
 // PracticeTodaysCards is the resolver for the practiceTodaysCards field.
@@ -152,7 +152,7 @@ func (r *queryResolver) PracticeTodaysCards(ctx context.Context, cardgroupID str
 	if err != nil {
 		return nil, gqlerr.FromUsecaseError(ctx, err)
 	}
-	return toCardModels(ctx, cards), nil
+	return toDueCardModels(ctx, cards), nil
 }
 
 // CardsByCardgroupConnection is the resolver for the cardsByCardgroupConnection field.

@@ -8,6 +8,7 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -300,6 +301,54 @@ func TestMasterCardgroupRepository_Update_PartialPatch(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, got.Status, refetched.Status)
 	require.Equal(t, got.SortOrder, refetched.SortOrder)
+}
+
+func TestMasterCardgroupRepository_Update_Property_ChangesOnlyGivenFields(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo := repository.NewMasterCardgroupRepository(testDB.GORM)
+
+	for mask := range 16 {
+		t.Run(fmt.Sprintf("fields-%04b", mask), func(t *testing.T) {
+			before := newMasterCardgroup("Original " + uuid.NewString())
+			before.Status = domain.MasterStatusDraft
+			require.NoError(t, repo.Create(ctx, before))
+
+			name := "Updated " + uuid.NewString()
+			description := "Updated description"
+			sortOrder := 0
+			isStarter := false
+			patch := repository.MasterCardgroupUpdate{}
+			want := *before
+			if mask&1 != 0 {
+				patch.Name = &name
+				want.Name = domain.CardgroupName(name)
+			}
+			if mask&2 != 0 {
+				patch.Description = &description
+				want.Description = domain.DescriptionFromPtr(&description)
+			}
+			if mask&4 != 0 {
+				patch.SortOrder = &sortOrder
+				want.SortOrder = sortOrder
+			}
+			if mask&8 != 0 {
+				patch.IsDefaultStarter = &isStarter
+				want.IsDefaultStarter = isStarter
+			}
+
+			_, err := repo.Update(ctx, before.ID, patch)
+			require.NoError(t, err)
+			got, err := repo.FindByID(ctx, before.ID)
+			require.NoError(t, err)
+			require.Equal(t, want.Name, got.Name)
+			require.Equal(t, want.Description.Ptr(), got.Description.Ptr())
+			require.Equal(t, want.SortOrder, got.SortOrder)
+			require.Equal(t, want.IsDefaultStarter, got.IsDefaultStarter)
+			require.Equal(t, want.Status, got.Status)
+			require.Equal(t, want.Version, got.Version)
+		})
+	}
 }
 
 func TestMasterCardgroupRepository_Update_NotFound(t *testing.T) {

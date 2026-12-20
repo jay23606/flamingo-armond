@@ -65,28 +65,6 @@ type MasterCatalogItem struct {
 	CardCount int64
 }
 
-// MasterCatalogConnectionOutput is the usecase-level page result. The resolver
-// wraps it into a model.MasterCatalogConnection.
-//
-// Ordering and OrderKeys exist so the resolver can emit v2 cursors: the
-// catalog orders by the admin-mutable sort_order column, so a cursor that
-// carried only an id would move whenever an admin re-orders the deck it points
-// at. Ordering is the fixed (orderBy, direction) this page was served under;
-// OrderKeys maps each returned master cardgroup id to the serialized sort_order
-// it held at serve time. Both are consumed only at the resolver→model
-// boundary — the output itself still carries RAW ids, never pre-encoded
-// cursors.
-type MasterCatalogConnectionOutput struct {
-	Items      []*MasterCatalogItem
-	TotalCount int64
-	HasNext    bool
-	HasPrev    bool
-	StartCur   string
-	EndCur     string
-	Ordering   PageOrdering
-	OrderKeys  map[string]string
-}
-
 // masterDeckUsecaseFacade is the master-deck capability the catalog consumes:
 // snapshot a single published master (import), seed all default starters for
 // the caller, merge a published master into an existing caller-owned cardgroup,
@@ -103,7 +81,7 @@ type masterDeckUsecaseFacade interface {
 // management operations. Every method requires an authenticated caller;
 // admin methods additionally require AdminGate.Require to pass.
 type MasterCatalogUsecase interface {
-	ListPublishedConnection(ctx context.Context, in MasterCatalogConnectionInput) (*MasterCatalogConnectionOutput, error)
+	ListPublishedConnection(ctx context.Context, in MasterCatalogConnectionInput) (*Connection[*MasterCatalogItem], error)
 	// FindPublishedMaster returns a single PUBLISHED, non-empty master deck by id
 	// with its live card count, or (nil, nil) if it is missing from the catalog.
 	// Unauthenticated callers receive ucerr.ErrUnauthenticated.
@@ -118,7 +96,7 @@ type MasterCatalogUsecase interface {
 	// decks, bundled with its current card count. Admin-only. A missing row is a
 	// validation error on "id".
 	AdminMaster(ctx context.Context, id string) (*MasterWithCount, error)
-	ListAdminConnection(ctx context.Context, in MasterCatalogConnectionInput) (*MasterCatalogConnectionOutput, error)
+	ListAdminConnection(ctx context.Context, in MasterCatalogConnectionInput) (*Connection[*MasterCatalogItem], error)
 	CreateMaster(ctx context.Context, in CreateMasterInput) (CreateMasterOutcome, error)
 	UpdateMaster(ctx context.Context, id string, in UpdateMasterInput) (UpdateMasterOutcome, error)
 	PublishMaster(ctx context.Context, id string) (PublishMasterOutcome, error)
@@ -177,7 +155,7 @@ type masterCatalogPageFetch func(
 // a card is restored. Unauthenticated callers receive UNAUTHENTICATED.
 func (u *masterCatalogUsecase) ListPublishedConnection(
 	ctx context.Context, in MasterCatalogConnectionInput,
-) (*MasterCatalogConnectionOutput, error) {
+) (*Connection[*MasterCatalogItem], error) {
 	return u.listMasterCatalogCore(ctx, in, true, "usecase: master catalog: find published page",
 		func(ctx context.Context) error {
 			return requireCallerSub(auth.UserFrom(ctx))
@@ -206,7 +184,7 @@ func (u *masterCatalogUsecase) listMasterCatalogCore(
 	opPrefix string,
 	gate func(context.Context) error,
 	fetch masterCatalogPageFetch,
-) (*MasterCatalogConnectionOutput, error) {
+) (*Connection[*MasterCatalogItem], error) {
 	if err := gate(ctx); err != nil {
 		return nil, err
 	}
@@ -225,50 +203,26 @@ func (u *masterCatalogUsecase) listMasterCatalogCore(
 	// (nil and whitespace-only both mean "no filter").
 	search := normalizeSearch(in.Search)
 
-	// totalCount is the search-aware total carried by the page method, captured
-	// inside the fetch closure. The page method runs its COUNT(*) on the same
-	// filtered base before its zero-page short-circuit, so a totalCount-only
-	// request still observes the real value.
-	var total int64
-	items, hasNext, hasPrev, err := assemblePage(first, after != nil,
-		func(want int) ([]*MasterCatalogItem, error) {
-			rows, t, e := fetch(ctx, after, want, search)
-			if e != nil {
-				return nil, eris.Wrap(e, opPrefix)
-			}
-			total = t
-			out := make([]*MasterCatalogItem, len(rows))
-			for i, r := range rows {
-				out[i] = &MasterCatalogItem{Cardgroup: r.Cardgroup, CardCount: r.CardCount}
-			}
-			return out, nil
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// OrderKeys snapshots the ordering column of every row in this page so the
-	// resolver can embed it in the cursor it emits. Capturing it here — rather
-	// than re-reading the row when the cursor comes back — is what makes the
-	// bookmark survive an admin edit to the boundary row.
-	// StartCur / EndCur carry the RAW node id; the resolver's connection layer
-	// applies the cursor encoder once. Encoding here would double-encode.
-	out := &MasterCatalogConnectionOutput{
-		TotalCount: total,
-		HasNext:    hasNext,
-		HasPrev:    hasPrev,
-		Items:      items,
-		Ordering:   masterCatalogOrdering,
-		OrderKeys: orderKeysOf(items, func(item *MasterCatalogItem) (id, key string, ok bool) {
+	return buildConnection(first, after != nil, connectionSpec[*MasterCatalogItem]{
+		ordering: masterCatalogOrdering,
+		id:       func(it *MasterCatalogItem) string { return it.Cardgroup.ID },
+		orderKey: func(item *MasterCatalogItem) (id, key string, ok bool) {
 			if item == nil || item.Cardgroup == nil {
 				return "", "", false
 			}
 			return item.Cardgroup.ID, masterCatalogOrderKey(item.Cardgroup), true
-		}),
-	}
-	out.StartCur, out.EndCur = firstLastCursor(items, func(it *MasterCatalogItem) string { return it.Cardgroup.ID })
-	return out, nil
+		},
+	}, func(want int) ([]*MasterCatalogItem, int64, error) {
+		rows, t, e := fetch(ctx, after, want, search)
+		if e != nil {
+			return nil, 0, eris.Wrap(e, opPrefix)
+		}
+		out := make([]*MasterCatalogItem, len(rows))
+		for i, r := range rows {
+			out[i] = &MasterCatalogItem{Cardgroup: r.Cardgroup, CardCount: r.CardCount}
+		}
+		return out, t, nil
+	})
 }
 
 // masterCatalogOrderKey serializes one master cardgroup's sort_order for

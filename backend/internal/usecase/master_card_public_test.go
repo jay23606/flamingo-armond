@@ -116,8 +116,8 @@ func TestListPublicMasterCards_Success(t *testing.T) {
 	if out.TotalCount != 2 {
 		t.Fatalf("expected TotalCount 2, got %d", out.TotalCount)
 	}
-	if len(out.Cards) != 2 {
-		t.Fatalf("expected 2 cards, got %d", len(out.Cards))
+	if len(out.Items) != 2 {
+		t.Fatalf("expected 2 cards, got %d", len(out.Items))
 	}
 	// StartCur / EndCur MUST be the RAW node ids; the resolver encodes once.
 	if out.StartCur != "a" {

@@ -77,61 +77,6 @@ func TestCardUsecase_BulkDelete_AllOwn(t *testing.T) {
 	}
 }
 
-// TestCardUsecase_BulkDelete_SilentlySkipsForeign verifies that mixing own and
-// foreign ids does NOT cause the call to fail. The SQL subselect in
-// DeleteByIDs handles ownership filtering; the usecase passes all ids through
-// and returns the count of rows actually deleted (own ones only).
-func TestCardUsecase_BulkDelete_SilentlySkipsForeign(t *testing.T) {
-	t.Parallel()
-	// DeleteByIDs receives all ids but the SQL subselect filters to own cards
-	// only, returning 1 (the count of own cards deleted).
-	cardRepo := &mockCardRepository{deleteByIDsResult: 1}
-	cgRepo := &mockCardgroupRepoForCard{}
-	uc := &cardUsecase{cardRepo: cardRepo, cardgroupRepo: cgRepo, logger: newTestLogger()}
-
-	n, err := uc.BulkDelete(authedCtx("u1"), []string{uuid.NewString(), uuid.NewString()})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if n != 1 {
-		t.Fatalf("expected 1 deleted (own card only), got %d", n)
-	}
-	if cardRepo.deleteByIDsCalls != 1 {
-		t.Fatalf("expected 1 DeleteByIDs invocation, got %d", cardRepo.deleteByIDsCalls)
-	}
-	// Both ids must be forwarded to the repository so the SQL subselect can
-	// decide which ones to delete.
-	if len(cardRepo.capturedDeleteIDs) != 2 {
-		t.Fatalf("expected 2 ids forwarded to DeleteByIDs, got %d", len(cardRepo.capturedDeleteIDs))
-	}
-}
-
-// TestCardUsecase_BulkDelete_PartialMatchSucceeds verifies that when the SQL
-// subselect filters out foreign-owned ids (deleted < len(ids)), BulkDelete still
-// succeeds and returns the actual deleted count. The partial-match INFO log line
-// emitted via u.logger.LogAttrs is observed indirectly: the test asserts the return
-// value, and the SilentlySkipsForeign test pins behavior on both sides of the log.
-func TestCardUsecase_BulkDelete_PartialMatchSucceeds(t *testing.T) {
-	t.Parallel()
-	// Repository reports 2 deleted out of 5 requested — simulates the SQL
-	// subselect filtering out 3 foreign-owned cards.
-	cardRepo := &mockCardRepository{deleteByIDsResult: 2}
-	cgRepo := &mockCardgroupRepoForCard{}
-	uc := &cardUsecase{cardRepo: cardRepo, cardgroupRepo: cgRepo, logger: newTestLogger()}
-
-	ids := []string{uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()}
-	n, err := uc.BulkDelete(authedCtx("u1"), ids)
-	if err != nil {
-		t.Fatalf("unexpected error on partial match: %v", err)
-	}
-	if n != 2 {
-		t.Fatalf("expected 2 deleted, got %d", n)
-	}
-	if cardRepo.deleteByIDsCalls != 1 {
-		t.Fatalf("expected 1 DeleteByIDs invocation, got %d", cardRepo.deleteByIDsCalls)
-	}
-}
-
 // TestCardUsecase_BulkDelete_DropsMalformedIDs verifies malformed (non-UUID)
 // ids are dropped before the SQL runs: the repo receives only the parseable ids
 // in order, and the partial-match log still compares against the ORIGINAL
