@@ -602,13 +602,10 @@ func TestLearnUsecasePracticeTodaysCards_PreservesRepoOrderAndPointers(t *testin
 	now := time.Date(2026, 5, 13, 9, 0, 0, 0, time.UTC)
 	// Distinct pointers; order chosen so that an OrderingPolicy pass (new before
 	// review or vice-versa) would visibly reorder them — proving Apply is NOT run.
-	c1 := &domain.Card{ID: "p-1"}
-	c2 := &domain.Card{ID: "p-2"}
-	c3 := &domain.Card{ID: "p-3"}
 	rows := []domain.DueCard{
-		{Card: c1, Phase: domain.FSRSPhaseReview, Due: now.Add(-time.Hour)},
-		{Card: c2, Phase: domain.FSRSPhaseNew, Due: now.Add(-2 * time.Hour)},
-		{Card: c3, Phase: domain.FSRSPhaseReview, Due: now.Add(-3 * time.Hour)},
+		learnDueCard("p-1", now.Add(-time.Hour), domain.FSRSPhaseReview),
+		learnDueCard("p-2", now.Add(-2*time.Hour), domain.FSRSPhaseNew),
+		learnDueCard("p-3", now.Add(-3*time.Hour), domain.FSRSPhaseReview),
 	}
 	cardRepo := &mockLearnCardRepo{practiceRows: rows}
 	uc := newPracticeUsecase(
@@ -619,26 +616,25 @@ func TestLearnUsecasePracticeTodaysCards_PreservesRepoOrderAndPointers(t *testin
 	got, err := uc.PracticeTodaysCards(authedCtx("u-1"), "cg-1", nil)
 	require.NoError(t, err)
 	require.Len(t, got, 3)
-	require.Same(t, c1, got[0], "slot 0 pointer must match repo row 0")
-	require.Same(t, c2, got[1], "slot 1 pointer must match repo row 1")
-	require.Same(t, c3, got[2], "slot 2 pointer must match repo row 2")
+	for i, row := range rows {
+		require.Same(t, row.Card, got[i].Card)
+		require.Same(t, row.Schedule, got[i].Schedule)
+	}
 }
 
 // learnDueCard constructs a DueCard for use in learn tests.
 // state controls the partition (FSRSPhaseNew vs review).
-// due sets the DueCard.Due timestamp.
 func learnDueCard(id string, due time.Time, state domain.FSRSPhase) domain.DueCard {
 	return domain.DueCard{
-		Card:  &domain.Card{ID: id},
-		Phase: state,
-		Due:   due,
+		Card:     &domain.Card{ID: id},
+		Schedule: &domain.UserCardFSRS{State: domain.FSRSState{Phase: state, Due: due}},
 	}
 }
 
-func learnCardIDs(cards []*domain.Card) []string {
+func learnCardIDs(cards []domain.DueCard) []string {
 	out := make([]string, len(cards))
 	for i, card := range cards {
-		out[i] = card.ID
+		out[i] = card.Card.ID
 	}
 	return out
 }

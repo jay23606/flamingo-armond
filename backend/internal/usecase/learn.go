@@ -42,13 +42,13 @@ type UserPrefsForLearn interface {
 
 // LearnUsecase surfaces due-card retrieval for a learning session.
 type LearnUsecase interface {
-	NextDueCards(ctx context.Context, cardgroupID string, limit *int) ([]*domain.Card, error)
+	NextDueCards(ctx context.Context, cardgroupID string, limit *int) ([]domain.DueCard, error)
 	// PracticeTodaysCards returns the cards NextDueCards withholds because of their
 	// last_review: reviewed in today's JST learn day or on the current UTC date (the exact
 	// complement of the review window's last_review guards). Read-only: no FSRS ordering,
 	// no writes. Returns Unauthenticated when the caller does not own the cardgroup,
 	// BadUserInput when the cardgroup is missing.
-	PracticeTodaysCards(ctx context.Context, cardgroupID string, limit *int) ([]*domain.Card, error)
+	PracticeTodaysCards(ctx context.Context, cardgroupID string, limit *int) ([]domain.DueCard, error)
 }
 
 type learnUsecase struct {
@@ -130,7 +130,7 @@ func (u *learnUsecase) authorizeCardgroupForLearn(ctx context.Context, cardgroup
 
 // NextDueCards returns up to limit due cards (clamped to [1, maxLimit]; a nil or non-positive limit falls back to defaultLimit).
 // Returns Unauthenticated when the caller does not own the cardgroup, BadUserInput when the cardgroup is missing.
-func (u *learnUsecase) NextDueCards(ctx context.Context, cardgroupID string, limit *int) ([]*domain.Card, error) {
+func (u *learnUsecase) NextDueCards(ctx context.Context, cardgroupID string, limit *int) ([]domain.DueCard, error) {
 	user, err := u.authorizeCardgroupForLearn(ctx, cardgroupID)
 	if err != nil {
 		return nil, err
@@ -166,7 +166,7 @@ func (u *learnUsecase) NextDueCards(ctx context.Context, cardgroupID string, lim
 // complement of the review window's last_review guards). Strictly read-only: it never
 // invokes OrderingPolicy and never writes; the repository's server-side random row
 // order is preserved verbatim.
-func (u *learnUsecase) PracticeTodaysCards(ctx context.Context, cardgroupID string, limit *int) ([]*domain.Card, error) {
+func (u *learnUsecase) PracticeTodaysCards(ctx context.Context, cardgroupID string, limit *int) ([]domain.DueCard, error) {
 	user, err := u.authorizeCardgroupForLearn(ctx, cardgroupID)
 	if err != nil {
 		return nil, err
@@ -184,11 +184,10 @@ func (u *learnUsecase) PracticeTodaysCards(ctx context.Context, cardgroupID stri
 	}
 	// Preserve repository order (already randomized server-side); do not apply
 	// OrderingPolicy and do not truncate beyond the clamp. Empty stays non-nil.
-	cards := make([]*domain.Card, 0, len(rows))
-	for _, row := range rows {
-		cards = append(cards, row.Card)
+	if rows == nil {
+		return []domain.DueCard{}, nil
 	}
-	return cards, nil
+	return rows, nil
 }
 
 func (u *learnUsecase) clampLimit(limit int) int {
