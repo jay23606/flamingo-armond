@@ -23,9 +23,6 @@ import enMessages from "../../../messages/en.json";
 import jaMessages from "../../../messages/ja.json";
 import CardgroupsClient from "./cardgroups-client";
 
-// ---------------------------------------------------------------------------
-// sonner mock — capture Undo action callback for programmatic invocation.
-// ---------------------------------------------------------------------------
 let lastToastLabel: string | undefined;
 let lastUndoAction: (() => void) | undefined;
 vi.mock("sonner", () => ({
@@ -39,10 +36,6 @@ vi.mock("sonner", () => ({
   ),
   Toaster: () => null,
 }));
-
-// ---------------------------------------------------------------------------
-// Stub next/navigation and next/link
-// ---------------------------------------------------------------------------
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -67,10 +60,6 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
 
 const CG_1 = {
   __typename: "Cardgroup" as const,
@@ -121,12 +110,6 @@ function makeNextPage(items: (typeof CG_1)[]) {
   return page;
 }
 
-// ---------------------------------------------------------------------------
-// IntersectionObserver stub
-// ---------------------------------------------------------------------------
-
-// Holds the callback for the most recently created observer so tests can
-// trigger intersection events.
 let ioCallbacks: IntersectionObserverCallback[] = [];
 
 class FakeIntersectionObserver {
@@ -147,10 +130,6 @@ function fireIntersect() {
   cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
 }
 
-// ---------------------------------------------------------------------------
-// Lifecycle — leak spy + stub IntersectionObserver
-// ---------------------------------------------------------------------------
-
 let leakSpy: ApolloMockLeakSpyResult;
 
 beforeEach(() => {
@@ -165,17 +144,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Spy teardown: unstub globals first, then assert + tear down the leak spy last.
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
   leakSpy.assertNoLeaks();
   leakSpy.teardown();
 });
-
-// ---------------------------------------------------------------------------
-// Render helper
-// ---------------------------------------------------------------------------
 
 function ScheduleDeleteButton() {
   const { scheduleDelete } = useUndoDelete();
@@ -214,23 +188,11 @@ function renderClient(
   );
 }
 
-/**
- * Substitutes a single ICU `{name}` argument in a raw catalog string. Keeps the
- * undo-toast assertions sourced from `messages/*.json` instead of re-spelling
- * the copy, so a catalog edit surfaces here rather than silently diverging.
- */
 function withName(template: string, name: string) {
   return template.replace("{name}", name);
 }
 
-// ---------------------------------------------------------------------------
-// Scenarios
-// ---------------------------------------------------------------------------
-
 describe("<CardgroupsClient>", () => {
-  // The desktop "New cardgroup" header button is hidden below md; on mobile the
-  // nav-header "+" dispatches flamingo:add-cardgroup and the empty-state CTA
-  // calls openAddSheet directly.
   it("hides the 'New cardgroup' header button below md", async () => {
     const cache = new InMemoryCache();
     const emptyConn = makeConnection([]);
@@ -255,8 +217,6 @@ describe("<CardgroupsClient>", () => {
     expect(button.className).toContain("md:inline-flex");
   });
 
-  // The desktop "New cardgroup" button opens the in-list create drawer instead
-  // of navigating to /cardgroups/new.
   it("opens the create-cardgroup drawer when the desktop 'New cardgroup' button is clicked", async () => {
     const user = userEvent.setup();
     const cache = new InMemoryCache();
@@ -298,19 +258,16 @@ describe("<CardgroupsClient>", () => {
     };
 
     renderClient([initialMock], null, cache);
-    // Let the initial query settle before dispatching the open event.
     await screen.findByTestId("cardgroups-header-new-btn");
 
     const event = new CustomEvent("flamingo:add-cardgroup", { cancelable: true });
     act(() => {
       window.dispatchEvent(event);
     });
-    // The listener cancels any default navigation.
     expect(event.defaultPrevented).toBe(true);
     expect(await screen.findByRole("textbox", { name: /name/i })).toBeInTheDocument();
   });
 
-  // S1: empty state — no cardgroups, no active search
   it("renders empty state when no cardgroups and no search", async () => {
     const cache = new InMemoryCache();
     const emptyConn = makeConnection([]);
@@ -335,7 +292,6 @@ describe("<CardgroupsClient>", () => {
     expect(screen.queryByTestId("cardgroups-list")).not.toBeInTheDocument();
   });
 
-  // S4a: empty-state CTA opens the create drawer (replaces the removed FAB for mobile discoverability)
   it("opens the create-cardgroup drawer when the empty-state CTA button is clicked", async () => {
     const user = userEvent.setup();
     const cache = new InMemoryCache();
@@ -356,20 +312,16 @@ describe("<CardgroupsClient>", () => {
 
     renderClient([initialMock], null, cache);
 
-    // Wait for the empty state to render.
     await screen.findByTestId("cardgroups-empty");
 
-    // The CTA inside the empty state must be present.
     const ctaButton = screen.getByTestId("cardgroups-empty-cta");
     expect(ctaButton).toBeInTheDocument();
 
-    // Clicking the CTA opens the create drawer.
     await user.click(ctaButton);
 
     expect(await screen.findByRole("textbox", { name: /name/i })).toBeInTheDocument();
   });
 
-  // S4: renders list when query returns edges
   it("renders cardgroup list when query returns edges", async () => {
     const cache = new InMemoryCache();
     const conn = makeConnection([CG_1, CG_2]);
@@ -394,7 +346,6 @@ describe("<CardgroupsClient>", () => {
     expect(screen.getByText("Math Formulas")).toBeInTheDocument();
   });
 
-  // S2: no-hits state when search yields zero matches
   it("renders no-hits state when search yields zero matches", async () => {
     const user = userEvent.setup({ delay: null });
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -424,13 +375,11 @@ describe("<CardgroupsClient>", () => {
 
     renderClient([initialMock, searchMock], null, cache);
 
-    // Wait for initial empty state
     expect(await screen.findByTestId("cardgroups-empty")).toBeInTheDocument();
 
     const searchInput = screen.getByRole("searchbox");
     await user.type(searchInput, "nonexistent");
 
-    // Advance past the 300ms debounce
     vi.advanceTimersByTime(300);
     vi.useRealTimers();
 
@@ -523,7 +472,6 @@ describe("<CardgroupsClient>", () => {
     await waitFor(() => expect(screen.queryByTestId("cardgroups-query-error")).toBeNull());
   });
 
-  // S3: debounces search input — query fires only after 300ms
   it("debounces search input by 300ms", async () => {
     const user = userEvent.setup({ delay: null });
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -557,16 +505,13 @@ describe("<CardgroupsClient>", () => {
 
     renderClient([initialMock, searchMock], null, cache);
 
-    // Wait for initial render
     expect(await screen.findByTestId("cardgroups-empty")).toBeInTheDocument();
 
     const searchInput = screen.getByRole("searchbox");
     await user.type(searchInput, "vocab");
 
-    // Should not have fired yet — still within debounce window
     expect(queryCalled).toBe(false);
 
-    // Advance past the 300ms debounce
     vi.advanceTimersByTime(300);
     vi.useRealTimers();
 
@@ -575,7 +520,6 @@ describe("<CardgroupsClient>", () => {
     });
   });
 
-  // S5: fetches next page when sentinel intersects (forward pagination)
   it("fetches next page when sentinel intersects", async () => {
     const cache = new InMemoryCache();
     const page1Conn = makeConnection([CG_1, CG_2], true, 3);
@@ -585,7 +529,6 @@ describe("<CardgroupsClient>", () => {
       data: { myCardgroupsConnection: page1Conn },
     });
 
-    // Initial query mock (may be served from cache, kept for completeness)
     const initialMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
@@ -594,7 +537,6 @@ describe("<CardgroupsClient>", () => {
       result: { data: { myCardgroupsConnection: page1Conn } },
     };
 
-    // fetchMore mock with after cursor
     const page2Mock = {
       request: {
         query: MyCardgroupsConnectionDocument,
@@ -614,24 +556,18 @@ describe("<CardgroupsClient>", () => {
 
     renderClient([initialMock, page2Mock], null, cache);
 
-    // Wait for page 1 to load
     expect(await screen.findByText("Spanish Vocab")).toBeInTheDocument();
     expect(screen.getByText("Math Formulas")).toBeInTheDocument();
 
-    // Simulate the sentinel entering the viewport
     fireIntersect();
 
-    // Page 2 item should appear after fetchMore resolves
     await waitFor(() => {
       expect(screen.getByText("Biology Notes")).toBeInTheDocument();
     });
   });
 
-  // S6: fetchMore error halts the IO loop; Retry clears the error and retries.
-  // Two mocked responses: first errors, second succeeds on retry.
   it("halts IO loop on fetchMore error and shows retry banner, succeeds after retry", async () => {
-    // Forwarding spy: do NOT use mockImplementation(() => {}) — this outer spy
-    // must forward calls so the file-wide leak spy still records MockedProvider leaks.
+    // The outer spy must forward calls so the leak spy can detect MockedProvider leaks.
     const consoleWarnSpy = vi.spyOn(console, "warn");
 
     const cache = new InMemoryCache();
@@ -657,7 +593,6 @@ describe("<CardgroupsClient>", () => {
       search: null,
     };
 
-    // First attempt fails
     const errorMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
@@ -671,7 +606,6 @@ describe("<CardgroupsClient>", () => {
         ],
       },
     };
-    // Retry succeeds
     const retryMock = {
       request: {
         query: MyCardgroupsConnectionDocument,
@@ -686,18 +620,15 @@ describe("<CardgroupsClient>", () => {
 
     renderClient([initialMock, errorMock, retryMock], null, cache);
 
-    // Wait for page 1 to load
     expect(await screen.findByText("Spanish Vocab")).toBeInTheDocument();
 
-    // Trigger the first fetchMore — it will fail
     fireIntersect();
 
-    // Error banner should appear
     await waitFor(() => {
       expect(screen.getByTestId("cardgroups-fetch-more-error")).toBeInTheDocument();
     });
 
-    // err.message is omitted from the warn payload to avoid leaking user-authored content.
+    // Error messages may contain user-authored content.
     const warnCall = consoleWarnSpy.mock.calls.find(
       (call) => call[0] === "[cardgroups] fetchMore failed",
     );
@@ -709,27 +640,16 @@ describe("<CardgroupsClient>", () => {
     });
     expect(payload).not.toHaveProperty("message");
 
-    // The user clicks Retry to resume
     const retryBtn = screen.getByRole("button", { name: /retry/i });
     await userEvent.click(retryBtn);
 
-    // Success: page 2 item appears
     await waitFor(() => {
       expect(screen.getByText("Biology Notes")).toBeInTheDocument();
     });
 
-    // Error banner should be gone
     expect(screen.queryByTestId("cardgroups-fetch-more-error")).not.toBeInTheDocument();
   });
 });
-
-// ---------------------------------------------------------------------------
-// S-delete: optimistic remove + scheduleDelete invocation
-//
-// handleDelete reads the active-query cache entry (queryVariables), filters the
-// edge out, decrements totalCount, then delegates to scheduleDelete for the
-// undo window and eventual commit. The rollback restores the same cache entry.
-// ---------------------------------------------------------------------------
 
 describe("<CardgroupsClient> delete — optimistic cache update and scheduleDelete", () => {
   it("optimistically removes the edge from the cache and decrements totalCount on delete", async () => {
@@ -744,7 +664,6 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
       data: { myCardgroupsConnection: conn },
     });
 
-    // The DeleteCardgroup mutation mock — consumed when the undo window elapses.
     const deleteMock = {
       request: {
         query: DeleteCardgroupDocument,
@@ -763,22 +682,18 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
 
     renderClient([initialMock, deleteMock], null, cache);
 
-    // Wait for the list to render.
     expect(await screen.findByText("Spanish Vocab")).toBeInTheDocument();
 
-    // Click the delete button for CG_1.
     const deleteBtn = screen.getByRole("button", {
       name: new RegExp(`delete cardgroup ${CG_1.name}`, "i"),
     });
     await user.click(deleteBtn);
 
-    // Edge is removed optimistically: CG_1 is gone, CG_2 still visible.
     await waitFor(() => {
       expect(screen.queryByText("Spanish Vocab")).not.toBeInTheDocument();
     });
     expect(screen.getByText("Math Formulas")).toBeInTheDocument();
 
-    // Verify the cache reflects the optimistic removal.
     const afterDelete = cache.readQuery({
       query: MyCardgroupsConnectionDocument,
       variables: CARDGROUPS_DEFAULT_VARS,
@@ -786,12 +701,10 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
     expect(afterDelete?.myCardgroupsConnection.edges).toHaveLength(1);
     expect(afterDelete?.myCardgroupsConnection.totalCount).toBe(1);
 
-    // Advance past the 5-second undo window so the commit mock is consumed.
     vi.advanceTimersByTime(5100);
     vi.useRealTimers();
 
     await waitFor(() => {
-      // After commit: the remaining edge is still CG_2 only.
       const afterCommit = cache.readQuery({
         query: MyCardgroupsConnectionDocument,
         variables: CARDGROUPS_DEFAULT_VARS,
@@ -821,7 +734,7 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
       result: { data: { myCardgroupsConnection: conn } },
     };
 
-    // The DeleteCardgroup mutation mock — keep available so the leak spy does not fail.
+    // The leak spy needs a mock for the pending delete.
     const deleteMock = {
       request: {
         query: DeleteCardgroupDocument,
@@ -841,13 +754,10 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
     });
     await user.click(deleteBtn);
 
-    // scheduleDelete calls sonner toast — the mock captures the label. The
-    // expectation is sourced from the catalog, so a hardcoded label would fail.
     expect(lastToastLabel).toBe(withName(enMessages.Cardgroups.cardgroupDeleted, CG_1.name));
-    // The Undo callback must be present.
     expect(lastUndoAction).toBeInstanceOf(Function);
 
-    // Advance to consume the pending timer so no leak is recorded.
+    // A pending timer would register as a leak.
     vi.advanceTimersByTime(5100);
     vi.useRealTimers();
     await waitFor(() => {});
@@ -938,16 +848,13 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
     });
     await user.click(deleteBtn);
 
-    // Row is removed optimistically
     await waitFor(() => {
       expect(screen.queryByText("Spanish Vocab")).not.toBeInTheDocument();
     });
 
-    // Advance past the 5-second undo window to trigger commitDelete
     act(() => vi.advanceTimersByTime(5100));
     vi.useRealTimers();
 
-    // Row reappears after rollback triggered by FORBIDDEN failure
     await waitFor(() => {
       expect(screen.getByText("Spanish Vocab")).toBeInTheDocument();
     });
@@ -975,7 +882,6 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
       result: { data: { myCardgroupsConnection: conn } },
     };
 
-    // No DeleteCardgroup mock: Undo cancels the commit so the mutation must NOT fire.
     renderClient([initialMock], null, cache);
 
     expect(await screen.findByText("Spanish Vocab")).toBeInTheDocument();
@@ -985,16 +891,13 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
     });
     await user.click(deleteBtn);
 
-    // Row is gone optimistically.
     await waitFor(() => {
       expect(screen.queryByText("Spanish Vocab")).not.toBeInTheDocument();
     });
 
-    // Invoke Undo within the 5-second window.
     expect(lastUndoAction).toBeInstanceOf(Function);
     lastUndoAction?.();
 
-    // The optimistic rollback restores the removed edge in the cache.
     await waitFor(() => {
       const afterUndo = cache.readQuery({
         query: MyCardgroupsConnectionDocument,
@@ -1114,8 +1017,6 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
     const cache = new InMemoryCache();
     const searchVars = { ...CARDGROUPS_DEFAULT_VARS, search: "Spanish" };
 
-    // Seed the search-keyed cache entry (mirrors what queryVariables resolves to
-    // after the 300ms debounce when "Spanish" is the active search).
     const searchConn = makeConnection([CG_1], false, 1);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
@@ -1123,7 +1024,6 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
       data: { myCardgroupsConnection: searchConn },
     });
 
-    // Also seed default vars so the SSR path does not warn.
     const defaultConn = makeConnection([CG_1, CG_2], false, 2);
     cache.writeQuery({
       query: MyCardgroupsConnectionDocument,
@@ -1146,28 +1046,23 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
 
     renderClient([initialMock, searchMock, deleteMock], null, cache);
 
-    // Advance through the 300ms debounce after typing the search term.
     const searchInput = screen.getByRole("searchbox");
     await user.type(searchInput, "Spanish");
     await act(() => vi.advanceTimersByTimeAsync(300));
 
-    // Wait for the search result to render.
     await waitFor(() => {
       expect(screen.getByText("Spanish Vocab")).toBeInTheDocument();
     });
 
-    // Delete CG_1 while the search is active.
     const deleteBtn = screen.getByRole("button", {
       name: new RegExp(`delete cardgroup ${CG_1.name}`, "i"),
     });
     await user.click(deleteBtn);
 
-    // Optimistic removal: the edge is gone from the UI immediately.
     await waitFor(() => {
       expect(screen.queryByText("Spanish Vocab")).not.toBeInTheDocument();
     });
 
-    // Both cached variants reflect the optimistic removal.
     const searchAfter = cache.readQuery({
       query: MyCardgroupsConnectionDocument,
       variables: searchVars,
@@ -1182,19 +1077,13 @@ describe("<CardgroupsClient> delete — optimistic cache update and scheduleDele
     expect(defaultAfter?.myCardgroupsConnection.edges).toEqual([cgEdge(CG_2)]);
     expect(defaultAfter?.myCardgroupsConnection.totalCount).toBe(1);
 
-    // Advance past the undo window to consume the delete mock.
     await act(() => vi.advanceTimersByTimeAsync(5100));
   });
 });
 
-// ---------------------------------------------------------------------------
-// Mobile search takeover — flamingo:open-search / flamingo:search-state
-// ---------------------------------------------------------------------------
-
 describe("<CardgroupsClient> mobile search takeover", () => {
   it("opens the takeover on flamingo:open-search and renders the input", async () => {
     renderClient([], makeConnection([CG_1]));
-    // Flush the SSR seed render.
     await screen.findByText("Spanish Vocab");
 
     expect(screen.queryByTestId("search-takeover")).not.toBeInTheDocument();
@@ -1219,12 +1108,6 @@ describe("<CardgroupsClient> mobile search takeover", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// S-create-limit: in-list drawer surfaces CardgroupLimitReachedError via
-// the dedicated `cardgroup-create-limit-error` testid, not the overloaded
-// unexpected-error banner.
-// ---------------------------------------------------------------------------
-
 describe("<CardgroupsClient> create drawer — limit reached", () => {
   it("shows the dedicated limit-error banner and not the unexpected-error banner when CardgroupLimitReachedError is returned", async () => {
     const user = userEvent.setup();
@@ -1245,8 +1128,6 @@ describe("<CardgroupsClient> create drawer — limit reached", () => {
       result: { data: { myCardgroupsConnection: emptyConn } },
     };
 
-    // MockedProvider matches on the document object identity: CreateCardgroupDocument
-    // is the gql document produced by the same `CreateCardgroup` mutation in queries.ts.
     const limitMock = {
       request: {
         query: CreateCardgroupDocument,
@@ -1266,21 +1147,16 @@ describe("<CardgroupsClient> create drawer — limit reached", () => {
 
     renderClient([initialMock, limitMock], null, cache);
 
-    // Wait for the initial query to settle before opening the drawer.
     await screen.findByTestId("cardgroups-header-new-btn");
 
-    // Open the in-list create drawer via the flamingo:add-cardgroup custom event
-    // (same mechanism as the nav-header "+" button).
     act(() => {
       window.dispatchEvent(new CustomEvent("flamingo:add-cardgroup", { cancelable: true }));
     });
 
-    // The drawer renders a name input — wait for it.
     const nameInput = await screen.findByRole("textbox", { name: /name/i });
     await user.type(nameInput, "Over Limit");
     await user.click(screen.getByRole("button", { name: /create/i }));
 
-    // The dedicated limit-error banner must appear with the localized text.
     await waitFor(() => {
       expect(screen.getByTestId("cardgroup-create-limit-error")).toBeInTheDocument();
     });
@@ -1288,8 +1164,6 @@ describe("<CardgroupsClient> create drawer — limit reached", () => {
       "You already have 5 card groups (maximum 5).",
     );
 
-    // The generic unexpected-error banner must NOT be shown — proving the
-    // dedicated limit state is used, not the overloaded unexpected-error path.
     expect(screen.queryByTestId("cardgroup-create-unexpected-error")).not.toBeInTheDocument();
   });
 });

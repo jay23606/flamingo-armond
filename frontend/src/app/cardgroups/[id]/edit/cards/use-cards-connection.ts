@@ -37,9 +37,6 @@ const CARDS_CONNECTION_CONFIG = defineEntityCardsConnectionConfig({
   logScope: "[cards-client]",
 });
 
-// Cards-by-cardgroup pagination — a thin wrapper over the shared
-// useEntityCardsConnection factory. Binds the cards config and translates the
-// route's `cardgroupId` to the factory's `ownerId`.
 export function useCardsConnection(input: UseCardsConnectionInput): UseCardsConnectionResult {
   const { cardgroupId, ...rest } = input;
   return useEntityCardsConnection(CARDS_CONNECTION_CONFIG, { ownerId: cardgroupId, ...rest });

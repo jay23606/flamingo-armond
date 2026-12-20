@@ -13,10 +13,7 @@ import { useAdminUserMutations } from "./use-admin-user-mutations";
 
 const USERS_VARS = { first: LIST_PAGE_SIZE, search: null };
 
-// A user edge: the backend emits an opaque "v1:..." cursor (cursor.Encode(id)),
-// never the raw user id. The fixture mirrors the encoder so a reverted
-// cursor-based delete filter would NOT match the raw id and this test would
-// catch it (.claude/rules/pagination.md).
+// Opaque cursors expose filters that compare a cursor with a raw user ID.
 function userEdge(id: string) {
   return {
     __typename: "UserEdge" as const,
@@ -87,12 +84,8 @@ describe("useAdminUserMutations.deleteUser", () => {
 
     const conn = readUsers(cache);
     expect(conn?.users.totalCount).toBe(1);
-    // The surviving edge carries the encoded cursor for u-2 (node.id is masked
-    // behind a fragment in the codegen type; cursor is the unmasked top-level
-    // field). A reverted cursor-based filter would not have removed u-1, so this
-    // also guards the node-id-not-cursor delete behavior.
+    // Fragment masking hides node.id from the generated type.
     expect(conn?.users.edges.map((e) => e.cursor)).toEqual([`v1:${btoa("u-2")}`]);
-    // The deleted entity is evicted + gc'd from the normalized cache.
     expect(cache.extract()["User:u-1"]).toBeUndefined();
   });
 

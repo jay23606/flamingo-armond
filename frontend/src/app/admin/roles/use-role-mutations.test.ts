@@ -50,8 +50,6 @@ describe("useRoleMutations.createRole", () => {
   });
 
   it("trims and lower-cases the name before mutating", async () => {
-    // The mock only matches the normalized variable, so a passing outcome proves
-    // the hook normalized "  Moderator  " to "moderator".
     const mocks: MockedResponse[] = [
       {
         request: { query: AdminCreateRoleMutation, variables: { name: "moderator" } },
@@ -73,7 +71,7 @@ describe("useRoleMutations.createRole", () => {
   });
 
   it("maps U+0130 to i like Go strings.ToLower before mutating", async () => {
-    // The mock only matches Go's "admin"; JS's "admi\u0307n" would fail.
+    // JavaScript lowercases U+0130 to i\u0307, while Go produces i.
     const mocks: MockedResponse[] = [
       {
         request: { query: AdminCreateRoleMutation, variables: { name: "admin" } },
@@ -204,7 +202,7 @@ describe("useRoleMutations.updateRole", () => {
   });
 
   it("maps U+0130 to i like Go strings.ToLower before mutating", async () => {
-    // The mock only matches Go's "admin"; JS's "admi\u0307n" would fail.
+    // JavaScript lowercases U+0130 to i\u0307, while Go produces i.
     const mocks: MockedResponse[] = [
       {
         request: { query: AdminUpdateRoleMutation, variables: { id: "r-1", name: "admin" } },

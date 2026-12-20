@@ -26,13 +26,11 @@ import { AdminRoleFieldsFragment } from "../users/queries";
 import { AdminRoleQuery, type AdminRoleView } from "./queries";
 import { useRoleMutations } from "./use-role-mutations";
 
-/** Collapsed create-sheet banner state — one of the typed outcomes the hook returns. */
 type CreateError =
   | ({ kind: "validation" } & ValidationError)
   | { kind: "auth"; authError: MutationAuthKind }
   | { kind: "unexpected" };
 
-/** Collapsed edit-sheet banner state — one of the typed outcomes the hook returns. */
 type EditError =
   | ({ kind: "validation" } & ValidationError)
   | { kind: "systemRole"; message: string }
@@ -183,11 +181,7 @@ function EditRoleSheetBody({
   );
 }
 
-/**
- * Convert a thrown value to a user-facing banner string.
- * The caller supplies a localized fallback because raw backend messages are
- * untranslated and may expose text deliberately omitted from console logs.
- */
+// Raw backend messages are untranslated and may expose details deliberately omitted from logs.
 function toMessage(err: unknown, fallback: string): string {
   return getBackendErrorBanner(err) ?? fallback;
 }
@@ -239,17 +233,11 @@ export function AdminRolesClient({ initialRoles }: Props) {
     setRoles(initialRoles);
   }, [initialRoles]);
 
-  // Reset the create-sheet state on every sheet transition so a stale
-  // validation banner from a previous attempt does not leak into the next open.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `sheetMode` is a trigger-only dependency; the effect resets derived state and does not reference it in its body.
   useEffect(() => {
     resetCreateSheetState();
   }, [resetCreateSheetState, sheetMode]);
 
-  // Reset the edit-sheet state on every sheet transition. `editId` and
-  // `sheetMode` are intentional trigger dependencies: re-opening the edit sheet
-  // with a different id (or switching modes) is a fresh attempt that must clear
-  // any stale banner from a previous attempt.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `editId` and `sheetMode` are trigger-only dependencies; the effect resets derived state and does not reference them in its body.
   useEffect(() => {
     resetEditSheetState();
@@ -263,7 +251,6 @@ export function AdminRolesClient({ initialRoles }: Props) {
     const role = roles[index];
     if (!role) return;
 
-    // Clear any stale error banner so a new attempt starts clean.
     setDeleteError(null);
     setRoles((prev) => prev.filter((r) => r.id !== id));
 
@@ -276,17 +263,8 @@ export function AdminRolesClient({ initialRoles }: Props) {
       commitDelete: () => deleteRole(id),
       onCommitFailed: (err) => {
         const codes = liftGraphQLCodes(err);
-        // This branch deliberately does NOT route through the shared
-        // classifyAndLogAuthOutcome helper (used by useRoleMutations for the
-        // create/update branches): that is kind-only and would discard the
-        // server's FORBIDDEN message. UNAUTHENTICATED collapses to a generic
-        // sign-in prompt — the user has no actionable detail to recover from.
-        // FORBIDDEN keeps the server's specific reason because the same code
-        // covers system-role protection, where the backend message
-        // (`cannot delete system role "admin"`) is what the operator needs to
-        // see. deleteRole returns Boolean! (no typed outcome union), so this
-        // FORBIDDEN passthrough is the only channel for that message — unlike
-        // update, whose system-role guard travels via CannotModifySystemRoleError.
+        // classifyAndLogAuthOutcome would discard the FORBIDDEN message, the only way to explain
+        // why a system role cannot be deleted. UNAUTHENTICATED offers no actionable detail.
         if (classifyMutationAuthError(err) === "unauthenticated") {
           setDeleteError(t("deleteAuthFailed"));
           console.warn("[admin/roles] deleteRole auth failure", { roleId: id, codes });
@@ -319,7 +297,6 @@ export function AdminRolesClient({ initialRoles }: Props) {
         return;
       case "unexpected":
       case "rejected":
-        // Anything the server did not explain: an unknown payload or a failed request.
         setCreateError({ kind: "unexpected" });
         return;
       default:
@@ -349,7 +326,6 @@ export function AdminRolesClient({ initialRoles }: Props) {
         return;
       case "unexpected":
       case "rejected":
-        // Anything the server did not explain: an unknown payload or a failed request.
         setEditError({ kind: "unexpected" });
         return;
       default:

@@ -74,20 +74,10 @@ const MASTER_CARD_MUTATIONS_CONFIG = defineEntityCardMutationsConfig({
 
 export interface UseMasterCardMutationsInput {
   masterId: string;
-  /**
-   * The connection's active query variables (search-filter-aware). MUST be the
-   * same object the live `useQuery` is keyed on so cache reads/writes land on
-   * the right entry under any active search filter.
-   */
+  // Reuse the live query's variables object so cache updates target the active filter.
   queryVariables: AdminMasterCardsConnectionQueryVariables;
 }
 
-/**
- * Owns the four master-card mutations for the `/admin/masters/[id]/edit/cards`
- * screen, delegating all logic to the generic `useEntityCardMutations`. Thin
- * wrapper: binds the master-card config and translates the route's `masterId`
- * to the generic hook's `ownerId`.
- */
 export function useMasterCardMutations({ masterId, queryVariables }: UseMasterCardMutationsInput) {
   return useEntityCardMutations(MASTER_CARD_MUTATIONS_CONFIG, {
     ownerId: masterId,

@@ -1,8 +1,5 @@
 import { ImageResponse } from "next/og";
 
-// Generated Open Graph image (Next.js file convention). Pure code — the brand
-// color matches viewport.themeColor in app/layout.tsx; no design asset needed.
-
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 export const alt = "Flamingo Armond — Remember more, study less.";

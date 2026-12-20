@@ -28,17 +28,6 @@ interface CatalogDeckClientProps {
   initialConnection: Connection;
 }
 
-/**
- * Client orchestrator for the public catalog deck-detail view (`/catalog/[id]`).
- * A read-only mirror of the cardgroup edit screen minus all edit chrome:
- *
- *  - Debounced header-takeover search (mobile) + desktop CardSearchInput, both
- *    feeding the `search` variable on the connection query.
- *  - Infinite scroll via the shared useConnectionPagination hook (IntersectionObserver
- *    + in-flight guard + fetchMore error halt gate).
- *  - "Import this deck" CTA in the header via useImportMasterAction (the only mutation;
- *    no card create/update/delete, no selection, no sheets).
- */
 export default function CatalogDeckClient({
   id,
   initialDeck,
@@ -65,12 +54,9 @@ export default function CatalogDeckClient({
     masterCardgroupId: id,
     searchQuery: search.query,
     initialConnection,
-    // The deck-detail list loads CARDS, so reuse the Cards namespace ("load
-    // more cards"), not Catalog.fetchMoreError ("load more cardgroups").
     fetchMoreErrorMessage: tCards("fetchMoreFailed"),
   });
   const queryErrorKind = classifyQueryError(queryError);
-  // Until the active query has data, `edges` / `pageInfo` are the SSR fallback.
   const rendersActiveQuery =
     networkStatus === NetworkStatus.ready || networkStatus === NetworkStatus.fetchMore;
 
@@ -157,10 +143,8 @@ export default function CatalogDeckClient({
             </ul>
           )}
 
-          {/* Hidden, not unmounted: the pagination hook observes the sentinel node only when
-              its effect deps change, so a remounted sentinel could stay unobserved after recovery.
-              A hidden sentinel never intersects, so the SSR endCursor cannot fetchMore a search
-              while the error shows or the search is loading. */}
+          {/* A remounted sentinel can go unobserved if the effect dependencies stay unchanged.
+              Hiding it prevents searches from paginating with the SSR cursor. */}
           <div hidden={queryErrorKind !== null || !rendersActiveQuery}>
             <ConnectionListFooter
               sentinelRef={sentinelRef}

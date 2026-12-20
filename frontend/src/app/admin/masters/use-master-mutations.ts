@@ -32,16 +32,7 @@ export type DeleteMasterOutcome = MutationOutcome;
 export type PublishMasterOutcome = MutationOutcome<object, { status: "empty" } | UnexpectedPayload>;
 export type UnpublishMasterOutcome = MutationOutcome<object, UnexpectedPayload>;
 
-/**
- * Owns the five admin-masters mutations and their Apollo cache writes. The client
- * maps the returned typed outcomes to toast copy, sheet navigation, and validation
- * state. Mirrors the thin-outcome-hook shape of `useCreateCardgroup` /
- * `useImportMaster`.
- *
- * No `optimisticResponse`: typed errors (InputValidationError, FORBIDDEN) can fail
- * these mutations and Apollo does not reliably roll back optimistic writes for
- * typed GraphQL errors — see .claude/rules/pagination.md.
- */
+// Apollo may fail to roll back optimistic writes for typed GraphQL errors. See .claude/rules/pagination.md.
 export function useMasterMutations() {
   const apolloClient = useApolloClient();
 
@@ -49,14 +40,8 @@ export function useMasterMutations() {
     AdminCreateMasterMutation,
     {
       update(cache, { data }) {
-        // Narrow before touching .master so a validation/unknown variant cannot
-        // mutate the cache.
         if (data?.adminCreateMasterCardgroup?.__typename !== "CreateMasterCardgroupSuccess") return;
         const created = data.adminCreateMasterCardgroup.master;
-        // Write the search=null variant only; ADMIN_MASTERS_DEFAULT_VARS keeps the key
-        // in sync with the unfiltered list query. The shared helper
-        // handles the warm-prepend / cold-seed branches and adds a node.id dedup
-        // guard. See .claude/rules/pagination.md.
         prependConnectionEdge(cache, {
           document: AdminMastersQuery,
           variables: ADMIN_MASTERS_DEFAULT_VARS,

@@ -14,12 +14,7 @@ export type MergeReviewPanelProps = {
   onBack: () => void;
 };
 
-/**
- * In-sheet review state for the merge flow. Shows the From -> Into direction
- * and the dry-run diff (New / Updated) before committing. The confirm button
- * is destructive (red): merge overwrites matching cards' answers, a data-loss
- * action per the design-system convention.
- */
+// The design system treats overwriting matching cards' answers as destructive.
 export function MergeReviewPanel({
   catalogName,
   destName,

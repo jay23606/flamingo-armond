@@ -6,34 +6,6 @@ import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import type { CreateCardgroupOutcome } from "./use-create-cardgroup";
 import { useCreateCardgroup } from "./use-create-cardgroup";
 
-/**
- * Form state machine for create-cardgroup outcome routing and error display.
- * Wraps the IO-only {@link useCreateCardgroup} hook (which owns the mutation,
- * the Connection cache write, and the outcome narrowing) and adds the form-side
- * error state — validation, auth, limit, and unexpected — that both create
- * clients previously hand-rolled identically. Mirrors the thin-outcome-hook
- * shape of `useRoleMutations` / `useSheetForm`: own the field-level error,
- * delegate caller-specific side effects (drawer close, navigation) to the
- * consumer.
- *
- * `submit(values)` clears all error state, calls the create mutation, routes the
- * returned outcome into the matching error state, and returns the raw outcome so
- * the caller can handle `success` (navigation / drawer close) without re-parsing
- * the union.
- *
- * Callers translate the structured error state to display copy:
- * - `validationError` → passed directly to `CardgroupForm`'s `validationError` prop
- * - `authError` → resolved to banner copy for `AuthErrorBanner`
- * - `limitError` → translated via `formatCardgroupLimit`
- * - `unexpectedError` → translated via i18n `tCommon("somethingWentWrong")`;
- *   both the modal drawer and the full-page route display a banner for
- *   `"unexpected"` and `"rejected"`.
- *
- * The underlying mutation carries no `optimisticResponse`: typed errors
- * (`InputValidationError`, `CardgroupLimitReachedError`, `FORBIDDEN`) can fail it
- * and Apollo does not reliably roll back optimistic writes for typed GraphQL
- * errors — see .claude/rules/pagination.md.
- */
 export function useCreateCardgroupForm() {
   const { create: createCardgroup, loading } = useCreateCardgroup();
 
@@ -71,7 +43,6 @@ export function useCreateCardgroupForm() {
           setUnexpectedError("rejected");
           break;
         case "success":
-          // Success: no error state to set; the caller navigates / closes.
           break;
       }
 

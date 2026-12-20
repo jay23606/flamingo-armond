@@ -8,23 +8,16 @@ type GlobalErrorProps = {
   reset: () => void;
 };
 
-// Top-level error boundary that catches errors thrown from the root layout
-// and any route segment without its own error.tsx. This component replaces
-// the root layout when it renders, so it must include its own <html>/<body>.
+// Next.js replaces the root layout on failure, so this boundary needs its own <html> and <body>.
 export default function GlobalError({ error, reset }: GlobalErrorProps) {
   useEffect(() => {
-    // Log with a scope prefix so this boundary is identifiable in production
-    // log streams.
     console.error("[global-error]", {
       message: error.message,
       digest: error.digest,
     });
   }, [error]);
 
-  // This component renders outside NextIntlClientProvider (it replaces the root
-  // layout on unrecoverable errors), so it cannot call useTranslations — the
-  // copy stays English. Only <html lang> reflects the persisted locale, read
-  // directly from the NEXT_LOCALE cookie client-side.
+  // Replacing the root layout removes NextIntlClientProvider, so useTranslations is unavailable.
   const lang =
     typeof document !== "undefined" &&
     document.cookie
