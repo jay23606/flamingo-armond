@@ -10,7 +10,6 @@ package usecase
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/rotisserie/eris"
 
@@ -130,7 +129,7 @@ func (u *masterCatalogUsecase) CreateMaster(ctx context.Context, in CreateMaster
 		return CreateMasterOutcome{Validation: info}, nil
 	}
 
-	now := time.Now().UTC()
+	now := u.clock.Now().UTC()
 	m, err := domain.NewMasterCardgroup(
 		name,
 		description,

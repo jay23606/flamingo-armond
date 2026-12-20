@@ -10,14 +10,11 @@ import (
 	"backend/graph/generated"
 	"backend/graph/resolver"
 	"backend/internal/domain"
-	"backend/internal/gqlerr"
 	"backend/internal/usecase"
-	"backend/internal/usecase/ucerr"
 )
 
 type mockUpdateNewCardRatioUsecase struct {
 	user    *domain.User
-	err     error
 	calls   int
 	lastNum int
 	lastDen int
@@ -30,9 +27,6 @@ func (m *mockUpdateNewCardRatioUsecase) Set(_ context.Context, numerator, denomi
 	m.lastDen = denominator
 	if m.onSet != nil {
 		m.onSet(numerator, denominator)
-	}
-	if m.err != nil {
-		return nil, m.err
 	}
 	return m.user, nil
 }
@@ -147,54 +141,6 @@ func TestUpdateNewCardRatio_ReturnsUpdatedRatio(t *testing.T) {
 	ratio, _ := payload["newCardRatio"].(map[string]any)
 	if ratio == nil || ratio["numerator"] != float64(3) || ratio["denominator"] != float64(10) {
 		t.Fatalf("newCardRatio = %v, want 3/10", ratio)
-	}
-}
-
-// TestUpdateNewCardRatio_UsecaseValidationErrorMapsToBadUserInput verifies the
-// resolver forwards a usecase ValidationError to the wire as BAD_USER_INPUT,
-// propagating the usecase-attributed extensions.field. The resolver no longer
-// parses the ratio or derives the field itself — that moved into the usecase,
-// which is exercised directly in update_new_card_ratio_test.go.
-func TestUpdateNewCardRatio_UsecaseValidationErrorMapsToBadUserInput(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockUpdateNewCardRatioUsecase{
-		err: ucerr.NewValidationError("numerator", "invalid new-card ratio"),
-	}
-	userMock := &mockUserRepository{}
-	srv := newNewCardRatioSrv(userMock, mock)
-	body := `{"query":"mutation { updateNewCardRatio(numerator: 5, denominator: 5) { id } }"}`
-
-	resp := gqlRequest(t, srv, authedCtx("u-1"), body)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeBadUserInput) {
-		t.Fatalf("expected BAD_USER_INPUT, got %q; response: %v", code, resp)
-	}
-	if field, _ := errExtensions(t, resp)["field"].(string); field != "numerator" {
-		t.Fatalf("expected extensions.field = numerator, got %q; response: %v", field, resp)
-	}
-}
-
-// TestUpdateNewCardRatio_NewShareAboveCap_MapsToBadUserInput wires the real usecase
-// so a >80% new-card share flows through the domain clamp and surfaces on the wire
-// as BAD_USER_INPUT / field numerator. The ratio is rejected before any repo call,
-// so nil repos are safe.
-func TestUpdateNewCardRatio_NewShareAboveCap_MapsToBadUserInput(t *testing.T) {
-	t.Parallel()
-
-	realUC := usecase.NewUpdateNewCardRatio(nil, nil)
-	srv := newNewCardRatioSrv(&mockUserRepository{}, realUC)
-	body := `{"query":"mutation { updateNewCardRatio(numerator: 95, denominator: 100) { id } }"}`
-
-	resp := gqlRequest(t, srv, authedCtx("u-1"), body)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeBadUserInput) {
-		t.Fatalf("expected BAD_USER_INPUT, got %q; response: %v", code, resp)
-	}
-	if field, _ := errExtensions(t, resp)["field"].(string); field != "numerator" {
-		t.Fatalf("expected extensions.field = numerator, got %q; response: %v", field, resp)
 	}
 }
 

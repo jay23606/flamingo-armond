@@ -27,7 +27,7 @@ func TestAggregateMastery(t *testing.T) {
 		wantDecks   []DeckMastery
 	}{
 		{
-			name: "three disjoint tiers across two decks, deterministic sort, empty deck emitted",
+			name: "three disjoint tiers across two decks, deterministic sort, unstudied deck emitted",
 			stats: []domain.FSRSStat{
 				fsrsStat("a", "cg1", domain.FSRSPhaseReview, 30, 0),                         // mature
 				fsrsStat("b", "cg1", domain.FSRSPhaseReview, 10, 0),                         // learned
@@ -67,4 +67,11 @@ func TestAggregateMastery(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAggregateMastery_OmitsEmptyDecks(t *testing.T) {
+	t.Parallel()
+	_, decks, err := AggregateMastery(nil, map[domain.CardgroupID]int{"empty": 0, "unstudied": 2})
+	require.NoError(t, err)
+	require.Equal(t, []DeckMastery{{CardgroupID: "unstudied", TotalCards: 2}}, decks)
 }

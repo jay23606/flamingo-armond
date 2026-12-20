@@ -370,11 +370,7 @@ func TestUserCardFSRSRepository_ListFSRSStatesByUser_InvalidStabilityErrors(t *t
 	}
 }
 
-// TestUserCardFSRSRepository_CountCardsByCardgroupForUser_ScopesByOwner proves
-// CountCardsByCardgroupForUser returns per-deck totals only for cardgroups the
-// user owns (cardgroups.owner_id = ?) that have at least one card — a deck
-// with cards but zero studied cards is included, a deck with zero cards is
-// omitted (no acquisition denominator) — and another user's deck never leaks.
+// Counts include empty and unstudied decks and exclude other owners' decks.
 func TestUserCardFSRSRepository_CountCardsByCardgroupForUser_ScopesByOwner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -395,11 +391,12 @@ func TestUserCardFSRSRepository_CountCardsByCardgroupForUser_ScopesByOwner(t *te
 
 	totals, err := ucsRepo.CountCardsByCardgroupForUser(ctx, ownerID)
 	require.NoError(t, err)
-	require.Len(t, totals, 2, "owner owns exactly two decks with at least one card")
+	require.Len(t, totals, 3)
 	require.Equal(t, 2, totals[domain.CardgroupID(cgA)])
 	require.Equal(t, 1, totals[domain.CardgroupID(cgB)], "a deck with zero studied cards still reports its total")
 	require.NotContains(t, totals, domain.CardgroupID(cgOther), "another user's deck must never leak")
-	require.NotContains(t, totals, domain.CardgroupID(cgEmpty), "an owned deck with zero cards is omitted (no acquisition denominator)")
+	require.Contains(t, totals, domain.CardgroupID(cgEmpty))
+	require.Equal(t, 0, totals[domain.CardgroupID(cgEmpty)])
 }
 
 func upsertUserCardFSRSTx(ctx context.Context, tx *gorm.DB, ucs *domain.UserCardFSRS) error {
