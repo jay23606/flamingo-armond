@@ -22,7 +22,7 @@ describe("submitFormHandler", () => {
   it("swallows a rejected handleSubmit so it never becomes an unhandled rejection", async () => {
     const handleSubmit = vi.fn(() => Promise.reject(new Error("boom")));
     expect(() => submitFormHandler({ handleSubmit })(fakeEvent())).not.toThrow();
-    // Let the swallowing microtask settle; an unhandled rejection here would fail the run.
+    // Let the swallowing microtask settle so any unhandled rejection fails the run.
     await Promise.resolve();
   });
 });

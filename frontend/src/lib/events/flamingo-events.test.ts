@@ -10,8 +10,7 @@ import {
 
 type SearchStateDetail = WindowEventMap["flamingo:search-state"]["detail"];
 
-// Listeners registered per-test, torn down in afterEach so a failing assertion
-// never leaks a handler into the next test.
+// Clean up in afterEach so a failing assertion cannot leak a handler into the next test.
 const registered: Array<[string, EventListener]> = [];
 function listen(type: string, handler: EventListener) {
   window.addEventListener(type, handler);
@@ -25,8 +24,6 @@ afterEach(() => {
 
 describe("FLAMINGO_EVENT", () => {
   it("keeps the exact wire string values (rename regression guard)", () => {
-    // These strings are the shell <-> page contract. A rename here silently
-    // breaks every dispatcher/listener that was not updated in lockstep.
     expect(FLAMINGO_EVENT).toEqual({
       openSearch: "flamingo:open-search",
       searchState: "flamingo:search-state",

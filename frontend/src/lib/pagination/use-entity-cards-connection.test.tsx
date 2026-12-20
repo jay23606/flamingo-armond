@@ -198,7 +198,6 @@ describe("useEntityCardsConnection", () => {
       { wrapper },
     );
     expect(result.current.edges).toHaveLength(1);
-    // searchQuery null → variables are the defaultVars object verbatim (cache-key parity).
     expect(result.current.queryVariables).toEqual(cardsDefaultVars(CARDGROUP_ID));
   });
 

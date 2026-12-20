@@ -8,7 +8,7 @@ export type HtmlCspOptions = {
   reportUri?: string;
   reportTo?: string;
   speedInsightsOrigin?: string;
-  // Turbopack/React dev mode needs the 'unsafe-eval' source for HMR and React refresh; production never does.
+  // Turbopack/React dev mode needs 'unsafe-eval' for HMR and React refresh.
   allowUnsafeEval?: boolean;
 };
 

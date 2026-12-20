@@ -47,7 +47,6 @@ describe("FormField (text)", () => {
     );
     const input = screen.getByLabelText("Front");
     expect(input).toHaveAttribute("id", "c1front-field");
-    // name attribute stays the raw field name, only the id is overridden.
     expect(input).toHaveAttribute("name", "front");
   });
 

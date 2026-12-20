@@ -26,11 +26,10 @@ export interface ListConnectionConfig<
 > {
   document: TypedDocumentNode<TData, TVars>;
   connectionField: TConnKey;
-  /** Exact variables used for the unfiltered list's cache reads and writes. */
   defaultVars: TVars;
   logScope: string;
   surfaceBackendFetchMoreError: boolean;
-  /** Keep open admin sheets mounted during refetch and search changes. */
+  // Keep open admin sheets mounted during refetch and search changes.
   skeletonOnFirstLoadOnly: boolean;
 }
 
