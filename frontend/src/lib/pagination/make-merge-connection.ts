@@ -1,16 +1,18 @@
 /**
  * Minimal structural view of the Relay connection slice this reducer touches.
- * Only `edges` is read; `pageInfo` / `totalCount` ride through the `...moreConn`
- * spread untouched, so they are deliberately not modelled here.
+ * Reads `edges` and `totalCount`; `pageInfo` rides through the `...moreConn` spread.
  */
 interface EdgesSlice {
   edges: readonly unknown[];
+  totalCount?: number;
 }
 
 /**
  * Builds the shared pagination reducer that
  * concatenates the next page's edges onto the cached connection stored under
- * `connectionField`, keeping the incoming page's `pageInfo` / `totalCount`.
+ * `connectionField`, keeping the incoming page's `pageInfo` and the previous page's
+ * `totalCount`. Later pages omit `totalCount`, so the first page's count is
+ * preserved across pagination.
  *
  * This is the single implementation of that reducer in the tree. Both
  * connection hooks build their instances here rather than hand-rolling
@@ -37,6 +39,7 @@ export function makeMergeConnection<TData>(
       [connectionField]: {
         ...moreConn,
         edges: [...prevConn.edges, ...moreConn.edges],
+        totalCount: prevConn.totalCount,
       },
     } as TData;
   };

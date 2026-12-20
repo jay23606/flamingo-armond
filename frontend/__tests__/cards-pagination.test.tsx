@@ -181,7 +181,13 @@ describe("CardsClient pagination via IntersectionObserver", () => {
       {
         request: {
           query: CardsByCardgroupConnectionDocument,
-          variables: { cardgroupId: CG_ID, first: PAGE_SIZE, after: "c-20", search: null },
+          variables: {
+            cardgroupId: CG_ID,
+            first: PAGE_SIZE,
+            after: "c-20",
+            search: null,
+            withTotalCount: false,
+          },
         },
         result: nextPageResult,
       },
@@ -243,6 +249,7 @@ describe("CardsClient pagination via IntersectionObserver", () => {
       totalCount: 40,
     };
 
+    const { totalCount: _, ...nextPage } = makeConnection(secondBatch, false);
     const mocks = [
       {
         request: {
@@ -257,7 +264,13 @@ describe("CardsClient pagination via IntersectionObserver", () => {
       {
         request: {
           query: CardsByCardgroupConnectionDocument,
-          variables: { cardgroupId: CG_ID, first: PAGE_SIZE, after: "c-20", search: null },
+          variables: {
+            cardgroupId: CG_ID,
+            first: PAGE_SIZE,
+            after: "c-20",
+            search: null,
+            withTotalCount: false,
+          },
         },
         result: {
           errors: [new GraphQLError("boom", { extensions: { code: "INTERNAL" } })],
@@ -267,10 +280,16 @@ describe("CardsClient pagination via IntersectionObserver", () => {
       {
         request: {
           query: CardsByCardgroupConnectionDocument,
-          variables: { cardgroupId: CG_ID, first: PAGE_SIZE, after: "c-20", search: null },
+          variables: {
+            cardgroupId: CG_ID,
+            first: PAGE_SIZE,
+            after: "c-20",
+            search: null,
+            withTotalCount: false,
+          },
         },
         result: {
-          data: { cardsByCardgroupConnection: makeConnection(secondBatch, false) },
+          data: { cardsByCardgroupConnection: nextPage },
         },
       },
     ];
@@ -343,7 +362,13 @@ describe("CardsClient pagination via IntersectionObserver", () => {
       {
         request: {
           query: CardsByCardgroupConnectionDocument,
-          variables: { cardgroupId: CG_ID, first: PAGE_SIZE, after: "c-20", search: null },
+          variables: {
+            cardgroupId: CG_ID,
+            first: PAGE_SIZE,
+            after: "c-20",
+            search: null,
+            withTotalCount: false,
+          },
         },
         result: {
           errors: [new GraphQLError("boom1", { extensions: { code: "INTERNAL" } })],
@@ -352,7 +377,13 @@ describe("CardsClient pagination via IntersectionObserver", () => {
       {
         request: {
           query: CardsByCardgroupConnectionDocument,
-          variables: { cardgroupId: CG_ID, first: PAGE_SIZE, after: "c-20", search: null },
+          variables: {
+            cardgroupId: CG_ID,
+            first: PAGE_SIZE,
+            after: "c-20",
+            search: null,
+            withTotalCount: false,
+          },
         },
         result: {
           errors: [new GraphQLError("boom2", { extensions: { code: "INTERNAL" } })],

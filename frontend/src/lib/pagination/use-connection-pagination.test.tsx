@@ -89,8 +89,10 @@ function connection(items: ReadonlyArray<CgLike>, hasNext = false): CgConnection
 // Caller-supplied wiring (the three cards-specific bits, now injected).
 // ---------------------------------------------------------------------------
 
-const selectConnection = (data: MyCardgroupsConnectionQuery | undefined) =>
-  data?.myCardgroupsConnection;
+const selectConnection = (data: MyCardgroupsConnectionQuery | undefined) => {
+  const conn = data?.myCardgroupsConnection;
+  return conn ? { ...conn, totalCount: conn.totalCount ?? 0 } : undefined;
+};
 
 const buildFetchMoreVariables = (
   after: string | null,

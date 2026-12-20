@@ -116,6 +116,11 @@ function makeConnection(items: (typeof CG_1)[], hasNextPage = false, totalCount?
   };
 }
 
+function makeNextPage(items: (typeof CG_1)[]) {
+  const { totalCount: _, ...page } = makeConnection(items, false);
+  return page;
+}
+
 // ---------------------------------------------------------------------------
 // IntersectionObserver stub
 // ---------------------------------------------------------------------------
@@ -596,12 +601,13 @@ describe("<CardgroupsClient>", () => {
         variables: {
           first: LIST_PAGE_SIZE,
           after: CG_2.id,
+          withTotalCount: false,
           search: null,
         },
       },
       result: {
         data: {
-          myCardgroupsConnection: makeConnection([CG_3], false, 3),
+          myCardgroupsConnection: makeNextPage([CG_3]),
         },
       },
     };
@@ -647,6 +653,7 @@ describe("<CardgroupsClient>", () => {
     const fetchMoreVars = {
       first: LIST_PAGE_SIZE,
       after: CG_2.id,
+      withTotalCount: false,
       search: null,
     };
 
@@ -672,7 +679,7 @@ describe("<CardgroupsClient>", () => {
       },
       result: {
         data: {
-          myCardgroupsConnection: makeConnection([CG_3], false, 3),
+          myCardgroupsConnection: makeNextPage([CG_3]),
         },
       },
     };

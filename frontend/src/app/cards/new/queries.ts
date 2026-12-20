@@ -21,7 +21,6 @@ export const CardsNewBootstrapQuery = graphql(`
           name
         }
       }
-      totalCount
     }
   }
 `);

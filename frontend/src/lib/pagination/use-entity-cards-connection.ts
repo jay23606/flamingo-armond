@@ -21,6 +21,7 @@ type CardsConnectionVariables = OperationVariables & {
   // `after` is an `ID` scalar in every cards connection — `string | number`.
   after?: string | number | null;
   search?: string | null;
+  withTotalCount?: boolean;
 };
 
 /**
@@ -129,7 +130,7 @@ export function useEntityCardsConnection<
 
   const buildFetchMoreVariables = useCallback(
     (endCursor: string | null, search: string | null): TVars =>
-      ({ ...defaultVars(ownerId), after: endCursor, search }) as TVars,
+      ({ ...defaultVars(ownerId), after: endCursor, search, withTotalCount: false }) as TVars,
     [defaultVars, ownerId],
   );
 

@@ -15,6 +15,7 @@ export const CardsByCardgroupConnectionQuery = graphql(`
     $first: Int
     $after: ID
     $search: String
+    $withTotalCount: Boolean! = true
   ) {
     cardsByCardgroupConnection(
       cardgroupId: $cardgroupId
@@ -41,7 +42,7 @@ export const CardsByCardgroupConnectionQuery = graphql(`
         startCursor
         endCursor
       }
-      totalCount
+      totalCount @include(if: $withTotalCount)
     }
   }
 `);

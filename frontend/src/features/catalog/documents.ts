@@ -40,6 +40,7 @@ export const MasterCatalogQuery = graphql(`
     $first: Int
     $after: ID
     $search: String
+    $withTotalCount: Boolean! = true
   ) {
     masterCatalog(
       first: $first
@@ -59,7 +60,7 @@ export const MasterCatalogQuery = graphql(`
         startCursor
         endCursor
       }
-      totalCount
+      totalCount @include(if: $withTotalCount)
     }
   }
 `);

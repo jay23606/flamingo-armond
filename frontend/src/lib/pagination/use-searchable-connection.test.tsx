@@ -35,7 +35,7 @@ const input: UseSearchableConnectionInput = {
   fetchMoreErrorMessage: "Could not load more decks",
 };
 const searchVars = { ...config.defaultVars, search: "x" };
-const nextVars = { ...searchVars, after: "cursor-1" };
+const nextVars = { ...searchVars, after: "cursor-1", withTotalCount: false };
 
 function page(variables: MasterCatalogQueryVariables): MockLink.MockedResponse {
   return {
@@ -71,6 +71,34 @@ describe("useSearchableConnection", () => {
     const { result } = renderList([page(config.defaultVars)]);
     await waitFor(() => expect(result.current.totalCount).toBe(1));
     expect(result.current.queryVariables).toBe(config.defaultVars);
+  });
+
+  it("requests the next page without totalCount", async () => {
+    const { result, request } = renderList(
+      [
+        page(searchVars),
+        {
+          request: { query: config.document, variables: nextVars },
+          delay: 0,
+          result: {
+            data: {
+              masterCatalog: {
+                __typename: "MasterCatalogConnection",
+                edges: [],
+                pageInfo: EMPTY_PAGE_INFO,
+              },
+            },
+          },
+        },
+      ],
+      { ...input, searchQuery: "x" },
+    );
+    await waitFor(() => expect(result.current.totalCount).toBe(1));
+    act(() => result.current.retryFetchMore());
+    await waitFor(() => expect(result.current.pageInfo.hasNextPage).toBe(false));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls.at(-1)?.[0].variables).toEqual(nextVars);
+    expect(result.current.totalCount).toBe(1);
   });
 
   it.each([true, false])(

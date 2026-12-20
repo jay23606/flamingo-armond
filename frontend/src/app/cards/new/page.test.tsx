@@ -86,7 +86,6 @@ function makeBootstrapData(opts: { myCardgroups: Cardgroup[]; lastViewedId?: str
         startCursor: null,
         endCursor: null,
       },
-      totalCount: opts.myCardgroups.length,
     },
   };
 }

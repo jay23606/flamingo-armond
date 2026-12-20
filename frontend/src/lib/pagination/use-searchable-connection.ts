@@ -16,6 +16,7 @@ const EMPTY_CONNECTION = { edges: [], pageInfo: EMPTY_PAGE_INFO, totalCount: 0 }
 type SearchableConnectionVariables = OperationVariables & {
   after?: string | number | null;
   search?: string | null;
+  withTotalCount?: boolean;
 };
 
 export interface ListConnectionConfig<
@@ -83,7 +84,12 @@ export function useSearchableConnection<
     [defaultVars, searchQuery],
   );
   const buildFetchMoreVariables = useCallback(
-    (after: string | null, search: string | null) => ({ ...defaultVars, after, search }),
+    (after: string | null, search: string | null) => ({
+      ...defaultVars,
+      after,
+      search,
+      withTotalCount: false,
+    }),
     [defaultVars],
   );
   const mergeConnection = useMemo(

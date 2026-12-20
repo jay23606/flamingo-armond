@@ -18,7 +18,7 @@ const input = {
   logScope: "[catalog]",
   fetchMoreErrorMessage: "Could not load more decks",
 };
-const nextVariables = { ...CATALOG_DEFAULT_VARS, after: "cursor-1" };
+const nextVariables = { ...CATALOG_DEFAULT_VARS, after: "cursor-1", withTotalCount: false };
 
 function firstPage(variables: MasterCatalogQueryVariables): MockLink.MockedResponse {
   return {
