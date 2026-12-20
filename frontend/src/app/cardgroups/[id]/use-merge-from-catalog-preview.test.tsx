@@ -5,10 +5,8 @@ import { act, renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MergeMasterCardgroupPreviewQuery } from "./queries";
-import {
-  type MergeFromCatalogPreviewOutcome,
-  useMergeFromCatalogPreview,
-} from "./use-merge-from-catalog-preview";
+import type { MergeFromCatalogOutcome } from "./use-merge-from-catalog";
+import { useMergeFromCatalogPreview } from "./use-merge-from-catalog-preview";
 
 const TARGET = "cg-1";
 const MASTER = "m-1";
@@ -31,11 +29,11 @@ function render(mocks: MockedResponse[]) {
 }
 
 async function runPreview(result: ReturnType<typeof render>["result"]) {
-  let outcome: MergeFromCatalogPreviewOutcome | undefined;
+  let outcome: MergeFromCatalogOutcome | undefined;
   await act(async () => {
     outcome = await result.current.previewMerge(MASTER);
   });
-  return outcome as MergeFromCatalogPreviewOutcome;
+  return outcome as MergeFromCatalogOutcome;
 }
 
 afterEach(() => {

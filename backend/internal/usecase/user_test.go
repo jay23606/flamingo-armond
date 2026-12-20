@@ -168,7 +168,7 @@ func TestUserUsecase_Me(t *testing.T) {
 				authUserMissing: tc.authUserMissing,
 				authUserErr:     tc.authUserErr,
 			}
-			uc := NewUserUsecase(nil, repo, nil, nil, newTestLogger())
+			uc := NewUserUsecase(nil, repo, nil, newTestLogger())
 
 			p, err := uc.Me(tc.ctx)
 
@@ -215,7 +215,7 @@ func TestUserUsecase_Me_ProvisioningRace_LogsWarn(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	repo := &mockUserRepository{findErr: repository.ErrNotFound}
-	uc := NewUserUsecase(nil, repo, nil, nil, logger)
+	uc := NewUserUsecase(nil, repo, nil, logger)
 
 	p, err := uc.Me(authedCtx("u1"))
 	if err != nil {
@@ -243,7 +243,7 @@ func TestUserUsecase_Me_DeletedAccount_NoWarn(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	repo := &mockUserRepository{findErr: repository.ErrNotFound, authUserMissing: true}
-	uc := NewUserUsecase(nil, repo, nil, nil, logger)
+	uc := NewUserUsecase(nil, repo, nil, logger)
 
 	if _, err := uc.Me(authedCtx("u1")); !errors.Is(err, ucerr.ErrUnauthenticated) {
 		t.Fatalf("Me: expected ucerr.ErrUnauthenticated, got %v", err)
@@ -401,7 +401,7 @@ func TestUserUsecase_UpdateUser(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			repo := &mockUserRepository{updateResult: tc.repoResult, updateErr: tc.repoErr}
-			uc := NewUserUsecase(nil, repo, nil, nil, newTestLogger())
+			uc := NewUserUsecase(nil, repo, nil, newTestLogger())
 
 			outcome, err := uc.UpdateUser(tc.ctx, tc.input)
 
@@ -480,7 +480,7 @@ func TestUserUsecase_UpdateUser_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 
 	repo := &mockUserRepository{updateErr: context.Canceled}
-	uc := NewUserUsecase(nil, repo, nil, nil, newTestLogger())
+	uc := NewUserUsecase(nil, repo, nil, newTestLogger())
 
 	outcome, err := uc.UpdateUser(authedCtx("u1"), UpdateUserInput{DisplayName: "Alice"})
 
@@ -502,7 +502,7 @@ func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 
 	t.Run("unauthenticated", func(t *testing.T) {
 		t.Parallel()
-		uc := NewUserUsecase(nil, &mockUserRepository{}, &mockUserRolesRepository{}, &mockAdminChecker{}, newTestLogger())
+		uc := NewUserUsecase(nil, &mockUserRepository{}, &mockUserRolesRepository{}, newTestLogger())
 		assertUnauthenticated(t, uc.DeleteMyAccount(anonCtx()))
 	})
 
@@ -511,7 +511,7 @@ func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 		repo := &mockUserRepository{}
 		// adminCount is a blocking value to prove it is never consulted for non-admins.
 		roles := &mockUserRolesRepository{adminCount: 1}
-		uc := NewUserUsecase(nil, repo, roles, &mockAdminChecker{}, newTestLogger())
+		uc := NewUserUsecase(nil, repo, roles, newTestLogger())
 
 		if err := uc.DeleteMyAccount(authedCtx(caller)); err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -528,7 +528,7 @@ func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 		t.Parallel()
 		repo := &mockUserRepository{}
 		roles := &mockUserRolesRepository{isAdmin: true, adminCount: 2}
-		uc := NewUserUsecase(nil, repo, roles, &mockAdminChecker{}, newTestLogger())
+		uc := NewUserUsecase(nil, repo, roles, newTestLogger())
 
 		if err := uc.DeleteMyAccount(authedCtx(caller)); err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -542,7 +542,7 @@ func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 		t.Parallel()
 		repo := &mockUserRepository{}
 		roles := &mockUserRolesRepository{isAdmin: true, adminCount: 1}
-		uc := NewUserUsecase(nil, repo, roles, &mockAdminChecker{}, newTestLogger())
+		uc := NewUserUsecase(nil, repo, roles, newTestLogger())
 
 		err := uc.DeleteMyAccount(authedCtx(caller))
 
@@ -562,7 +562,7 @@ func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 		t.Parallel()
 		repo := &mockUserRepository{}
 		roles := &mockUserRolesRepository{isAdmin: true, adminCount: 2, lockErr: errors.New("boom")}
-		uc := NewUserUsecase(nil, repo, roles, &mockAdminChecker{}, newTestLogger())
+		uc := NewUserUsecase(nil, repo, roles, newTestLogger())
 
 		err := uc.DeleteMyAccount(authedCtx(caller))
 
@@ -583,7 +583,7 @@ func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 		t.Parallel()
 		repo := &mockUserRepository{}
 		roles := &mockUserRolesRepository{lockErr: context.Canceled}
-		uc := NewUserUsecase(nil, repo, roles, &mockAdminChecker{}, newTestLogger())
+		uc := NewUserUsecase(nil, repo, roles, newTestLogger())
 
 		assertCancelled(t, uc.DeleteMyAccount(authedCtx(caller)))
 		if repo.deleteAuthCalls != 0 {
@@ -595,7 +595,7 @@ func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 		t.Parallel()
 		repo := &mockUserRepository{deleteAuthErr: repository.ErrNotFound}
 		roles := &mockUserRolesRepository{}
-		uc := NewUserUsecase(nil, repo, roles, &mockAdminChecker{}, newTestLogger())
+		uc := NewUserUsecase(nil, repo, roles, newTestLogger())
 
 		if err := uc.DeleteMyAccount(authedCtx(caller)); err != nil {
 			t.Fatalf("expected nil (idempotent), got %v", err)
@@ -606,21 +606,21 @@ func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 		t.Parallel()
 		repo := &mockUserRepository{deleteAuthErr: errors.New("boom")}
 		roles := &mockUserRolesRepository{}
-		uc := NewUserUsecase(nil, repo, roles, &mockAdminChecker{}, newTestLogger())
+		uc := NewUserUsecase(nil, repo, roles, newTestLogger())
 
 		assertInternalChain(t, uc.DeleteMyAccount(authedCtx(caller)), "usecase: user: delete my account")
 	})
 
 	t.Run("context cancellation propagates", func(t *testing.T) {
 		t.Parallel()
-		uc := NewUserUsecase(nil, &mockUserRepository{}, &mockUserRolesRepository{hasRoleErr: context.Canceled}, &mockAdminChecker{}, newTestLogger())
+		uc := NewUserUsecase(nil, &mockUserRepository{}, &mockUserRolesRepository{hasRoleErr: context.Canceled}, newTestLogger())
 		assertCancelled(t, uc.DeleteMyAccount(authedCtx(caller)))
 	})
 
 	t.Run("missing guard deps fail safe", func(t *testing.T) {
 		t.Parallel()
 		repo := &mockUserRepository{}
-		uc := NewUserUsecase(nil, repo, nil, &mockAdminChecker{}, newTestLogger())
+		uc := NewUserUsecase(nil, repo, nil, newTestLogger())
 
 		assertInternalChain(t, uc.DeleteMyAccount(authedCtx(caller)), "admin guard deps not configured")
 		if repo.deleteAuthCalls != 0 {
@@ -633,14 +633,10 @@ func TestUserUsecase_DeleteMyAccount_ReadsMembershipInTx(t *testing.T) {
 	t.Parallel()
 
 	roles := &mockUserRolesRepository{}
-	authChk := &mockAdminChecker{}
-	uc := NewUserUsecase(nil, &mockUserRepository{}, roles, authChk, newTestLogger())
+	uc := NewUserUsecase(nil, &mockUserRepository{}, roles, newTestLogger())
 
 	if err := uc.DeleteMyAccount(authedCtx("user-1")); err != nil {
 		t.Fatalf("unexpected error: %v", err)
-	}
-	if authChk.calls != 0 {
-		t.Errorf("IsAdmin calls = %d, want 0", authChk.calls)
 	}
 	if roles.hasRoleCalls != 1 || roles.lockCallsAtHasRole != 1 {
 		t.Errorf("HasRoleTx calls = %d, lock calls at membership read = %d, want 1 each",

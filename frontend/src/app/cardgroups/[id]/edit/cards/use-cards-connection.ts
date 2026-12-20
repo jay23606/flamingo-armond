@@ -30,6 +30,7 @@ export type UseCardsConnectionResult = UseConnectionPaginationResult<
 >;
 
 const CARDS_CONNECTION_CONFIG = defineEntityCardsConnectionConfig({
+  seedMode: "fill",
   document: CardsByCardgroupConnectionDocument,
   connectionField: "cardsByCardgroupConnection",
   defaultVars: cardsDefaultVars,

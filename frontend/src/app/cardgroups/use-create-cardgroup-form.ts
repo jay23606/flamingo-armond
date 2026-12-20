@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import type { MutationAuthKind } from "@/lib/apollo/errors";
+import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import type { CreateCardgroupOutcome } from "./use-create-cardgroup";
 import { useCreateCardgroup } from "./use-create-cardgroup";
 
@@ -35,11 +37,8 @@ import { useCreateCardgroup } from "./use-create-cardgroup";
 export function useCreateCardgroupForm() {
   const { create: createCardgroup, loading } = useCreateCardgroup();
 
-  const [validationError, setValidationError] = useState<{
-    field: string;
-    message: string;
-  } | null>(null);
-  const [authError, setAuthError] = useState<"unauthenticated" | "forbidden" | null>(null);
+  const [validationError, setValidationError] = useState<ValidationError | null>(null);
+  const [authError, setAuthError] = useState<MutationAuthKind | null>(null);
   const [limitError, setLimitError] = useState<{ limit: number; current: number } | null>(null);
   const [unexpectedError, setUnexpectedError] = useState<"unexpected" | "rejected" | null>(null);
 
