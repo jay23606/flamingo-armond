@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AllCaughtUp } from "@/components/learn/all-caught-up";
 import { SwipeSession } from "@/components/learn/swipe-session";
-import { RATING_META, type SwipeDirection } from "@/components/learn/types";
+import { hasCards, RATING_META, type SwipeDirection } from "@/components/learn/types";
 import { Button } from "@/components/ui/button";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import type { PracticeTodaysCardsQuery } from "@/generated/graphql";
@@ -158,7 +158,7 @@ export function PracticeClient({ cardgroupId }: { cardgroupId: string }) {
 
   // Round complete: the pool was non-empty but every card has been retired
   // (swiped Easy). Offer another round.
-  if (queue.length === 0) {
+  if (!hasCards(queue)) {
     return (
       <AllCaughtUp
         heading={t("practiceCompleteHeading")}

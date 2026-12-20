@@ -7,7 +7,6 @@ import { RATING_META, type RatingTone, type SwipeDirection } from "./types";
 
 type Props = {
   onRate: (direction: SwipeDirection) => void;
-  disabled?: boolean;
 };
 
 const DIRECTIONS: { direction: SwipeDirection; Icon: typeof RotateCcw; shortcut: string }[] = [
@@ -24,13 +23,10 @@ const TONE_CLASS: Record<RatingTone, string> = {
   easy: "border-emerald-600 text-emerald-600 hover:bg-emerald-50 focus-visible:ring-emerald-500",
 };
 
-export function LearnActionBar({ onRate, disabled = false }: Props) {
+export function LearnActionBar({ onRate }: Props) {
   const t = useTranslations("Learn");
   // Rating is available whether or not the card is revealed — the learner may
   // swipe / tap-rate a front-only card, or reveal it first to check the answer.
-  // The buttons go inert only when the caller's `disabled` flag is set (e.g. the
-  // queue has emptied), announced as disabled to assistive tech.
-  const ratingDisabled = disabled;
 
   return (
     <div className="pointer-events-none z-40 flex justify-center px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
@@ -43,13 +39,10 @@ export function LearnActionBar({ onRate, disabled = false }: Props) {
               type="button"
               aria-label={t("rateAs", { label: t(labelKey) })}
               aria-keyshortcuts={shortcut}
-              disabled={ratingDisabled}
-              aria-disabled={ratingDisabled}
               onClick={() => onRate(direction)}
               className={cn(
                 "inline-flex h-14 w-14 items-center justify-center rounded-full border-2 bg-transparent transition active:scale-95",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
-                "disabled:cursor-not-allowed disabled:opacity-50",
                 TONE_CLASS[tone],
               )}
             >

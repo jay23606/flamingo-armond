@@ -42,26 +42,6 @@ describe("<LearnActionBar>", () => {
     expect(onRate).toHaveBeenCalledWith(direction);
   });
 
-  it("disables all rating buttons and ignores clicks while disabled", async () => {
-    const user = userEvent.setup();
-    const onRate = vi.fn();
-    renderWithIntl(<LearnActionBar onRate={onRate} disabled />);
-
-    const again = screen.getByRole("button", { name: "Rate as Again" });
-    const hard = screen.getByRole("button", { name: "Rate as Hard" });
-    const easy = screen.getByRole("button", { name: "Rate as Easy" });
-
-    expect(again).toBeDisabled();
-    expect(hard).toBeDisabled();
-    expect(easy).toBeDisabled();
-
-    await user.click(again);
-    await user.click(hard);
-    await user.click(easy);
-
-    expect(onRate).not.toHaveBeenCalled();
-  });
-
   it("keeps tab order as Again, Hard, Easy", async () => {
     const user = userEvent.setup();
     renderWithIntl(<LearnActionBar onRate={vi.fn()} />);

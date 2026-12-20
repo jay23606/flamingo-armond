@@ -6,7 +6,7 @@ import { LearnActionBar } from "@/components/learn/learn-action-bar";
 import type { SwipeCardData } from "@/components/learn/swipe-card";
 import type { SwipeCardStackHandle } from "@/components/learn/swipe-card-stack";
 import { SwipeCardStack } from "@/components/learn/swipe-card-stack";
-import type { LearnDisplayMode, SwipeDirection } from "@/components/learn/types";
+import type { LearnDisplayMode, NonEmptyCards, SwipeDirection } from "@/components/learn/types";
 
 /**
  * Tailwind class for the swipe-session outer grid: three rows — a leading
@@ -18,7 +18,7 @@ import type { LearnDisplayMode, SwipeDirection } from "@/components/learn/types"
 export const SWIPE_SESSION_GRID_CLASS = "grid min-h-0 flex-1 grid-rows-[auto_1fr_auto] gap-3";
 
 type Props<TCard extends SwipeCardData> = {
-  cards: TCard[];
+  cards: NonEmptyCards<TCard>;
   displayMode: LearnDisplayMode;
   onCardSwiped: (card: TCard, direction: SwipeDirection) => void;
   /**
@@ -28,8 +28,6 @@ type Props<TCard extends SwipeCardData> = {
    * auto-flow would assign the action bar to the `1fr` row.
    */
   topSlot?: ReactNode;
-  /** Forwarded to SwipeCardStack's session-complete summary. */
-  completedCount?: number;
 };
 
 /**
@@ -48,7 +46,6 @@ export function SwipeSession<TCard extends SwipeCardData>({
   displayMode,
   onCardSwiped,
   topSlot,
-  completedCount,
 }: Props<TCard>) {
   const swipeStackRef = useRef<SwipeCardStackHandle | null>(null);
 
@@ -70,10 +67,9 @@ export function SwipeSession<TCard extends SwipeCardData>({
           cards={cards}
           displayMode={displayMode}
           onCardSwiped={onCardSwiped}
-          completedCount={completedCount}
         />
       </div>
-      <LearnActionBar onRate={handleRate} disabled={cards.length === 0} />
+      <LearnActionBar onRate={handleRate} />
     </section>
   );
 }
