@@ -117,27 +117,12 @@ func (u *adminRoleUsecase) Create(ctx context.Context, name string) (CreateRoleO
 	return CreateRoleOutcome{Role: role}, nil
 }
 
-// UpdateRoleOutcome is the result of admin_role.Update. Exactly one of Role
-// or SystemRoleConflict is non-nil: a successful rename returns the updated
-// Role, while a refusal to rename a system role ("admin", "general") returns
-// a populated SystemRoleConflict and a nil error.
-//
-// The system-role guard is a domain invariant of the Role aggregate, not an
-// authorisation failure: even an admin caller cannot rename "admin". Surfacing
-// the refusal as data (rather than as an error) lets the resolver map it to
-// the model.CannotModifySystemRoleError union variant, which carries the
-// offending role's id and name for client-side rendering without a second
-// fetch.
-//
-// Validation failures, unauthenticated callers, and repository errors stay in
-// the second return value (error) so the resolver wraps them via
-// gqlerr.FromUsecaseError into the wire-format GraphQL error.
+// UpdateRoleOutcome is the result of adminRoleUsecase.Update. Exactly one of
+// Role, Validation or SystemRoleConflict is non-nil on a nil-error return.
+// Authorization, cancellation and infrastructure failures use the error return.
 type UpdateRoleOutcome struct {
-	// Role is the renamed role on the happy path. Non-nil iff
-	// SystemRoleConflict is nil.
-	Role *domain.Role
-	// SystemRoleConflict carries the offending system role's identity when
-	// the rename was refused by the system-role guard. Non-nil iff Role is nil.
+	Role               *domain.Role
+	Validation         *InputValidationInfo
 	SystemRoleConflict *SystemRoleConflictInfo
 }
 
@@ -148,30 +133,32 @@ type SystemRoleConflictInfo struct {
 	Name string
 }
 
-// Update renames an existing role and returns an UpdateRoleOutcome that
-// signals the system-role refusal as data (via outcome.SystemRoleConflict)
-// rather than as an error. System roles ("admin", "general") are
-// renaming-locked: renaming "admin" would break the auth.Service.IsAdmin
-// lookup that hardcodes the literal string, and renaming "general" would
-// break any deployment that relies on the literal name being present.
+// Update renames an existing role. Invalid or duplicate names and missing
+// roles surface via outcome.Validation. System roles ("admin", "general")
+// are immutable and return outcome.SystemRoleConflict.
 //
-// TOCTOU: between FindByID and roles.Update another admin can delete the row;
-// the resulting ErrRoleNotFound is mapped back to BAD_USER_INPUT(field=id)
-// rather than INTERNAL. The race window also covers the repository-internal
-// re-fetch inside roles.Update (Updates → FindByID), where the same
-// concurrent delete surfaces uniformly as ErrRoleNotFound.
+// A concurrent deletion between FindByID and roles.Update also surfaces as
+// validation on the "id" field, including during the repository re-fetch.
 func (u *adminRoleUsecase) Update(ctx context.Context, id, name string) (UpdateRoleOutcome, error) {
 	if _, err := u.adminGate.Require(ctx, "usecase: admin role: check admin"); err != nil {
 		return UpdateRoleOutcome{}, err
 	}
 	parsed, err := domain.ParseRoleName(name)
 	if err != nil {
-		return UpdateRoleOutcome{}, translateRoleNameErr(err)
+		info, perr := liftValidationErr(translateRoleNameErr(err))
+		if perr != nil {
+			return UpdateRoleOutcome{}, perr
+		}
+		return UpdateRoleOutcome{Validation: info}, nil
 	}
 
 	existing, err := u.roles.FindByID(ctx, id)
 	if err != nil {
-		return UpdateRoleOutcome{}, lowerValidationInfo(mapAdminRoleError(err, "id", "usecase: admin role update: find"))
+		info, perr := mapAdminRoleError(err, "id", "usecase: admin role update: find")
+		if perr != nil {
+			return UpdateRoleOutcome{}, perr
+		}
+		return UpdateRoleOutcome{Validation: info}, nil
 	}
 	if err := existing.Rename(parsed); err != nil {
 		if !errors.Is(err, domain.ErrSystemRoleImmutable) {
@@ -185,7 +172,11 @@ func (u *adminRoleUsecase) Update(ctx context.Context, id, name string) (UpdateR
 
 	role, err := u.roles.Update(ctx, id, existing.Name)
 	if err != nil {
-		return UpdateRoleOutcome{}, lowerValidationInfo(mapAdminRoleError(err, "id", "usecase: admin role update"))
+		info, perr := mapAdminRoleError(err, "id", "usecase: admin role update")
+		if perr != nil {
+			return UpdateRoleOutcome{}, perr
+		}
+		return UpdateRoleOutcome{Validation: info}, nil
 	}
 	return UpdateRoleOutcome{Role: role}, nil
 }
@@ -235,7 +226,7 @@ func mapAdminRoleError(err error, notFoundField, wrap string) (*InputValidationI
 }
 
 // lowerValidationInfo is the inverse of liftValidationErr for unpromoted
-// callers of mapAdminRoleError (adminRoleUsecase.Update / Delete) that keep
+// callers such as adminRoleUsecase.Delete that keep
 // the legacy error-returning signature. Given the (info, err) tuple returned
 // by mapAdminRoleError, it returns a single error: the propagating error if
 // non-nil, otherwise a *ucerr.ValidationError reconstructed from the info,
