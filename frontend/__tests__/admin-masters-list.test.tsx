@@ -141,6 +141,11 @@ function makeConnection(masters: MasterNode[], hasNextPage: boolean): MasterConn
   };
 }
 
+function makeNextPage(masters: MasterNode[]) {
+  const { totalCount: _, ...page } = makeConnection(masters, false);
+  return page;
+}
+
 // The component's useQuery always sends first.
 const BASE_VARS = {
   first: LIST_PAGE_SIZE,
@@ -325,7 +330,7 @@ describe("AdminMastersClient (broad page test)", () => {
     let nextPageCalls = 0;
     const nextPageResult = vi.fn(() => {
       nextPageCalls += 1;
-      return { data: { adminMasters: makeConnection(secondBatch, false) } };
+      return { data: { adminMasters: makeNextPage(secondBatch) } };
     });
 
     const mocks = [
@@ -339,7 +344,7 @@ describe("AdminMastersClient (broad page test)", () => {
       {
         request: {
           query: AdminMastersDocument,
-          variables: { ...BASE_VARS, after: endCursor, search: null },
+          variables: { ...BASE_VARS, after: endCursor, search: null, withTotalCount: false },
         },
         delay: 50,
         result: nextPageResult,
@@ -394,10 +399,10 @@ describe("AdminMastersClient (broad page test)", () => {
 
     const successResult = vi.fn(() => {
       fetchMoreCallCount += 1;
-      return { data: { adminMasters: makeConnection(secondBatch, false) } };
+      return { data: { adminMasters: makeNextPage(secondBatch) } };
     });
 
-    const fetchMoreVars = { ...BASE_VARS, after: endCursor, search: null };
+    const fetchMoreVars = { ...BASE_VARS, after: endCursor, search: null, withTotalCount: false };
 
     const mocks = [
       {

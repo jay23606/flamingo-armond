@@ -13,6 +13,7 @@ export const AdminMastersQuery = graphql(`
     $first: Int
     $after: ID
     $search: String
+    $withTotalCount: Boolean! = true
   ) {
     adminMasters(
       first: $first
@@ -38,7 +39,7 @@ export const AdminMastersQuery = graphql(`
         startCursor
         endCursor
       }
-      totalCount
+      totalCount @include(if: $withTotalCount)
     }
   }
 `);

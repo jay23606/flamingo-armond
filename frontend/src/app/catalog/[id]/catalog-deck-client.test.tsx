@@ -72,6 +72,11 @@ function makeConnection(cards: Card[], hasNextPage = false, totalCount?: number)
   };
 }
 
+function makeNextPage(cards: Card[]) {
+  const { totalCount: _, ...page } = makeConnection(cards, false);
+  return page;
+}
+
 // ---------------------------------------------------------------------------
 // IntersectionObserver stub
 // ---------------------------------------------------------------------------
@@ -179,9 +184,14 @@ describe("<CatalogDeckClient>", () => {
     const fetchMoreMock = {
       request: {
         query: CatalogMasterCardsConnectionDocument,
-        variables: { ...catalogCardsDefaultVars(DECK.id), after: "mc-1", search: null },
+        variables: {
+          ...catalogCardsDefaultVars(DECK.id),
+          after: "mc-1",
+          search: null,
+          withTotalCount: false,
+        },
       },
-      result: { data: { masterCardsConnection: makeConnection([C2], false, 2) } },
+      result: { data: { masterCardsConnection: makeNextPage([C2]) } },
       delay: 50,
     };
 
@@ -499,12 +509,12 @@ describe("<CatalogDeckClient>", () => {
       delay: Infinity,
     };
     const staleCursorResult = vi.fn(() => ({
-      data: { masterCardsConnection: makeConnection([C2], false, 2) },
+      data: { masterCardsConnection: makeNextPage([C2]) },
     }));
     const staleCursorMock = {
       request: {
         query: CatalogMasterCardsConnectionDocument,
-        variables: { ...searchVars, after: "mc-1" },
+        variables: { ...searchVars, after: "mc-1", withTotalCount: false },
       },
       result: staleCursorResult,
     };
@@ -533,12 +543,12 @@ describe("<CatalogDeckClient>", () => {
       delay: Infinity,
     };
     const staleCursorResult = vi.fn(() => ({
-      data: { masterCardsConnection: makeConnection([C2], false, 2) },
+      data: { masterCardsConnection: makeNextPage([C2]) },
     }));
     const staleCursorMock = {
       request: {
         query: CatalogMasterCardsConnectionDocument,
-        variables: { ...searchVars, search: "zzzz", after: "mc-1" },
+        variables: { ...searchVars, search: "zzzz", after: "mc-1", withTotalCount: false },
       },
       result: staleCursorResult,
     };
@@ -596,16 +606,26 @@ describe("<CatalogDeckClient>", () => {
     const fetchMoreErrorMock = {
       request: {
         query: CatalogMasterCardsConnectionDocument,
-        variables: { ...catalogCardsDefaultVars(DECK.id), after: "mc-1", search: null },
+        variables: {
+          ...catalogCardsDefaultVars(DECK.id),
+          after: "mc-1",
+          search: null,
+          withTotalCount: false,
+        },
       },
       error: new Error("network down"),
     };
     const fetchMoreRetryMock = {
       request: {
         query: CatalogMasterCardsConnectionDocument,
-        variables: { ...catalogCardsDefaultVars(DECK.id), after: "mc-1", search: null },
+        variables: {
+          ...catalogCardsDefaultVars(DECK.id),
+          after: "mc-1",
+          search: null,
+          withTotalCount: false,
+        },
       },
-      result: { data: { masterCardsConnection: makeConnection([C2], false, 2) } },
+      result: { data: { masterCardsConnection: makeNextPage([C2]) } },
     };
 
     renderClient([fetchMoreErrorMock, fetchMoreRetryMock], makeConnection([C1], true, 2), cache);

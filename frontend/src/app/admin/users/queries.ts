@@ -52,6 +52,7 @@ export const AdminUsersQuery = graphql(`
     $first: Int
     $after: ID
     $search: String
+    $withTotalCount: Boolean! = true
   ) {
     users(first: $first, after: $after, search: $search) {
       edges {
@@ -69,7 +70,7 @@ export const AdminUsersQuery = graphql(`
         startCursor
         endCursor
       }
-      totalCount
+      totalCount @include(if: $withTotalCount)
     }
   }
 `);

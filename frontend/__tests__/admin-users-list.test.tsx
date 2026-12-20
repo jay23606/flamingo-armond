@@ -136,6 +136,11 @@ function makeConnection(
   };
 }
 
+function makeNextPage(users: UserNode[]) {
+  const { totalCount: _, ...page } = makeConnection(users, false);
+  return page;
+}
+
 // ---------------------------------------------------------------------------
 // IntersectionObserver mock (mirrors cards-pagination.test.tsx verbatim)
 // ---------------------------------------------------------------------------
@@ -324,12 +329,13 @@ describe("AdminUsersClient", () => {
 
     const successResult = vi.fn(() => {
       fetchMoreCallCount += 1;
-      return { data: { users: makeConnection(secondBatch, false) } };
+      return { data: { users: makeNextPage(secondBatch) } };
     });
 
     const fetchMoreVars = {
       first: LIST_PAGE_SIZE,
       after: endCursor,
+      withTotalCount: false,
       search: null,
     };
 
@@ -427,11 +433,12 @@ describe("AdminUsersClient", () => {
           variables: {
             first: LIST_PAGE_SIZE,
             after: endCursor,
+            withTotalCount: false,
             search: null,
           },
         },
         delay: 200,
-        result: { data: { users: makeConnection(secondBatch, false) } },
+        result: { data: { users: makeNextPage(secondBatch) } },
       },
     ];
 
