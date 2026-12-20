@@ -285,7 +285,7 @@ func TestUserLastViewedCardgroup_PopulatedResolvesViaDataLoader(t *testing.T) {
 	srv := newMeServer(userMock)
 
 	prefs := map[string]*domain.UserPreference{
-		"u-1": {UserID: "u-1", LastViewedCardgroupID: &cgID},
+		"u-1": {UserID: "u-1", LastViewedCardgroupID: (*domain.CardgroupID)(&cgID)},
 	}
 	cgs := map[string]*domain.Cardgroup{
 		cgID: {ID: domain.CardgroupID(cgID), OwnerID: "u-1", Name: "My Group"},
@@ -327,7 +327,7 @@ func TestUserLastViewedCardgroup_DanglingIDResolvesNull(t *testing.T) {
 	srv := newMeServer(userMock)
 
 	prefs := map[string]*domain.UserPreference{
-		"u-1": {UserID: "u-1", LastViewedCardgroupID: &cgID},
+		"u-1": {UserID: "u-1", LastViewedCardgroupID: (*domain.CardgroupID)(&cgID)},
 	}
 	ctx := ctxWithBothLoaders(authedCtx("u-1"), prefs, map[string]*domain.Cardgroup{})
 	body := `{"query":"{ me { id lastViewedCardgroup { id } } }"}`

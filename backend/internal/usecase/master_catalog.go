@@ -109,8 +109,8 @@ type MasterCatalogUsecase interface {
 	// Unauthenticated callers receive ucerr.ErrUnauthenticated.
 	FindPublishedMaster(ctx context.Context, id string) (*MasterWithCount, error)
 	ImportMaster(ctx context.Context, masterID string) (ImportMasterOutcome, error)
-	MergeMaster(ctx context.Context, masterID, cardgroupID string) (MergeMasterOutcome, error)
-	PreviewMergeMaster(ctx context.Context, masterID, cardgroupID string) (PreviewMergeOutcome, error)
+	MergeMaster(ctx context.Context, masterID string, cardgroupID domain.CardgroupID) (MergeMasterOutcome, error)
+	PreviewMergeMaster(ctx context.Context, masterID string, cardgroupID domain.CardgroupID) (PreviewMergeOutcome, error)
 	SeedDefaultStarters(ctx context.Context) ([]*domain.Cardgroup, error)
 
 	// admin-gated management surface

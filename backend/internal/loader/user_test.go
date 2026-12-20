@@ -242,7 +242,7 @@ func (r *countingUserPreferenceRepo) FindByUserID(_ context.Context, _ string) (
 }
 
 // UpsertLastViewedCardgroup is needed to satisfy repository.UserPreferenceRepository.
-func (r *countingUserPreferenceRepo) UpsertLastViewedCardgroup(_ context.Context, _, _ string) error {
+func (r *countingUserPreferenceRepo) UpsertLastViewedCardgroup(_ context.Context, _ domain.UserID, _ domain.CardgroupID) error {
 	panic("countingUserPreferenceRepo.UpsertLastViewedCardgroup not configured")
 }
 

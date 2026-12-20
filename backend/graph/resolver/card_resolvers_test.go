@@ -42,11 +42,11 @@ type cardMockRepo struct {
 func (m *cardMockRepo) FindByID(_ context.Context, _ string) (*domain.Card, error) {
 	return m.findByIDResult, nil
 }
-func (m *cardMockRepo) FindDueCardsForUser(_ context.Context, _ string, _ string, _ domain.LearnWindow, limit int) ([]domain.DueCard, error) {
+func (m *cardMockRepo) FindDueCardsForUser(_ context.Context, _ domain.UserID, _ domain.CardgroupID, _ domain.LearnWindow, limit int) ([]domain.DueCard, error) {
 	m.findDueLimit = limit
 	return m.findDueRows, m.findDueErr
 }
-func (m *cardMockRepo) FindPracticeCardsForUser(_ context.Context, _ string, _ string, _ time.Time, limit int) ([]domain.DueCard, error) {
+func (m *cardMockRepo) FindPracticeCardsForUser(_ context.Context, _ domain.UserID, _ domain.CardgroupID, _ time.Time, limit int) ([]domain.DueCard, error) {
 	m.findPracticeLimit = limit
 	return m.findPracticeRows, m.findPracticeErr
 }

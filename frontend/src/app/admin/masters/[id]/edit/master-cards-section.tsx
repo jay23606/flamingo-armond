@@ -14,9 +14,9 @@ type MasterCardsSectionProps = {
   initialConnection: AdminMasterCardsConnectionQuery["adminMasterCardsConnection"] | null;
   /**
    * Renders the deck-level page header (title / status badge / overflow menu)
-   * with the live `totalCount`. Omitted → no page header.
+   * with the live `totalCount`.
    */
-  renderPageHeader?: (args: { totalCount: number }) => ReactNode;
+  renderPageHeader: (args: { totalCount: number }) => ReactNode;
 };
 
 export function MasterCardsSection({
@@ -41,7 +41,7 @@ export function MasterCardsSection({
     onBatchImport: () => void;
   }) => (
     <div>
-      {renderPageHeader?.({ totalCount })}
+      {renderPageHeader({ totalCount })}
       {/* Mobile (<md): both Add card and Batch import live in the global header
           "+" Add menu; the page-header overflow is lifecycle-only. */}
       {/* Desktop (md+): Add card + a dropdown that folds in Batch import. */}

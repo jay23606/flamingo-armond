@@ -7,14 +7,14 @@ import { graphql } from "@/generated";
  * cardgroups (used for ownership validation and to seed the picker).
  */
 export const CardsNewBootstrapQuery = graphql(`
-  query CardsNewBootstrap {
+  query CardsNewBootstrap($first: Int!) {
     me {
       id
       lastViewedCardgroup {
         id
       }
     }
-    myCardgroupsConnection(first: 100) {
+    myCardgroupsConnection(first: $first) {
       edges {
         node {
           id
