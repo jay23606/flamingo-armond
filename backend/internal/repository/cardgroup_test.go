@@ -165,7 +165,7 @@ func TestCardgroupRepository_OnUserDeleteCascade(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// FindPageByOwner / CountByOwner integration tests
+// FindPageByOwner integration tests
 // ---------------------------------------------------------------------------
 
 // insertNamedCardgroups inserts cardgroups with the given names for ownerID
@@ -236,8 +236,8 @@ func TestCardgroupRepo_FindPageByOwner_EmptyResult(t *testing.T) {
 	require.NotNil(t, got)
 	require.Empty(t, got)
 
-	total, err := repo.CountByOwner(ctx, ownerID)
-	require.NoError(t, err)
+	var total int64
+	require.NoError(t, testDB.GORM.WithContext(ctx).Table("cardgroups").Where("owner_id = ?", ownerID).Count(&total).Error)
 	require.Equal(t, int64(0), total)
 }
 
@@ -286,8 +286,8 @@ func TestCardgroupRepo_FindPageByOwner_PartialMatch(t *testing.T) {
 	require.Equal(t, int64(2), total,
 		"totalCount from FindPageByOwner must honour the search filter, not the unfiltered total")
 
-	unfiltered, err := repo.CountByOwner(ctx, ownerID)
-	require.NoError(t, err)
+	var unfiltered int64
+	require.NoError(t, testDB.GORM.WithContext(ctx).Table("cardgroups").Where("owner_id = ?", ownerID).Count(&unfiltered).Error)
 	require.Equal(t, int64(3), unfiltered, "sanity: the owner really has 3 cardgroups")
 	require.NotEqual(t, unfiltered, total,
 		"filtered total must differ from the unfiltered total to prove the filter is applied")
@@ -320,7 +320,7 @@ func TestCardgroupRepo_FindPageByOwner_LIKEEscape(t *testing.T) {
 }
 
 // TestCardgroupRepo_FindPageByOwner_CrossTenant verifies that FindPageByOwner
-// and CountByOwner are scoped to ownerID: a row inserted for a different owner
+// is scoped to ownerID: a row inserted for a different owner
 // must not appear in the results even when both owners have a cardgroup with
 // the same name.
 func TestCardgroupRepo_FindPageByOwner_CrossTenant(t *testing.T) {
@@ -351,11 +351,9 @@ func TestCardgroupRepo_FindPageByOwner_CrossTenant(t *testing.T) {
 			"ownerA's cardgroup %q must not appear in ownerB's page results", cgA.Name.String())
 	}
 
-	// CountByOwner for ownerB must return exactly 2 (its own rows only).
-	totalB, err := repo.CountByOwner(ctx, ownerB)
-	require.NoError(t, err)
-	require.Equal(t, int64(2), totalB,
-		"CountByOwner must count only ownerB's cardgroups")
+	var totalB int64
+	require.NoError(t, testDB.GORM.WithContext(ctx).Table("cardgroups").Where("owner_id = ?", ownerB).Count(&totalB).Error)
+	require.Equal(t, int64(2), totalB)
 }
 
 // TestCardgroupRepo_FindPageByOwner_PlusOneFetch verifies that the repository
@@ -474,25 +472,6 @@ func TestCardgroupRepo_FindPageByOwner_Cursor_UpdatedAtTie_TupleComparison(t *te
 	require.Len(t, myAfter, 2, "tuple compare must not skip the second tie row")
 	require.Equal(t, mine[1].ID, myAfter[0].ID, "second tie row must come next")
 	require.Equal(t, cgs[0].ID, myAfter[1].ID)
-}
-
-// ---------------------------------------------------------------------------
-// CountByOwner
-// ---------------------------------------------------------------------------
-
-// TestCardgroupRepo_CountByOwner verifies that CountByOwner returns the
-// owner's total cardgroup count, scoped to ownerID.
-func TestCardgroupRepo_CountByOwner(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	ownerID := insertAuthUser(t, ctx)
-	repo := repository.NewCardgroupRepository(testDB.GORM)
-
-	insertNamedCardgroups(t, ctx, ownerID, []string{"x", "y", "z"})
-
-	total, err := repo.CountByOwner(ctx, ownerID)
-	require.NoError(t, err)
-	require.Equal(t, int64(3), total)
 }
 
 // TestCardgroupRepo_FindPageByOwner_EmptySearchTreatedAsNil verifies that a

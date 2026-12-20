@@ -32,13 +32,13 @@ func genFSRSStats() *rapid.Generator[[]domain.FSRSStat] {
 }
 
 // TestAggregateMastery_Property_PartitionsStats: every stat lands in exactly the
-// tier ClassifyMastery gives it; one DeckMastery per totals key, sorted by id,
+// tier ClassifyMastery gives it; one DeckMastery per non-empty deck, sorted by id,
 // whose learned/mature counts are the per-deck tier counts.
 func TestAggregateMastery_Property_PartitionsStats(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		stats := genFSRSStats().Draw(t, "stats")
-		totals := rapid.MapOf(rapid.SampledFrom([]domain.CardgroupID{"cg0", "cg1", "cg2", "cg9"}), rapid.IntRange(1, 50)).Draw(t, "totals")
+		totals := rapid.MapOf(rapid.SampledFrom([]domain.CardgroupID{"cg0", "cg1", "cg2", "cg9"}), rapid.IntRange(0, 50)).Draw(t, "totals")
 
 		var want MasteryBreakdown
 		want.TotalStudied = len(stats)
@@ -58,8 +58,10 @@ func TestAggregateMastery_Property_PartitionsStats(t *testing.T) {
 			perDeck[s.CardgroupID] = acc
 		}
 		ids := make([]domain.CardgroupID, 0, len(totals))
-		for id := range totals {
-			ids = append(ids, id)
+		for id, count := range totals {
+			if count > 0 {
+				ids = append(ids, id)
+			}
 		}
 		slices.Sort(ids)
 		wantDecks := make([]DeckMastery, 0, len(ids))

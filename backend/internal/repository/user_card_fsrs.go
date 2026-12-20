@@ -32,11 +32,8 @@ type UserCardFSRSRepository interface {
 	// ListFSRSStatesByUser returns one lightweight domain.FSRSStat per studied
 	// card for userID, joined to cards for the owning cardgroup.
 	ListFSRSStatesByUser(ctx context.Context, userID string) ([]domain.FSRSStat, error)
-	// CountCardsByCardgroupForUser returns the total card count per cardgroup the
-	// user owns, for every owned deck that has at least one card (the per-deck
-	// denominators + the deck list for the acquisition rate). Decks with cards
-	// but zero studied cards are included; decks with zero cards are omitted —
-	// an empty deck has no acquisition denominator.
+	// CountCardsByCardgroupForUser returns a card count for every owned deck,
+	// including zero for empty decks.
 	CountCardsByCardgroupForUser(ctx context.Context, userID string) (map[domain.CardgroupID]int, error)
 }
 
@@ -79,12 +76,8 @@ func (r *userCardFSRSRepo) ListFSRSStatesByUser(ctx context.Context, userID stri
 	return rows, nil
 }
 
-// CountCardsByCardgroupForUser returns the total card count per cardgroup the
-// user owns (cardgroups.owner_id = ?), for every owned deck that has at least
-// one card. The result seeds both the per-deck denominators and the deck
-// list, so a deck with cards but zero studied cards still appears — but a
-// deck with zero cards is omitted (the INNER JOIN to cards drops it; an empty
-// deck has no acquisition denominator).
+// CountCardsByCardgroupForUser includes every owned deck so the caller can
+// infer ownership. COUNT(c.id) ignores the null card ID for an empty deck.
 func (r *userCardFSRSRepo) CountCardsByCardgroupForUser(ctx context.Context, userID string) (map[domain.CardgroupID]int, error) {
 	type countRow struct {
 		CardgroupID domain.CardgroupID
@@ -94,7 +87,7 @@ func (r *userCardFSRSRepo) CountCardsByCardgroupForUser(ctx context.Context, use
 	err := r.db.WithContext(ctx).
 		Table("cardgroups AS cg").
 		Select("cg.id AS cardgroup_id, COUNT(c.id) AS total").
-		Joins("JOIN cards c ON c.cardgroup_id = cg.id").
+		Joins("LEFT JOIN cards c ON c.cardgroup_id = cg.id").
 		Where("cg.owner_id = ?", userID).
 		Group("cg.id").
 		Scan(&rows).Error
