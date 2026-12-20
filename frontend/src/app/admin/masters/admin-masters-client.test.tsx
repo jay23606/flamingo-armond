@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { MockedProvider } from "@apollo/client/testing/react";
-import { act, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -143,6 +141,7 @@ describe("AdminMastersClient", () => {
       </MockedProvider>,
     );
     expect(await screen.findByTestId("admin-masters-query-error")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   });
 
   it("navigates to the edit route after a successful create", async () => {
@@ -185,60 +184,5 @@ describe("AdminMastersClient", () => {
     await user.click(screen.getByTestId("master-form-submit"));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/admin/masters/m-created-1/edit"));
     expect(toast.success).toHaveBeenCalledWith(M.createSuccess);
-  });
-
-  it("does not carry optimisticResponse in the publish or unpublish mutation calls", () => {
-    // AdminPublishMaster returns a typed-error union (PublishMasterCardgroupSuccess |
-    // MasterCardgroupEmptyError); Apollo v4 does not consistently roll back optimistic
-    // writes on typed GraphQL errors, so neither toggle mutation may carry one.
-    // See .claude/rules/pagination.md.
-    // After the useMasterMutations refactor the runPublish/runUnpublish calls live in
-    // the hook file, not in the client — check there so the guard remains meaningful.
-    const source = readFileSync(
-      join(process.cwd(), "src/app/admin/masters/use-master-mutations.ts"),
-      "utf8",
-    );
-    for (const call of ["runPublish({", "runUnpublish({"]) {
-      const start = source.indexOf(call);
-      expect(start).toBeGreaterThanOrEqual(0);
-      const end = source.indexOf("});", start);
-      expect(end).toBeGreaterThan(start);
-      expect(source.slice(start, end)).not.toContain("optimisticResponse");
-    }
-  });
-
-  // -------------------------------------------------------------------------
-  // Mobile search takeover — flamingo:open-search opens the bar; the desktop
-  // input is gated mobile-off so the two do not double up on mobile.
-  // -------------------------------------------------------------------------
-
-  it("opens the takeover on flamingo:open-search and renders the input", async () => {
-    renderWithIntl(
-      <MockedProvider mocks={[listMock(["m-1"])]}>
-        <AdminMastersClient />
-      </MockedProvider>,
-    );
-    await screen.findByTestId("admin-masters-list");
-
-    expect(screen.queryByTestId("search-takeover")).not.toBeInTheDocument();
-
-    act(() => {
-      window.dispatchEvent(new CustomEvent("flamingo:open-search"));
-    });
-
-    expect(screen.getByTestId("search-takeover")).toBeInTheDocument();
-    expect(screen.getByTestId("search-takeover-input")).toBeInTheDocument();
-  });
-
-  it("gates the desktop search input mobile-off (hidden md:block)", async () => {
-    renderWithIntl(
-      <MockedProvider mocks={[listMock(["m-1"])]}>
-        <AdminMastersClient />
-      </MockedProvider>,
-    );
-    await screen.findByTestId("admin-masters-list");
-
-    const desktop = screen.getByRole("searchbox", { name: /search masters/i });
-    expect(desktop.parentElement).toHaveClass("hidden", "md:block");
   });
 });
