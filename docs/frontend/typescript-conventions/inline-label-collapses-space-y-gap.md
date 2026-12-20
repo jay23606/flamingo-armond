@@ -10,17 +10,7 @@ A `<div className="space-y-2">` wrapping a `<label>` and a `<Textarea>` shows no
 
 ## The fix
 
-Add `block` to the label's `className`:
-
-```tsx
-<label htmlFor="batch-import-payload" className="block text-xs">
-  <span className="font-medium text-muted-foreground">Cards to import</span>
-  <span className="font-normal text-muted-foreground/70">
-    {" — separate each pair with a Tab"}
-  </span>
-</label>
-<Textarea id="batch-import-payload" ... />
-```
+In `BatchImportWizard`, put `block` on the label associated with `batch-import-payload`. Keep the field name and the lighter hint about separating each pair with a Tab inside that label.
 
 `block` changes the label's computed display value to `block`, making it a block-flow sibling and restoring the `space-y-*` gap calculation.
 

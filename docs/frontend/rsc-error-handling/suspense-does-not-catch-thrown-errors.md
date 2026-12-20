@@ -10,28 +10,7 @@ This distinction matters most for transport-level failures. The Supabase SDK ret
 
 Async server components that perform network I/O inside a `<Suspense>` boundary must wrap their awaits in `try/catch` and degrade gracefully on transport rejections rather than re-throwing. Re-throwing escapes the boundary and, for root-level components with no parent `error.tsx`, 500s the entire site.
 
-A representative example is an async RSC data-loader component that runs inside a `<Suspense>` boundary and degrades to empty/default state on transport failure:
-
-```tsx
-// Hypothetical async RSC wrapped in <Suspense fallback={<Skeleton />}>
-export async function SomeDataContent() {
-  let data: SomeData | null = null;
-
-  try {
-    data = await fetchSomeData();
-  } catch (err) {
-    // A transport-level rejection (DNS failure, connection refused) makes
-    // the fetch reject rather than return an {error}.
-    // Suspense does not catch thrown errors and there may be no error.tsx
-    // ancestor — degrade to the empty state instead of 500-ing.
-    console.error("[some-data] fetch threw; degrading to empty state:", {
-      name: err instanceof Error ? err.name : "unknown",
-    });
-  }
-
-  return <SomeDataView data={data} />;
-}
-```
+A representative example is an async RSC data-loader component that runs inside a `<Suspense>` boundary and degrades to empty/default state on transport failure. Initialize the data to null, catch rejected fetches such as DNS or connection failures, log only the error name with a stable scope and render the view with the default data.
 
 Note: the shell rendered by `ConditionalShell` (`frontend/src/components/conditional-shell.tsx`) → `AppShell` (`frontend/src/components/nav/app-shell.tsx`) does not need this pattern. It is a **synchronous prop-driven wrapper** (`{ user, isAdmin, children }`) that performs no auth I/O. The equivalent degradation logic lives in `frontend/src/lib/supabase/middleware.ts`, which wraps the `getClaims()` call in a try/catch and fails closed to `isAdmin=false` so the app stays up on transport failures. See [`getclaims-three-way-return.md`](getclaims-three-way-return.md).
 

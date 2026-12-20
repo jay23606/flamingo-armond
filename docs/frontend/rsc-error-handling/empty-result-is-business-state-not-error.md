@@ -6,16 +6,6 @@ A GraphQL query that returns an empty array is a **valid, successful response**.
 
 The canonical example is `learnNextDueCards`: when all cards in a cardgroup have a `due` timestamp in the future, the resolver returns `[]`. This is the "all caught up" state — every card has been reviewed for today. It is not a network error, not a GraphQL error, and not an exceptional condition.
 
-```tsx
-// page.tsx — RSC server component
-const cards = cardsData.learnNextDueCards; // [] when all caught up — that is correct
-
-// learn-client.tsx — client component
-if (status === "complete") {
-  return <AllCaughtUp onStudyAgain={() => setPhase("practice")} />;
-}
-```
-
 The `<AllCaughtUp>` component (`frontend/src/components/learn/all-caught-up.tsx`) renders a purpose-built empty-state UI: a message confirming today's session is complete and a link back to the cardgroup list.
 
 ### Why empty must not become an error
@@ -30,27 +20,7 @@ Treating an empty result as an error has three concrete failure modes:
 
 ### Pattern
 
-Let `useLearnQueue` decide when the session is complete. Render each status in `LearnClient`.
-
-```tsx
-// learn-client.tsx
-if (status === "checking") return <LearnSkeleton />;
-if (status === "check-failed") {
-  return (
-    <ErrorBanner>
-      {completionCheckError ?? tCommon("somethingWentWrong")}
-      <Button onClick={retryCompletionCheck}>{tCommon("retry")}</Button>
-      <Link href="/cardgroups">{t("backToCardgroups")}</Link>
-    </ErrorBanner>
-  );
-}
-if (status === "complete") {
-  return <AllCaughtUp onStudyAgain={() => setPhase("practice")} />;
-}
-
-// Render the normal learning UI when cards are present.
-return <section>...</section>;
-```
+Let `useLearnQueue` decide when the session is complete. In `frontend/src/app/learn/[cardgroupId]/learn-client.tsx`, `LearnClient` shows the study UI while cards remain, a skeleton during the check and an error banner with a fallback message if the check fails. On completion, offer Study Again to enter practice mode.
 
 The RSC (`page.tsx`) passes `cardsData.learnNextDueCards` directly to the client component even when the array is empty.
 

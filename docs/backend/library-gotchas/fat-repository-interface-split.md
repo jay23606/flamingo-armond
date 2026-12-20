@@ -25,11 +25,8 @@ Separate into two interfaces owned by two files:
 
 ```
 repository/
-  role.go       — RoleRepository: 6 CRUD methods
-                  FindByID, FindByIDsTx, Create, Update, Delete, ListAll
-  user_role.go  — UserRoleRepository: 5 membership methods
-                  HasRole, AssignToUser, RevokeFromUser,
-                  ListByUserIDs, CountAdmins
+  role.go       — RoleRepository owns role CRUD and lookups
+  user_role.go  — UserRoleRepository owns membership queries and writes
 ```
 
 Error sentinels (`ErrUserNotFound`, `ErrRoleNotFound`, `ErrRoleDuplicate`) and FK
@@ -42,23 +39,7 @@ missing" are correct on the membership file (e.g. `ErrUserNotFound` is declared 
 
 The package-level helper `requireExistsOn` in `user_role.go`
 runs a COUNT query to validate existence before the write. When the COUNT returns an
-error, the helper must distinguish context errors from infrastructure errors:
-
-```go
-func requireExistsOn(ctx context.Context, db *gorm.DB, table, id, wrap string, notFound error) error {
-    var count int64
-    if err := db.WithContext(ctx).Table(table).Where("id = ?", id).Count(&count).Error; err != nil {
-        if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-            return err // pass through unwrapped — caller's errors.Is(_, context.Canceled) must work
-        }
-        return eris.Wrap(err, wrap)
-    }
-    if count == 0 {
-        return notFound
-    }
-    return nil
-}
-```
+error, return cancellation and deadline expiry unchanged. Treat a malformed ID (SQLSTATE `22P02`) like a zero count and return the supplied missing-row sentinel. This mapping is safe here because the ID is the only client-controlled parameter. Wrap other database failures with the caller's message. A positive count succeeds.
 
 Without the context-pass-through, a canceled request returns `eris.Wrap(context.Canceled, wrap)`.
 `errors.Is` still detects the wrapped sentinel, but the returned error is no longer the bare

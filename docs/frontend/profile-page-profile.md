@@ -22,18 +22,7 @@
 
 ### RSC UNAUTHENTICATED redirect pattern
 
-`gqlFetch` throws when the backend returns GraphQL errors. RSC pages wrap the call in `try/catch` and call `redirectIfAuthError(err, target)` from `@/lib/apollo/graphql-errors` — never a hand-rolled classify-and-redirect arm:
-
-```ts
-import { redirectIfAuthError } from "@/lib/apollo/graphql-errors";
-
-try {
-  data = await gqlFetch(MyQuery, { variables, revalidate: 0 });
-} catch (err) {
-  redirectIfAuthError(err, "/login");
-  throw err;
-}
-```
+When `gqlFetch` throws a GraphQL error, pass it to `redirectIfAuthError` in `frontend/src/lib/apollo/graphql-errors.ts`. Use `/login` for the profile page and rethrow unhandled errors, as in `ProfilePage` in `frontend/src/app/profile/page.tsx`.
 
 The helper structurally parses `extensions.code` in the GraphQL error payload and redirects only for `UNAUTHENTICATED` (and, with `{ forbidden: true }`, for `FORBIDDEN`); all other errors fall through to the call site's own logging and rethrow. The session-expired / no-session case is caught earlier by the `requireAuthenticated("/login")` gate. See [Backend error-code contract](#backend-error-code-contract) for why both a missing session and a cross-user access surface as `UNAUTHENTICATED`.
 
@@ -75,34 +64,13 @@ Because the inline selection spreads no fragment, the generated result type expo
 
 ### Surface BAD_USER_INPUT field errors next to the input, not as a banner
 
-`getBackendErrorBanner` deliberately returns `null` for `BAD_USER_INPUT` errors that carry a `field` extension — the banner is reserved for INTERNAL / UNAUTHENTICATED / non-field errors. Pair `getBackendErrorBanner` with `getBackendFieldErrors` and route them to two different render slots:
+In `frontend/src/lib/apollo/errors.ts`, `getBackendErrorBanner` skips field-level `BAD_USER_INPUT` errors. Show the results of `getBackendFieldErrors` beside the corresponding inputs and any banner separately. Use a fallback message only when both are empty.
 
-```tsx
-const { banner, fields } = {
-  banner: getBackendErrorBanner(err),
-  fields: getBackendFieldErrors(err),
-};
-if (Object.keys(fields).length > 0) setFieldErrors(fields);
-if (banner) setError(banner);
-if (!banner && Object.keys(fields).length === 0) setError(toMessage(err));  // fallback
-```
-
-The fallback to `toMessage(err)` ensures the user is never shown a silent failure. Render the field error directly under the offending input with `aria-invalid` + `aria-describedby` pointing at a `<p role="alert">` so screen readers announce the violation. See `frontend/src/app/admin/roles/admin-roles-client.tsx` for the reference implementation.
+Render the field error directly under its input. Set `aria-invalid` and use `aria-describedby` to associate the input with an alert so screen readers announce the violation.
 
 ### RSC FORBIDDEN redirect pattern
 
-Admin-only pages (e.g. `/admin/users`, `/admin/users/[id]`) must explicitly handle the `FORBIDDEN` code in their RSC `try/catch`. An unhandled `FORBIDDEN` rethrows to the nearest error boundary and Next.js renders a 500 — wrong UX for "you are signed in but lack the role". Admin RSC pages therefore pass `{ forbidden: true }`, which folds `FORBIDDEN` into the same `redirect("/")` as `UNAUTHENTICATED`:
-
-```ts
-import { redirectIfAuthError } from "@/lib/apollo/graphql-errors";
-
-try {
-  data = await gqlFetch(AdminUsersQuery, { variables, revalidate: 0 });
-} catch (err) {
-  redirectIfAuthError(err, "/", { forbidden: true });
-  throw err;
-}
-```
+Admin RSC pages must handle `FORBIDDEN` explicitly to avoid sending a signed-in user without the required role to a 500 page. Enable the `forbidden` option on `redirectIfAuthError` to redirect both authorization failures and `UNAUTHENTICATED` to `/`. Rethrow unrelated errors.
 
 Pair the SSR redirect with a **client-side classifier** for mid-session role revocation: a user who lands on the page as admin and then has the role revoked while the page is open will see the next mutation fail with `FORBIDDEN`. A discriminated-union classifier (`classifyQueryError(err): { kind: "forbidden" | "unauthenticated" | "internal" | ... }`) lets the client component branch into a banner or a redirect without inlining string-matches at every call site.
 
@@ -126,48 +94,13 @@ shadcn's `form.tsx` wrapper was removed — TanStack Form's render-prop
 API (`<form.Field>`) does not need it. Forms compose primitive shadcn
 components (`Label`, `Input`, `Textarea`) directly.
 
-**`useForm` type inference:** `useForm` has 12 type parameters. Writing `useForm<MyType>(...)` to annotate the form values type does not work — TypeScript cannot infer the remaining 11. Always let the compiler infer from `defaultValues`:
+**`useForm` type inference.** Let TypeScript infer the form values from `defaultValues`. Supplying only the values type leaves the other type parameters unresolved.
 
-```tsx
-// correct — all types inferred from defaultValues
-const form = useForm({ defaultValues: { displayName: "", bio: "" }, ... });
-
-// wrong — single explicit type arg leaves 11 params unresolvable → type error
-const form = useForm<FormValues>({ ... });
-```
-
-**No `validatorAdapter`:** The `useForm` config object in TanStack Form v0.x does not accept a top-level `validatorAdapter` property. Pass Zod schemas directly to each field's `validators` option (see pattern below). The `@tanstack/zod-form-adapter` package is not needed.
+Pass Zod schemas directly to each field’s `validators` option. No `validatorAdapter` or `@tanstack/zod-form-adapter` package is needed.
 
 #### Pattern
 
-```tsx
-// Per-field schemas (declared in @/schemas/profile)
-const displayNameSchema = updateProfileSchema.shape.displayName;
-const bioSchema = updateProfileSchema.shape.bio;
-
-const form = useForm({
-  defaultValues: { displayName: initial.displayName ?? "", bio: initial.bio ?? "" },
-  onSubmit: async ({ value }) => { ... },
-});
-
-<form.Field
-  name="displayName"
-  validators={{ onChange: displayNameSchema, onBlur: displayNameSchema }}
->
-  {(field) => (
-    <>
-      <Label htmlFor={field.name}>Display name</Label>
-      <Input
-        id={field.name}
-        value={field.state.value}
-        onBlur={field.handleBlur}
-        onChange={(e) => field.handleChange(e.target.value)}
-      />
-      <FieldError zodErrors={field.state.meta.errors} />
-    </>
-  )}
-</form.Field>
-```
+`ProfileForm` in `frontend/src/app/profile/profile-form.tsx` seeds both fields from the initial profile. It takes each field’s schema from `updateProfileSchema`, validates on change and blur, and displays errors beside the labeled input.
 
 #### Grapheme cluster validation
 
@@ -189,35 +122,15 @@ copy. Apollo v4 wraps GraphQL errors in `CombinedGraphQLErrors`; use
 `error.errors[0]?.extensions?.code` to route between field errors and banner
 errors.
 
-**Unhandled rejection from `useMutation`:** Apollo captures the GraphQL error in the `error` state variable automatically, but the promise returned by `mutate(...)` still rejects. Awaiting the promise without a catch causes an unhandled rejection in the browser console. Attach `.catch(console.error)` (or a real error handler) to prevent this while still relying on the `error` state for UI rendering:
-
-```ts
-await mutate({ variables }).catch(console.error);
-```
+**Unhandled rejection from `useMutation`.** Apollo records GraphQL errors in hook state for rendering. The mutation promise can still reject, so catch the rejection and log or handle it.
 
 Do not swallow the rejection silently with an empty `.catch(() => {})` — that hides unexpected errors (network failures, etc.).
 
-**`void refetch()` swallows `useQuery` refetch rejections.** Unlike `useMutation` where the `error` state captures GraphQL errors, a `refetch()` call from `useQuery` also returns a promise that can reject on network failure. Writing `void refetch()` (or `onClick={() => void refetch()}`) drops that rejection silently — the error never reaches the operator log. Call `.catch` explicitly with a scoped warn:
-
-```ts
-refetch().catch((err) => {
-  console.warn("[scope] refetch failed", {
-    message: err instanceof Error ? err.message : String(err),
-    err,
-  });
-});
-```
+**Log failed refetches.** Discarding a `useQuery` refetch promise with `void` leaves network failures out of the operator log. Catch the rejection and issue a scoped warning that includes the message and original error.
 
 This is distinct from the `useMutation` unhandled-rejection rule: `useQuery`'s `error` state does update after a failed `refetch`, so the UI error branch still renders — but without the `.catch`, no log record exists for operator triage. Reference: `frontend/src/components/cardgroups/cardgroup-picker-sheet.tsx` Retry button.
 
-**Stale-closure trap with `useMutation` `error` state:** The `error` state from `useMutation` is updated on the next render. Reading it inside the same async handler right after `await mutate(...)` reads the previous closure's stale value. Gate navigation and dialog-close on the `FetchResult` returned by the `await` instead:
-
-```ts
-const result = await mutate({ variables }).catch(() => null);
-if (result?.data?.updateCardgroup?.cardgroup) {
-  router.push(cardgroupEditPath(id));  // only on confirmed success
-}
-```
+**Stale-closure trap with `useMutation` `error` state:** The `error` state from `useMutation` is updated on the next render. Reading it inside the same async handler right after `await mutate(...)` reads the previous closure's stale value. Gate navigation and dialog-close on the `FetchResult` returned by the `await` instead. Navigate only when the response confirms the expected entity was updated.
 
 **Dialog open-state tied to mutation result:** Close a destructive-confirm dialog only after verifying `result?.data?.deleteX === true`. Calling `setDialogOpen(false)` synchronously in the confirm `onClick` closes the dialog before the mutation completes, making it impossible to show in-dialog errors.
 
@@ -263,11 +176,4 @@ field to `""` so the next submit clears the column.
 
 **`vi.mock` factory props must be typed with `React.ComponentProps<typeof import(...)>`, not `Record<string, unknown>`.** A `vi.mock` factory that types the captured props as `Record<string, unknown>` defeats TypeScript entirely: a future rename of any prop in the real component passes type-check silently because `Record<string, unknown>` accepts any key. Use `React.ComponentProps<typeof import("@/path/to/component").default>` instead — the import path resolves at type-check time, so a renamed prop becomes a compile error in the test. Note: the factory function body itself must also use the same type, not just the capture variable. Reference: `frontend/src/app/cards/new/cards-new-client.test.tsx` (`PickerSheetProps` and the `vi.mock` factory for `cardgroup-picker-sheet`).
 
-**E2E locators using `.last()` are positional and fragile.** Playwright's `.last()` silently picks the wrong element when DOM order changes — a new component variant, a different render branch, or a reorder of sibling nodes is enough to flip which element `.last()` resolves to, and the test still passes green while asserting the wrong thing. Instead, scope to the container that is unique to the branch you want:
-
-```ts
-const footerScope = page.locator(".mt-6.border-t.pt-4");
-const footerLink = footerScope.getByRole("link", { name: /New cardgroup/ });
-```
-
-The container CSS class is stable (it comes from the layout, not from dynamic data), so the locator stays correct even when sibling branches add or remove elements. Reference: `frontend/e2e/cardgroups-flow.spec.ts`.
+**E2E locators using `.last()` are positional and fragile.** A new sibling or a change in DOM order can make a passing test target the wrong action. Scope the locator to a stable container unique to the intended branch, then select the action by role and accessible name.

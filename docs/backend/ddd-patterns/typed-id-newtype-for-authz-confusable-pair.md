@@ -16,15 +16,7 @@ id into the membership check) compiles cleanly and fails open at runtime — the
 worst failure mode for an authorization gate. The risk is highest where two
 same-typed parameters sit adjacent in one signature.
 
-The fix is to make the two ID spaces distinct *types*:
-
-```go
-// backend/internal/domain/id_types.go
-type CardgroupID string
-type UserID string
-```
-
-`Cardgroup.IsOwnedBy(userID UserID)` and `Card.BelongsToCardgroup(cardgroupID CardgroupID)`
+`backend/internal/domain/id_types.go` defines `UserID` and `CardgroupID` as distinct string types. `Cardgroup.IsOwnedBy` and `Card.BelongsToCardgroup`
 now reject a transposed argument at compile time. The type's only job is
 compile-time ID-space tagging.
 
@@ -58,10 +50,7 @@ The "weak VO" gap that `Parse` usually closes — `CardgroupID("")` is
 constructible by any caller — is neutralized here without a parser, by two
 mechanisms already in place:
 
-1. The empty-→`false` guards inside the predicates themselves:
-   `IsOwnedBy` returns `userID != "" && c.OwnerID == userID`;
-   `BelongsToCardgroup` returns `cardgroupID != "" && c.CardgroupID == cardgroupID`.
-   An empty id can never satisfy an ownership or membership check.
+1. Both predicates require a nonempty ID equal to the corresponding owner or group ID. Empty IDs always fail.
 2. The zero-value docstring convention (see
    [`zero-value-docstring-on-string-newtypes.md`](./zero-value-docstring-on-string-newtypes.md)):
    the type doc states the zero value `""` is invalid and that ids are
@@ -110,9 +99,9 @@ Apply the type where the confusion lives, stop where it ripples without benefit.
   `FindByID(ctx, id string)`. Typing them would ripple to every `FindByID`
   caller for no authz gain. The helper casts `string(id)` at that single
   boundary instead.
-- Non-authz usecase input fields — `CreateCardInput.CardgroupID`,
-  `CardConnectionInput.CardgroupID`, `ImportCardsInput.CardgroupID`
-  (`backend/internal/usecase/card.go`) stay raw `string`; the usecase casts
+- Non-authz usecase input fields — `CreateCardInput.CardgroupID` and
+  `CardConnectionInput.CardgroupID` (`backend/internal/usecase/card.go`), plus
+  `ImportCardsInput.CardgroupID` (`backend/internal/usecase/card_import.go`) stay raw `string`; the usecase casts
   `domain.CardgroupID(in.CardgroupID)` at the call into the gate or aggregate
   constructor.
 - The repository row structs — `gormCardgroup.OwnerID` stays `string`
@@ -132,20 +121,11 @@ or helper (`backend/internal/usecase/card.go`,
 ## Worked example — issue #438
 
 The pattern was introduced to harden the two ownership predicates that had
-identical `func(string) bool` shapes. After the change:
-
-- `Cardgroup.IsOwnedBy(domain.UserID(user.Sub))` and
-  `Card.BelongsToCardgroup(domain.CardgroupID(cardgroupID))` cannot be called
-  with each other's id type.
-- `authorizeCardgroupOrBadInput(ctx, repo, domain.CardgroupID(in.CardgroupID), domain.UserID(user.Sub))` —
-  the two adjacent ids are now distinct types, so transposing them fails to
-  compile.
-- The repository interface and row structs were left raw `string`; the casts
-  live only at the three boundaries (usecase input, auth subject, row mapper).
+identical `func(string) bool` shapes. After the change, the ownership and membership predicates reject each other's ID types. The adjacent group and user IDs passed to `authorizeCardgroupOrBadInput` also cannot be transposed. Repository interfaces and row structs still use strings, with conversions at the usecase input, auth subject and row mapper boundaries.
 
 ## Reference
 
-- `backend/internal/domain/id_types.go` — `type CardgroupID string` / `type UserID string`, bare, no `Parse`.
+- `backend/internal/domain/id_types.go` — `CardgroupID` / `UserID`, bare, no `Parse`.
 - `backend/internal/domain/cardgroup.go` — `Cardgroup.IsOwnedBy(userID UserID)`, typed `ID` / `OwnerID` fields.
 - `backend/internal/domain/card.go` — `Card.BelongsToCardgroup(cardgroupID CardgroupID)`, typed `CardgroupID` field, raw `string` `ID`.
 - `backend/internal/usecase/ownership.go` — the typed helper signatures and the `string(id)` cast at the `FindByID` boundary.

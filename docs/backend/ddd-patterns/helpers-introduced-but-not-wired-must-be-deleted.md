@@ -62,7 +62,7 @@ current backend VOs illustrate the per-symbol verdict:
 |---|---|---|
 | `domain.BioFromPtr` | 1 (`repository/user.go:userToDomain`) + 1 test fixture | Keep — load-bearing read-path bridge. |
 | Hypothetical `(Bio).Scan` / `(Bio).Value` (gorm row stores `*string`, never reaches the VO) | 0 | Delete in the same PR if introduced. |
-| `(CardText).String` | 2 (`usecase/card.go` patch construction) | Keep — wired by the patch DTO boundary. |
+| `(CardText).String` | 2 (`usecase/card_write_helpers.go` patch construction) | Keep — wired by the patch DTO boundary. |
 | Hypothetical `(DisplayName).String` (no caller wired) | 0 | Delete in the same PR if introduced. |
 
 A reviewer's "no tests" finding is not by itself a signal to delete. The
@@ -115,5 +115,6 @@ example. The distinction:
   construction in `usecase/user.go` and the resolver mapper in
   `graph/resolver/mapper.go`). A boolean presence accessor that duplicated
   `Ptr() != nil` had no production caller and was deleted.
-- `backend/internal/usecase/card.go` — `front.String()` / `back.String()` are
-  the live callers that keep `CardText.String()` from being deleted.
+- `backend/internal/usecase/card_write_helpers.go` — the two `text.String()` calls
+  in `stageCardFacePatch` are the live callers that keep `CardText.String()`
+  from being deleted.

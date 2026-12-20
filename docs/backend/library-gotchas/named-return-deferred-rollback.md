@@ -4,80 +4,20 @@
 
 ## Pattern
 
-Functions that defer `tx.Rollback()` must use a named return value `(retErr error)`, not a local variable `err`.
-
-```go
-// CORRECT
-func doWork(db *sql.DB) (retErr error) {
-    tx, err := db.Begin()
-    if err != nil {
-        return eris.Wrap(err, "begin tx")
-    }
-    defer func() {
-        if retErr != nil {
-            if rbErr := tx.Rollback(); rbErr != nil {
-                log.Printf("tx.Rollback failed: %v (original: %v)", rbErr, retErr)
-            }
-        }
-    }()
-
-    if err := someQuery(tx); err != nil {
-        return eris.Wrap(err, "some query") // sets retErr, defer sees it
-    }
-
-    return tx.Commit()
-}
-```
-
-```go
-// FRAGILE — do not use
-func doWork(db *sql.DB) error {
-    tx, err := db.Begin()
-    if err != nil {
-        return err
-    }
-    defer func() {
-        if err != nil { // captures the *outer* err
-            _ = tx.Rollback()
-        }
-    }()
-
-    if err := someQuery(tx); err != nil { // shadows outer err with :=
-        return err // outer err is still nil; defer rolls back nothing
-    }
-
-    return tx.Commit()
-}
-```
+Functions that defer `tx.Rollback()` must use a named return value `(retErr error)`, not a local variable `err`. Register the defer after the transaction begins successfully. Roll back on any returned error, including a failed commit.
 
 ## Why local `err` is fragile
 
-A `defer` closure captures variables by reference. When the deferred function checks `err != nil`, it reads the variable from the enclosing scope at the moment the defer runs — which is after the function returns.
+A `defer` closure captures variables by reference. When the deferred function checks `err != nil`, it reads the variable from the enclosing scope at the moment the defer runs — after the result is assigned and before control returns to the caller.
 
-The fragile pattern breaks when a `:=` inside a nested block introduces a new `err` variable that shadows the outer one:
+The fragile pattern breaks when a `:=` inside a nested block introduces a new `err` variable that shadows the outer one.
 
-```go
-if err := someQuery(tx); err != nil {
-    return err
-}
-```
+The outer error remains nil when the nested query fails, so the defer skips rollback and leaves the transaction open until the connection is recycled.
 
-The `err` on the left of `:=` is a new variable. The outer `err` (captured by the defer) remains `nil`. When `someQuery` fails and the function returns, the defer sees `err == nil` and skips the rollback, leaving the transaction open until the connection is recycled.
-
-Named returns cannot be shadowed in this way. A `return err` inside a nested block assigns to the named return value (`retErr`), which the deferred closure reads correctly.
+An explicit return of the nested error assigns to the named return value (`retErr`), which the deferred closure reads correctly.
 
 ## Log rollback errors, do not swallow them
 
-A failed rollback during a network partition leaves the database in an ambiguous state. Log the rollback error as a side channel so the operator knows both the original failure and the rollback failure:
+A failed rollback during a network partition leaves the database in an ambiguous state. Log the rollback error as a side channel so the operator knows both the original failure and the rollback failure. Preserve the original error as the return value.
 
-```go
-defer func() {
-    if retErr != nil {
-        if rbErr := tx.Rollback(); rbErr != nil {
-            log.Printf("tx.Rollback failed: %v (original error: %v)", rbErr, retErr)
-        }
-    }
-}()
-```
-
-Using `_ = tx.Rollback()` silently discards this diagnostic information.
+Ignoring the rollback result silently discards this diagnostic information.

@@ -30,24 +30,9 @@ context-specific intent.
 
 ### Bio (`backend/internal/domain/bio.go`)
 
-```go
-// Bio is the user profile bio, supporting a trinary: nil (no change),
-// pointer-to-"" (explicit clear), or pointer-to-non-empty (set).
-type Bio struct {
-    value *string
-}
+Describe the three values independently of caller intent. In a patch, absent, empty and populated mean leave unchanged, clear and set. On read they represent NULL, stored empty text and stored nonempty text.
 
-// Ptr returns a fresh copy of the internal pointer:
-//   - nil — the Bio holds no value (constructed via ParseBio(nil) or BioFromPtr(nil));
-//   - non-nil pointer to empty string — the Bio holds an empty value;
-//   - non-nil pointer to non-empty string — the Bio holds a populated value.
-//
-// Patch-context callers map nil → "no change", &"" → "explicit clear", &"x" → "set".
-// Read-context callers map nil → NULL column, &"" → empty stored, &"x" → populated stored.
-func (b Bio) Ptr() *string { ... }
-```
-
-The accessor docstrings list the wire shape mapping (the "what") and then
+The shared `Ptr` accessor in `backend/internal/domain/trinary_text.go` returns a defensive copy. Its docs list the wire shape mapping (the "what") and then
 enumerate the per-context interpretation (the "why this shape"). The reader
 arriving from either context sees their own meaning without having to follow
 the implementation trail to the call site.
@@ -60,19 +45,7 @@ the implementation trail to the call site.
 `BioFromPtr` is read-context: it takes a database column value and never
 errors. Its docstring talks about NULL columns and defensive copying.
 
-```go
-// ParseBio validates and trims s, preserving the trinary contract:
-// nil means "no change"; a pointer to "" means "explicit clear"; a pointer to
-// a non-empty string means "set". ...
-func ParseBio(s *string) (Bio, error) { ... }
-
-// BioFromPtr maps a nullable text column to a Bio: nil → Bio{} (Ptr() returns nil,
-// NULL column); a non-nil pointer — including pointer-to-empty — maps to a set
-// Bio whose Ptr() returns a defensive copy with the same string value.
-// Used by repository readers to bridge a nullable text column into the typed
-// domain field.
-func BioFromPtr(p *string) Bio { ... }
-```
+`ParseBio` trims input. `BioFromPtr` preserves even an empty stored string and protects the stored value from subsequent changes through the caller’s pointer.
 
 The constructor that *receives* user input owns the validation contract; the
 constructor that *receives* DB data trusts the DB and never validates. Two
@@ -83,28 +56,9 @@ while the VO itself stays single-source.
 
 The `User` aggregate's field docstring touches all three contexts where `Bio`
 appears (patch-context, read-context, and the in-memory aggregate state) and
-explicitly disclaims the patch-context "no change" interpretation:
+explicitly disclaims the patch-context "no change" interpretation. The user row is keyed by `auth.users.id`. A nil display name and a zero-value bio both represent NULL columns. A populated bio can hold empty or nonempty text.
 
-```go
-// User is the application-owned row keyed by auth.users.id.
-//
-// DisplayName is *DisplayName so a NULL column round-trips as a nil pointer
-// (no display name set). Bio is the trinary VO Bio (by value). The zero value
-// Bio{} represents a NULL bio column (Ptr() returns nil); a set Bio carries either
-// an explicit empty-string value or non-empty text. The trinary's "no change"
-// meaning applies in the UpdateProfileInput patch context, not here.
-type User struct {
-    ID          string
-    DisplayName *DisplayName
-    Bio         Bio
-    // ...
-}
-```
-
-The "applies in the UpdateProfileInput patch context, not here" sentence is the
-disambiguator: a reader who arrives via `User.Bio` is told that the trinary
-they remember from the VO docstring is not the meaning in this read-context
-field.
+Reserve the “no change” interpretation for `UpdateProfileInput` so readers of `User.Bio` understand that it represents stored state.
 
 ## When this matters
 

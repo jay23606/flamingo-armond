@@ -13,17 +13,8 @@ The fix is two-part:
 2. **Restore the previous default** in `t.Cleanup` so the mutation is scoped to
    the test even without parallelism.
 
-```go
-func TestRecoverFunc(t *testing.T) {
-    // Not parallel: mutates the global slog default.
-    var buf bytes.Buffer
-    prev := slog.Default()
-    slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
-    t.Cleanup(func() { slog.SetDefault(prev) })
-
-    // ... exercise the code under test ...
-}
-```
+Save the current logger before installing the test logger. Register cleanup
+immediately so the original logger is restored even if the test fails.
 
 The comment `// Not parallel: mutates the global slog default.` must appear
 immediately before the function body so reviewers understand why `t.Parallel()`

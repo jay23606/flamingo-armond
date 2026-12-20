@@ -4,10 +4,6 @@
 
 GORM v2+ refuses a `Delete` call that has no `WHERE` clause as a safety net against accidental full-table deletes. It returns an `ErrMissingWhereClause` error.
 
-The deliberate opt-out for legitimate full-table deletes is:
-
-```go
-result := db.Where("1 = 1").Delete(&gormExample{})
-```
+For a deliberate full-table delete, supply an explicit `Where` condition that is always true and check the result for errors.
 
 This makes the intent explicit and satisfies GORM's guard without suppressing the error check.

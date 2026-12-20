@@ -12,20 +12,11 @@ Replace per-row `AlertDialog` confirms with an optimistic remove + 5-second dela
 
 **Toaster mount point.** `<Toaster richColors closeButton />` (from `frontend/src/components/ui/sonner.tsx`) mounts inside `<AppShell>` in `frontend/src/app/layout.tsx`. The placement is load-bearing: sonner requires a client rendering context, so the `Toaster` cannot live at the RSC layout level. `AppShell` is already the client-boundary component, so every authenticated route gets the toast container without an extra wrapper.
 
-**`scheduleDelete` helper.** `frontend/src/lib/undo-delete.tsx` exports a React Context Provider (`UndoDeleteProvider`) and a `useUndoDelete()` hook that returns an `UndoDeleteAPI`:
+**`scheduleDelete` helper.** `frontend/src/lib/undo-delete.tsx` exports a React Context Provider (`UndoDeleteProvider`) and a `useUndoDelete()` hook that returns an `UndoDeleteAPI`.
 
-```ts
-scheduleDelete({
-  id,             // unique key (e.g. entity UUID) — required, non-empty
-  label,          // toast body text, e.g. "Card deleted"
-  retainAcrossNavigation, // optional; defaults to false
-  optimisticRollback,  // reinserts only the removed edge in each affected variant
-  commitDelete,   // fires the real DELETE mutation; returns Promise<unknown>
-  onCommitFailed, // optional; called with the rejection error after rollback
-}): ScheduleDeleteHandle  // .undo() cancels this delete while it is pending
-```
+Supply a unique, non-empty entity ID and a toast label. Navigation retention defaults to false. The asynchronous `commitDelete` performs the deletion. On rejection, `optimisticRollback` reinserts only the removed edge in each affected variant before the optional `onCommitFailed` receives the error. Calling `undo` on the returned `ScheduleDeleteHandle` cancels a pending delete and rolls it back.
 
-`UndoDeleteAPI` also exposes `flushPendingDeletes(): Promise<void>` and `pendingCount(): number` and `isDeleting(id: string): boolean`. Both return non-reactive snapshots. `isDeleting` stays true while the delete is pending or committing and clears on Undo or when the commit settles. Mount `<UndoDeleteProvider>` once near the app root (e.g. `providers.tsx`) and call `useUndoDelete()` inside the tree to access the API.
+`UndoDeleteAPI` also exposes `flushPendingDeletes(): Promise<void>` and `pendingCount(): number` and `isDeleting(id: string): boolean`. `pendingCount` and `isDeleting` return non-reactive snapshots. `isDeleting` stays true while the delete is pending or committing and clears on Undo or when the commit settles. Mount `<UndoDeleteProvider>` once near the app root (e.g. `providers.tsx`) and call `useUndoDelete()` inside the tree to access the API.
 
 **Caller responsibility — sequencing:**
 
@@ -45,32 +36,11 @@ Sonner pauses toast auto-close while the toaster is hovered or interacted with, 
 
 ### Testing `useUndoDelete` with `renderHook` + wrapper
 
-`useUndoDelete()` calls `useContext(UndoDeleteContext)` and throws if called outside `<UndoDeleteProvider>`. Testing it in isolation requires a React Context wrapper. Use `renderHook` from `@testing-library/react` with a `wrapper` option that renders `<UndoDeleteProvider>` around the hook:
+`useUndoDelete()` calls `useContext(UndoDeleteContext)` and throws if called outside `<UndoDeleteProvider>`. Testing it in isolation requires a React Context wrapper. Use `renderHook` from `@testing-library/react` with a `wrapper` option that renders `<UndoDeleteProvider>` around the hook.
 
-```ts
-import { renderHook, act } from "@testing-library/react";
-import { UndoDeleteProvider, useUndoDelete } from "@/lib/undo-delete";
+See `wrapper` in `frontend/src/lib/undo-delete.test.tsx`. With a fresh provider, schedule one delete inside `act` and verify that `pendingCount` rises from zero to one.
 
-function wrapper({ children }: { children: React.ReactNode }) {
-  return <UndoDeleteProvider>{children}</UndoDeleteProvider>;
-}
-
-it("scheduleDelete adds a pending entry", async () => {
-  const { result } = renderHook(() => useUndoDelete(), { wrapper });
-  expect(result.current.pendingCount()).toBe(0);
-  act(() => {
-    result.current.scheduleDelete({
-      id: "card-1",
-      label: "Card deleted",
-      optimisticRollback: vi.fn(),
-      commitDelete: vi.fn().mockResolvedValue(undefined),
-    });
-  });
-  expect(result.current.pendingCount()).toBe(1);
-});
-```
-
-**Why:** `renderHook` without a `wrapper` leaves the hook outside its Provider, causing the context read to return `undefined` and the hook to throw. The `wrapper` option is the idiomatic Testing Library way to mount a Provider for a hook test — it avoids wrapping the hook call in a full component and keeps the test focused on the hook's return value. The same `wrapper` pattern applies to any custom hook that reads from a React Context.
+**Why:** `renderHook` without a `wrapper` leaves the hook outside its Provider, causing the context read to return `null` and the hook to throw. The `wrapper` option is the idiomatic Testing Library way to mount a Provider for a hook test — it avoids wrapping the hook call in a full component and keeps the test focused on the hook's return value. The same `wrapper` pattern applies to any custom hook that reads from a React Context.
 
 ### Bulk delete keeps AlertDialog
 
@@ -86,25 +56,7 @@ Mobile users expect a swipe gesture to reveal and commit a delete. Desktop uses 
 
 ### Props and imperative handle
 
-```ts
-// frontend/src/components/cardgroups/swipeable-row.tsx
-interface SwipeableRowProps {
-  children: React.ReactNode;
-  onDelete: () => void;
-  disabled?: boolean;
-  /**
-   * Required (`string | null`) — pass null to accept the default "Delete" label,
-   * or a contextual string (e.g. "Delete card") to override it.
-   * See docs/frontend/typescript-conventions.md § "Required string | null
-   * over optional ?: string | null".
-   */
-  ariaLabel: string | null;
-}
-
-interface SwipeableRowHandle {
-  close(): void; // snap back to resting position
-}
-```
+In `frontend/src/components/cardgroups/swipeable-row.tsx`, `SwipeableRowProps` requires the row content and an `onDelete` callback. The optional `disabled` flag suppresses gestures. Call `SwipeableRowHandle.close` to return the row to its resting position.
 
 ### Gesture thresholds
 
@@ -121,31 +73,13 @@ Vertical scroll is never intercepted — the component detects horizontal vs. ve
 
 The fly-off animation (`Promise.all(api.start({ x: -rowWidth }))`) can be interrupted by a component unmount (e.g. fast navigation during the gesture). An empty `.catch(() => {})` silently drops the commit — `onDelete()` never fires, the undo timer never starts, and the user's gesture produces no effect with no feedback.
 
-Always call `onComplete()` inside the `.catch` branch as well, and log a structured warning for triage:
-
-```ts
-.catch((err) => {
-  console.warn("[swipeable-row] delete animation interrupted; committing anyway", {
-    name: err instanceof Error ? err.name : "unknown",
-  });
-  onComplete(); // animation interrupted ≠ intent cancelled
-});
-```
+Always call `onComplete()` inside the `.catch` branch as well, and log a structured warning with the error name for triage. An interrupted animation leaves the delete intent intact.
 
 ### System entity guard: skip SwipeableRow for non-interactive rows
 
 When a list contains both editable and system-owned entities (e.g. user-created roles vs. built-in `admin`/`general` roles), only editable rows get the swipe wrapper. System rows render as non-interactive markup — no `SwipeableRow`, no Trash icon, no delete button. The `isSystem` flag is the branching criterion; applying `SwipeableRow` to a system row would expose a gesture that fires `onDelete()` against a protected entity, relying solely on a server rejection rather than preventing the gesture at the UI layer.
 
-```tsx
-if (isSystem) {
-  return <li className="opacity-60">{/* name + "System role" caption, no affordances */}</li>;
-}
-return (
-  <SwipeableRow onDelete={...} ariaLabel={...}>
-    <li className="group ...">...</li>
-  </SwipeableRow>
-);
-```
+Keep the system row’s name and system-role caption visible.
 
 ### `disabled` and reduced-motion behaviour
 
@@ -154,25 +88,13 @@ return (
 
 ### Parent responsibility: close other rows on activation
 
-Maintain a `Map<id, RefObject<SwipeableRowHandle>>` and call `.close()` on every other row when a row is tapped-to-edit or when the user interacts with a different row:
-
-```ts
-rowRefs.forEach((ref, rowId) => {
-  if (rowId !== activatedId) ref.current?.close();
-});
-```
+Maintain a `Map<id, RefObject<SwipeableRowHandle>>` and call `.close()` on every other row when a row is tapped-to-edit or when the user interacts with a different row.
 
 ---
 
 ## `useReducedMotion` JS hook
 
-`frontend/src/lib/use-reduced-motion.ts` exports:
-
-```ts
-function useReducedMotion(): boolean
-```
-
-Returns `true` when `(prefers-reduced-motion: reduce)` is active; updates reactively via a `MediaQueryList` `change` listener so a user who toggles the OS setting mid-session sees the effect immediately. Returns `false` in SSR environments where `window` is not defined.
+In `frontend/src/lib/use-reduced-motion.ts`, `useReducedMotion` returns `true` when `(prefers-reduced-motion: reduce)` is active; updates reactively via a `MediaQueryList` `change` listener so a user who toggles the OS setting mid-session sees the effect immediately. Returns `false` during server rendering via `getServerSnapshot`.
 
 ### Why a JS hook over Tailwind `motion-reduce:` classes
 

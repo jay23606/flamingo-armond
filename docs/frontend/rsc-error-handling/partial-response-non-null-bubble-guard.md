@@ -4,33 +4,13 @@
 
 A schema field declared non-null (e.g. `myCardgroupsConnection: CardgroupConnection!`) produces a non-optional TypeScript type in codegen — `data.myCardgroupsConnection` looks like a guaranteed value. The wire protocol disagrees: GraphQL over HTTP §5.2 allows a partial response where the resolver throws and `data.myCardgroupsConnection` arrives as `null`, with the failure surfacing only as an entry in `errors`. The TypeScript type from codegen and the runtime wire shape are decoupled — the type asserts what the schema *promises*, not what the transport *delivers*.
 
-The silent-failure mode that motivates this rule:
-
-```ts
-// Looks safe because the codegen type says CardgroupConnection (non-null).
-const edges = data.myCardgroupsConnection?.edges?.map((e) => e.node) ?? [];
-// On a partial response, data.myCardgroupsConnection is null and edges is [].
-// The user sees an empty list with no banner, no log, no retry signal.
-```
+A missing `myCardgroupsConnection` can look like a legitimate empty list even when the generated type promises a connection. The user gets no warning or retry option and operators get no log.
 
 The `?.` operator and the `?? []` fallback together turn a real authorization or backend failure into "you have zero cardgroups." The empty-list state is indistinguishable from the genuine empty-state case ([`empty-result-is-business-state-not-error.md`](empty-result-is-business-state-not-error.md)), so the on-call signal disappears too — both render the same `<AllCaughtUp />`-style UI.
 
 ## Guard pattern: RSC throws, client component warns and degrades
 
-Consumers of a non-null Connection field must explicitly branch on the null case before destructuring. The branch is **asymmetric by component type**, mirroring [`frontend-rsc-error-handling.md`](../../../.claude/rules/frontend-rsc-error-handling.md):
-
-```ts
-// RSC (server component): throw — error boundary activates, logs surface.
-if (data.myCardgroupsConnection == null) {
-  throw new Error("myCardgroupsConnection missing from response");
-}
-
-// Client component: console.warn and render a degraded empty/banner state.
-if (data?.myCardgroupsConnection == null) {
-  console.warn("[scope] myCardgroupsConnection null on partial response");
-  return <DegradedBanner />;
-}
-```
+Consumers of a non-null Connection field must explicitly branch on the null case before destructuring. The branch is **asymmetric by component type**, mirroring [`frontend-rsc-error-handling.md`](../../../.claude/rules/frontend-rsc-error-handling.md). In `frontend/src/app/cardgroups/page.tsx`, `CardgroupsContent` logs and throws for a missing connection. In a client component, warn with the component scope and render a degraded state or banner.
 
 RSC throws because the error boundary at `app/<route>/error.tsx` can render a recoverable retry UI for the user, and the throw produces a real log entry the on-call engineer can find. Client components must not throw because there is no React error boundary above an in-flight Apollo callback — a throw inside `onCompleted` or a `useEffect` body crashes the subtree rather than degrading it. The `console.warn` line preserves the diagnostic signal; the degraded banner gives the user a path forward.
 

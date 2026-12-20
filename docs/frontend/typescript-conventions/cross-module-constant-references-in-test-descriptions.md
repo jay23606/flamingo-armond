@@ -4,17 +4,7 @@
 
 A test description that names a sibling module's constant by its identifier couples the test to that constant's exact name. A rename of the constant (or its replacement by a different mechanism — a `Set` lookup, a different regex name, a config value) leaves the test description misleading with no compile-time signal. Prefer module-relative wording that names the responsibility, not the symbol.
 
-**Illustrative example** (hypothetical — not a real file in this repo, chosen to mirror the shape of the actual pattern):
-
-```ts
-// AVOID: rots the moment CARDGROUP_EDIT_RE is renamed or inlined in header-create-action.ts.
-// frontend/src/components/nav/logo-drawer.test.ts
-describe("returns null when path is blocked by CARDGROUP_EDIT_RE in header-create-action.ts", () => { ... });
-
-// PREFER: names the routing responsibility, not the internal regex constant.
-// frontend/src/components/nav/logo-drawer.test.ts
-describe("returns null for paths that do not match a known create route", () => { ... });
-```
+For a routing test, describe the expected null result for paths outside known create routes. Naming the regex in another module ties the description to an implementation detail that can disappear during a refactor.
 
 **Why:** linters do not check English prose. A `grep` for the renamed constant will not find the stale test description; reviewers checking the test diff against the production diff will not flag a description that still reads naturally. The misalignment is invisible until a future reader is confused enough to investigate.
 

@@ -2,18 +2,7 @@
 
 > Part of the [Go library gotchas](../../../.claude/rules/go-library-gotchas.md) rules.
 
-Any `FindBy*` method that includes a `cardgroup_id = ?` (or other tenant-scoping) predicate must be regression-guarded by inserting the same discriminating value into **two** separate tenant rows and asserting the result is the tenant-scoped row, not the other one. Without this guard, dropping or accidentally omitting the predicate in a refactor silently leaks another tenant's row through duplicate-detection or query logic:
-
-```go
-cardA := newCard(cgA.ID, "apple", "back-A")
-cardB := newCard(cgB.ID, "apple", "back-B")
-require.NoError(t, repo.Create(ctx, cardA))
-require.NoError(t, repo.Create(ctx, cardB))
-
-got, err := repo.FindByCardgroupAndFront(ctx, cgB.ID, "apple")
-require.NoError(t, err)
-require.Equal(t, cardB.ID, got.ID, "must return cardgroup B's card, not cardgroup A's")
-```
+Any `FindBy*` method that includes a `cardgroup_id = ?` (or other tenant-scoping) predicate must be regression-guarded by inserting the same discriminating value into **two** separate tenant rows and asserting the result is the tenant-scoped row, not the other one. Without this guard, dropping or accidentally omitting the predicate in a refactor silently leaks another tenant's row through duplicate-detection or query logic. For `FindByCardgroupAndFront` in `backend/internal/repository/card.go`, insert cards with the same front in two groups, query the second group and assert the returned card ID belongs to that group.
 
 Apply this pattern to any repository method whose correctness depends on a tenant-scoping predicate.
 
@@ -29,9 +18,7 @@ green for the wrong reason.
 
 Worked example: `TestCardRepository_FindDueCards_IgnoresOtherUsersFSRSRows`
 (`backend/internal/repository/card_test.go`) inserts a second user's
-**future-due** FSRS row for a shared card. The join is `LEFT JOIN user_card_fsrs
-ucs ON ucs.user_id = ? AND ucs.card_id = cards.id` in `findDueCardsOn`
-(`backend/internal/repository/card.go`). The calling user has no FSRS row, so
+**future-due** FSRS row for a shared card. In `backend/internal/repository/card_due.go`, `findDueCardsOn` left-joins FSRS rows on both the caller ID and the card ID. The calling user has no FSRS row, so
 their JOIN slot is NULL and the card should surface through the new-card window.
 A future-due value is what makes the fixture discriminating: if the `user_id`
 predicate leaked, the other user's row would attach to the card, its future

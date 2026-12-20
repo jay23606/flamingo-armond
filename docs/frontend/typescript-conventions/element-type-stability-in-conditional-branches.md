@@ -6,63 +6,7 @@ When the two branches of a ternary inside a `.map(...)` render with the same `ke
 
 The trap shows up when an "edit" branch is extracted into a child component that renders its own outer `<li>`. The non-editing branch in the parent still renders `<li>` directly, so the two `key`-equal nodes are `<li>` (parent-owned) on one side and `<li>` (component-owned, but reached through `<EditCardRow>`) on the other — different element types from the reconciler's point of view.
 
-```tsx
-// Anti-pattern: same key, different element types in the two branches.
-// EditCardRow renders its OWN <li>, so React sees:
-//   {key: card.id} → <EditCardRow>  (renders a <li>)
-//   {key: card.id} → <li>           (rendered directly)
-// Different element types → unmount + remount on every edit toggle.
-{edges.map((edge) => {
-  const card = edge.node;
-  return editingId === card.id ? (
-    <EditCardRow
-      key={card.id}
-      card={card}
-      submit={(values) => handleUpdate(card.id, values)}
-      // ...
-    />
-  ) : (
-    <li key={card.id} className="rounded-md border border-border overflow-hidden">
-      <CardRow card={card} /* ... */ />
-    </li>
-  );
-})}
-
-// EditCardRow.tsx (the extracted component)
-export function EditCardRow({ card, submit /* ... */ }: EditCardRowProps) {
-  return (
-    <li className="rounded-md border border-border p-4" onClick={(e) => e.stopPropagation()}>
-      <CardForm /* ... */ />
-    </li>
-  );
-}
-```
-
-```tsx
-// Correct: both branches render <li> directly at the call site; the
-// extracted component returns only its content.
-{edges.map((edge) => {
-  const card = edge.node;
-  return editingId === card.id ? (
-    <li
-      key={card.id}
-      className="rounded-md border border-border p-4"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <EditCardRow card={card} submit={(values) => handleUpdate(card.id, values)} /* ... */ />
-    </li>
-  ) : (
-    <li key={card.id} className="rounded-md border border-border overflow-hidden">
-      <CardRow card={card} /* ... */ />
-    </li>
-  );
-})}
-
-// EditCardRow.tsx — content only, no <li>.
-export function EditCardRow({ card, submit /* ... */ }: EditCardRowProps) {
-  return <CardForm /* ... */ />;
-}
-```
+Keep the keyed list item in the parent, including any edit-specific styling and click propagation guard. Extract only the contents.
 
 **Why:** React's reconciler keys element identity on the tuple `(type, key)`, not on `key` alone. When the two ternary branches produce `(EditCardRow, "card-id")` and `(li, "card-id")`, the diff between renders is a type change — the engine drops the existing DOM node, runs the unmount path on any descendant that owns subscriptions or effects, and mounts a fresh tree. A `<form>` inside loses its uncontrolled input state, an `:focus` ring disappears, and any CSS transition mid-flight restarts. The cost is invisible in static screenshots but obvious during interactive use.
 

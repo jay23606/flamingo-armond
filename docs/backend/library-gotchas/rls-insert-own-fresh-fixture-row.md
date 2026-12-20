@@ -2,52 +2,11 @@
 
 > Part of the [Go library gotchas](../../../.claude/rules/go-library-gotchas.md) rules.
 
-A row-level-security regression test for a `FOR INSERT WITH CHECK (user_id = auth.uid())` policy looks like it asserts "user A can insert a row for themselves". That assertion silently degrades when the test fixture already inserted a row for user A and the `INSERT` statement uses `ON CONFLICT (user_id) DO NOTHING` — the policy is **never exercised** because the conflict short-circuits before the `WITH CHECK` clause runs.
-
-```sql
--- Fixture step (setup):
-INSERT INTO public.user_preferences (user_id, last_viewed_cardgroup_id)
-VALUES ($1, $2);                          -- userA already has a row.
-
--- Test step (the supposedly INSERT-own assertion):
-INSERT INTO public.user_preferences (user_id, last_viewed_cardgroup_id)
-VALUES ($1, $2)
-ON CONFLICT (user_id) DO NOTHING;          -- 0 rows affected, RLS not invoked.
-```
-
-The assertion `assertRows(..., 1)` then fails — but the failure looks like an RLS denial, when in reality the policy was never tested. The opposite shape (`assertRows(..., 0)` if the test was negative) silently passes for the wrong reason.
+A row-level-security regression test for a `FOR INSERT WITH CHECK (user_id = auth.uid())` policy looks like it asserts "user A can insert a row for themselves". That assertion silently degrades when the test fixture already inserted a row for user A and the `INSERT` statement uses `ON CONFLICT (user_id) DO NOTHING`. The conflict returns zero affected rows even when the policy permits the insert. An expected count of one then looks like a denial, while an expected count of zero can pass without proving denial.
 
 ## The fix: reserve a fresh user for INSERT-own assertions
 
-Add a dedicated user (e.g. `userC`) to the RLS fixture that the setup steps **never** insert a preference row for. Use that user when the test needs to assert "an authenticated caller can write their own row":
-
-```go
-type rlsFixture struct {
-    userA     string
-    userB     string
-    userC     string // fresh user with no user_preferences row; used for INSERT-own tests
-    adminUser string
-    // ...
-}
-
-func createRLSFixture(...) rlsFixture {
-    // ...
-    userC := insertRLSAuthUser(t, ctx, sqlDB) // reserved for INSERT-own tests; no pre-inserted rows
-    // ...
-}
-```
-
-The INSERT-own assertion then targets `userC`, where the `ON CONFLICT` branch cannot fire:
-
-```go
-// INSERT-own: User C (no pre-existing row) can insert a row for themselves.
-// userA/userB already have rows from the fixture setup above, so we use userC
-// to avoid the ON CONFLICT DO NOTHING returning 0 rows affected.
-assertRows(t, execOKAs(t, ctx, probePool, fx.userC, insertUserPreferencesSQL(), fx.userC), 1)
-
-// INSERT-other denied: User C cannot insert a row with User A's user_id.
-execDeniedAs(t, ctx, probePool, fx.userC, insertUserPreferencesSQL(), fx.userA)
-```
+Add a dedicated user (e.g. `userC`) to the RLS fixture that the setup steps **never** insert a preference row for. In `backend/internal/database/rls_test.go`, the fixture leaves `userC` without preferences while A and B have rows. Run `insertUserPreferencesSQL` as C and require one affected row for C's own ID. Separately require an explicit denial when C supplies A's ID.
 
 ## Why this is per-aggregate, not a universal RLS pattern
 

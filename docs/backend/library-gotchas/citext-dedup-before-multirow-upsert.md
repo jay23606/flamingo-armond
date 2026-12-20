@@ -14,12 +14,7 @@ keys but the *same* conflict key under citext.
 
 The shared `upsertManyTx` helper builds one multi-row statement per
 `bulkStatementChunkRows` (5,000) rows on the same `tx`. An import is capped at
-`cardImportParsedRowCap` = 5,000 rows, so it is always a single statement:
-
-```sql
-INSERT INTO master_cards (..., front, ...) VALUES (...), (...)
-  ON CONFLICT (master_cardgroup_id, front) DO UPDATE SET ...
-```
+`cardImportParsedRowCap` = 5,000 rows, so it is always a single statement. For master cards, the conflict key combines the master cardgroup ID and front.
 
 Postgres raises **error 21000** — `ON CONFLICT DO UPDATE command cannot affect row
 a second time` — when two rows in the *same* statement map to the same conflict
@@ -44,23 +39,7 @@ is specific to the one column whose type diverges from the mirror.
 
 ## The fix: case-fold the key
 
-```go
-// backend/internal/usecase/master_card.go — ImportMasterCards dedup
-lastIndex := make(map[string]int, len(words))
-for i, w := range words {
-    lastIndex[domain.CardText(w.Front).MatchKey()] = i
-}
-deduped := make([]textdic.ParsedWord, 0, len(words))
-for i, w := range words {
-    key := domain.CardText(w.Front).MatchKey()
-    if lastIndex[key] != i {
-        winningBack := words[lastIndex[key]].Back
-        // ... append a DUPLICATE diagnostic; last occurrence wins ...
-        continue
-    }
-    deduped = append(deduped, w)
-}
-```
+In `backend/internal/usecase/master_card.go`, `ImportMasterCards` supplies `CardText.MatchKey` from `backend/internal/domain/card_text.go` to the import pipeline. In `backend/internal/usecase/card_import_pipeline.go`, `dedupeByKey` keeps the last occurrence of each key and pairs each dropped row with its winner for the duplicate diagnostic.
 
 ## Corollary: case-fold *every* lookup into the same map, not just the build
 
@@ -79,13 +58,7 @@ past a test that asserted only the error *kind*.
 A dedup test that asserts `out.Errors[0].Kind == DUPLICATE` passes even when the
 message reports the wrong winner. Pin the *content*: feed case-differing fronts
 (`"Apple"`/`"apple"` with distinct backs) and assert the surviving row reached the
-repo AND the diagnostic names the winning back:
-
-```go
-require.Len(t, mc.upsertCaptured, 1, "case-differing fronts must dedup to one row (citext)")
-require.Equal(t, domain.CardText("second"), mc.upsertCaptured[0].Back, "last occurrence wins")
-require.Contains(t, out.Errors[0].Message, "second", "diagnostic must name the winning back")
-```
+repo AND the diagnostic names the winning back. Check that exactly one row survives and its back comes from the last occurrence.
 
 ## Meta-lesson: concentrate tests at a mirror's divergence point
 

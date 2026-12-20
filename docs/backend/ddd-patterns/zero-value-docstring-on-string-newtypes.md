@@ -18,30 +18,11 @@ A docstring does not prevent the bypass, but it surfaces the gap:
 
 ## What
 
-Each string-newtype VO declares the zero-value invalidity on the type:
+Document the invalid empty string on each type and name its validated constructor.
 
-```go
-// domain/role_name.go
-
-// RoleName is the canonical, lowercase, slug-like identifier for an application
-// role. ...
-// The zero value (RoleName("")) is invalid; use ParseRoleName to construct.
-type RoleName string
-```
-
-The same pattern appears in `domain/display_name.go`:
-
-```go
-// The zero value (DisplayName("")) is invalid; use ParseDisplayName to construct.
-type DisplayName string
-```
-
-And in `domain/card_text.go`:
-
-```go
-// The zero value (CardText("")) is invalid. Use ParseCardFront or ParseCardBack.
-type CardText string
-```
+- `RoleName` is a lowercase role slug. Use `ParseRoleName` in `backend/internal/domain/role_name.go`.
+- For `DisplayName`, use `ParseDisplayName` in `backend/internal/domain/display_name.go`.
+- For `CardText`, choose `ParseCardFront` or `ParseCardBack` in `backend/internal/domain/card_text.go` according to the side of the card.
 
 ## Relationship to future compile-time enforcement
 

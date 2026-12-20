@@ -16,31 +16,7 @@ The third shape is not exotic: an anonymous visitor with no session cookie produ
 
 ## Correct three-branch shape
 
-```ts
-// frontend/src/lib/supabase/middleware.ts
-let authStatus: AuthStatus = "anonymous";
-let email = "";
-let isAdmin = false;
-const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
-if (claimsError != null) {
-  if (isStaleSessionError(claimsError)) {
-    authStatus = "stale";
-  } else if (isIgnorableAuthError(claimsError)) {
-    authStatus = "anonymous";
-  } else {
-    authStatus = "error";
-    // err.message omitted — a Supabase auth error message may carry user-identifying content.
-    console.error("[supabase/middleware] getClaims() failed:", claimsError.name);
-  }
-} else if (claimsData == null) {
-  // Anonymous request: no session. NOT an AuthSessionMissingError, and NOT a failure.
-  authStatus = "anonymous";
-} else {
-  authStatus = "authenticated";
-  email = claimsData.claims.email ?? "";
-  isAdmin = claimsData.claims.app_metadata?.role === "admin";
-}
-```
+In `frontend/src/lib/supabase/middleware.ts`, `updateSession` starts anonymous with an empty email and no admin privileges. Classify errors first, checking stale sessions before ignorable errors. Treat any remaining error as a failure. With no error, keep missing data anonymous. Only verified claims establish an authenticated session. Read the email with an empty fallback and enable the admin hint only for the admin role in app metadata.
 
 **The `claimsData == null` branch must stay silent.** It is the steady state for every anonymous visitor, so a `console.warn` there fires on every unauthenticated request and floods operator logs with exactly the expected-and-uninteresting noise that [`skip-auth-graphql-calls-when-anonymous.md`](skip-auth-graphql-calls-when-anonymous.md) exists to prevent. Reclassify and move on; log nothing.
 
@@ -56,24 +32,16 @@ A note on the shape the code does **not** branch on: the SDK types `claims` as n
 
 Both auth logs pass a bare string as the second argument, not a structured object:
 
-- Error branch: `console.error("[supabase/middleware] getClaims() failed:", claimsError.name)`.
-- Throw path: `console.warn("[supabase/middleware] getClaims() threw unexpectedly — degrading to error status:", err instanceof Error ? err.name : "unknown")`.
+- For an unexpected returned error, use `console.error` with the failure prefix and error name.
+- For a thrown value, use `console.warn` with the degradation prefix and the error name, falling back to `unknown` for non-errors.
 
-There is deliberately no `user_id` or `email` key. When `getClaims()` fails there is no verified `sub` claim to log, and the request's email is exactly the PII the redaction rule forbids — see [`redact-err-message-from-console-payloads.md`](redact-err-message-from-console-payloads.md). Assert the prefix, the name, and the call count:
-
-```ts
-expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-expect(consoleErrorSpy).toHaveBeenCalledWith(
-  "[supabase/middleware] getClaims() failed:",
-  "AuthApiError",
-);
-```
+There is deliberately no `user_id` or `email` key. When `getClaims()` fails there is no verified `sub` claim to log, and the request's email is exactly the PII the redaction rule forbids — see [`redact-err-message-from-console-payloads.md`](redact-err-message-from-console-payloads.md). For a verification failure, assert exactly one call with the failure prefix and the expected name, such as `AuthApiError`. Assert zero calls for anonymous requests.
 
 `toHaveBeenCalledTimes` is load-bearing twice over here. It bounds the count so a second emission cannot hide behind the first, and it is the only assertion that catches a regression which starts logging on the silent `claimsData == null` branch.
 
-Where a log site does carry a structured payload — `` console.warn(`${logScope} setLastViewedCardgroup failed`, { cardgroupId, name, codes }) `` in `frontend/src/features/learn/use-mark-last-viewed-cardgroup.ts` — pin it with a domain-specific discriminating key and bound the count before indexing `mock.calls[0]`, because `mock.calls[0][1]` silently picks the first call. See [`docs/frontend/typescript-conventions/tohavebeencalledtimes-before-mock-calls-access.md`](../typescript-conventions/tohavebeencalledtimes-before-mock-calls-access.md).
+Where a log site does carry a structured payload — `useMarkLastViewedCardgroup` in `frontend/src/features/learn/use-mark-last-viewed-cardgroup.ts` — pin it with a domain-specific discriminating key and bound the count before indexing `mock.calls[0]`, because `mock.calls[0][1]` silently picks the first call. See [`docs/frontend/typescript-conventions/tohavebeencalledtimes-before-mock-calls-access.md`](../typescript-conventions/tohavebeencalledtimes-before-mock-calls-access.md).
 
-Reference: `frontend/src/lib/supabase/middleware.ts` (the canonical `getClaims()` call site — three-branch `{data,error}` shape plus outer try/catch for thrown non-AuthError exceptions), and the middleware test file for the three branches.
+Reference: `frontend/src/lib/supabase/middleware.ts` (the canonical `getClaims()` call site — three-branch `{data,error}` shape plus outer try/catch for thrown non-AuthError exceptions), and `frontend/src/lib/supabase/middleware.test.ts` for the three branches.
 
 ## `getClaims` can also THROW non-AuthError — wrap in try/catch outside an error boundary
 
@@ -84,24 +52,6 @@ Reference: `frontend/src/lib/supabase/middleware.ts` (the canonical `getClaims()
 
 These do not return `{ data: null, error: AuthError }`. They throw. The three-branch `{data,error}` handler above does not see them.
 
-**Why this matters outside a React error boundary:** inside a React component tree, a thrown error propagates to the nearest `error.tsx` boundary and can be caught there. Outside a boundary — in Next.js middleware, a Route Handler, or a Vitest test — an uncaught throw produces a 500 for the entire request (middleware / Route Handler) or an unhandled-rejection test failure (Vitest). The fix is an outer `try/catch` that wraps the entire `getClaims()` call:
-
-```ts
-let authStatus: AuthStatus = "anonymous";
-try {
-  const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
-  // ... three-branch {data,error} handler ...
-} catch (err) {
-  // getClaims() can throw non-AuthError exceptions (plain Error from validateExp,
-  // DOMException from WebCrypto) that escape the SDK's internal AuthError catch.
-  // Fail closed to the degraded (logo-only) shell — an uncaught throw would 500
-  // the whole request.
-  authStatus = "error";
-  console.warn(
-    "[supabase/middleware] getClaims() threw unexpectedly — degrading to error status:",
-    err instanceof Error ? err.name : "unknown",
-  );
-}
-```
+**Why this matters outside a React error boundary:** inside a React component tree, a thrown error propagates to the nearest `error.tsx` boundary and can be caught there. Outside a boundary — in Next.js middleware, a Route Handler, or a Vitest test — an uncaught throw produces a 500 for the entire request (middleware / Route Handler) or an unhandled-rejection test failure (Vitest). The fix is an outer `try/catch` that wraps the entire `getClaims()` call. On a throw, set the error status and keep the logo-only shell.
 
 Log only `err.name` (never `err.message`) on the throw path — the PII rule from [`redact-err-message-from-console-payloads.md`](redact-err-message-from-console-payloads.md) applies: a JWT-related exception message may carry user-identifying content.

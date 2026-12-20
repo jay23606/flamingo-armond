@@ -6,22 +6,12 @@
 `URL.pathname` preserves most "reserved" characters (`&`, `=`, `+`, `@`, `:` etc.) as `%XX` escape sequences.
 The official docs describe the return value as "the decoded URL pathname of the current URL", but this refers to
 decoded *unsafe* characters (spaces, non-ASCII) — reserved characters such as `&` stay encoded as `%26`.
-Verified against the installed `next@16.2.4` source: the value is produced by `new URL(canonicalUrl, ...).pathname`,
+Verified against the installed `next@16.2.4` source: the value is produced by reading `pathname` from the canonical URL,
 which does not apply `decodeURIComponent` to the whole segment.
 
 ## Why it matters for nav components
 
-A component on `/learn/my%20deck` that naively does:
-
-```ts
-const pathname = usePathname();          // "/learn/my%20deck"
-const id = pathname.split("/learn/")[1]; // "my%20deck"
-// DON'T: passing already-encoded string to encodeURIComponent double-encodes it
-const href = `/cards/new?cardgroup=${encodeURIComponent(id)}`;
-// Result: /cards/new?cardgroup=my%2520deck  ← double-encoded!
-```
-
-produces a double-encoded URL (`%2520` instead of `%20`).
+On `/learn/my%20deck`, the captured ID still contains `%20`. Encoding it again turns the space into `%2520` in the card creation link.
 
 ## Correct pattern
 
@@ -30,27 +20,12 @@ produces a double-encoded URL (`%2520` instead of `%20`).
 3. **Store** the result as the raw id.
 4. Pass the decoded ID to the route builders. `learnPath` encodes the path segment and `newCardPath` encodes the resulting path as a query value.
 
-```ts
-const learnMatch = pathname.match(/^\/learn\/([^/]+)$/);
-// safeDecodePathSegment returns null on URIError — callers must handle null.
-const rawId = learnMatch ? safeDecodePathSegment(learnMatch[1] as string) : null;
-
-// href construction — encode exactly once:
-const href = rawId
-  ? newCardPath({ cardgroupId: rawId, returnTo: learnPath(rawId) })
-  : null;
-```
+See `resolveHeaderCreateAction` in `frontend/src/components/nav/header-create-action.ts` for handling unmatched routes and malformed IDs.
 
 ## Anti-pattern: passing the captured segment straight into `encodeURIComponent`
 
 Passing the captured segment (already percent-encoded by `usePathname`) directly into `encodeURIComponent`
-double-encodes any `%XX` sequence in the id:
-
-```ts
-// WRONG — if pathname is /learn/foo%26bar, match[1] is "foo%26bar",
-// and encodeURIComponent("foo%26bar") → "foo%2526bar"
-const encodedId = encodeURIComponent(match[1] as string);
-```
+double-encodes any `%XX` sequence in the id. For instance, `foo%26bar` becomes `foo%2526bar`.
 
 The bug is invisible for plain alphanumeric UUIDs but surfaces immediately for any id containing `&`, `+`,
 spaces, or other characters that `URL.pathname` keeps encoded.

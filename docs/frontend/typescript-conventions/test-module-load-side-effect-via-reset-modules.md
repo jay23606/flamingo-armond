@@ -25,15 +25,7 @@ the side effect:
    already in place.
 
 Bundle these three steps into a `loadFresh()` helper when a `describe` block
-contains multiple tests that all need a fresh load:
-
-```ts
-async function loadFresh(): Promise<typeof import("./my-module")["exportedFn"]> {
-  vi.stubGlobal("crypto", undefined);
-  const { exportedFn } = await import("./my-module");
-  return exportedFn;
-}
-```
+contains multiple tests that all need a fresh load. Stub the global before dynamically importing the module and return the freshly loaded export.
 
 Call `vi.resetModules()` in `beforeEach` (not inside `loadFresh`) so the
 registry is always cleared before the test body runs. Restore the stubbed
@@ -41,47 +33,7 @@ global in `afterEach` unconditionally to prevent cross-test pollution.
 
 ## Worked example
 
-From `frontend/src/lib/observability/request-id.test.ts`:
-
-```ts
-describe("newRequestId — Web Crypto fallback path", () => {
-  const realCrypto = globalThis.crypto;
-
-  beforeEach(() => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.resetModules();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.stubGlobal("crypto", realCrypto);
-  });
-
-  async function loadFresh(): Promise<typeof import("./request-id")["newRequestId"]> {
-    vi.stubGlobal("crypto", undefined);
-    const { newRequestId: fn } = await import("./request-id");
-    return fn;
-  }
-
-  it("emits the module-load warn exactly once when crypto is undefined and still returns a UUID v7 string", async () => {
-    const newRequestIdFresh = await loadFresh();
-
-    expect(console.warn).toHaveBeenCalledTimes(1);
-    expect(console.warn).toHaveBeenCalledWith(
-      "[request-id] Web Crypto unavailable; falling back to Math.random-derived IDs (collision resistance reduced)",
-    );
-
-    const id = newRequestIdFresh();
-    expect(id).toMatch(UUID_V7_RE);
-  });
-
-  it("produces 20 unique values on the fallback path", async () => {
-    const newRequestIdFresh = await loadFresh();
-    const ids = Array.from({ length: 20 }, newRequestIdFresh);
-    expect(new Set(ids).size).toBe(20);
-  });
-});
-```
+In `frontend/src/lib/observability/request-id.test.ts`, `loadFresh` loads `newRequestId` without Web Crypto. The tests spy on warnings before import, verify a single fallback warning and a valid UUID v7, and check that 20 calls yield distinct IDs. Restore mocks and the original crypto global after each test.
 
 ## Gotchas
 

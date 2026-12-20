@@ -6,22 +6,7 @@
 
 Single-purpose CLI tools connect to Postgres using `database/sql` with the pgx stdlib driver, not GORM.
 
-```go
-import (
-    "database/sql"
-    _ "github.com/jackc/pgx/v5/stdlib"
-)
-
-db, err := sql.Open("pgx", dbURL)
-if err != nil {
-    return eris.Wrap(err, "open db")
-}
-defer db.Close()
-
-if err := db.Ping(); err != nil {
-    return eris.Wrap(err, "ping db")
-}
-```
+In `backend/cmd/seed/main.go`, `runDump` uses the pgx driver registered by a blank import of its stdlib package. Check the open error, defer closing the handle and ping before doing work. Wrap open and ping failures separately.
 
 ## Why not GORM
 
@@ -39,25 +24,12 @@ GORM is the right tool for the application server, where model-layer features (a
 failed to connect to `host=localhost user=postgres database=`: dial error
 ```
 
-This error message does not make it obvious that the DSN was never provided. Always validate the flag value before calling `sql.Open`:
-
-```go
-if dbURL == "" {
-    return eris.New("--db-url is required")
-}
-db, err := sql.Open("pgx", dbURL)
-```
+This error message does not make it obvious that the DSN was never provided. Always validate the flag value before calling `sql.Open`. Reject an empty URL with a message naming the required flag.
 
 ## `auth.users` requires the superuser DSN
 
 The Supabase `auth` schema is owned by the `supabase_auth_admin` role and is not readable by the normal application role (e.g. `anon`, `authenticated`, or a custom app role). A CLI that queries `auth.users` directly — for example to look up emails from UUIDs — must connect with the postgres/superuser DSN, not the application DSN.
 
-Concretely, if the tool accepts both a `--db-url` (application DSN) and a `--admin-db-url` (superuser DSN), the `auth.users` query must use the admin connection:
-
-```go
-adminDB, err := sql.Open("pgx", adminDBURL)
-// ...
-rows, err := adminDB.Query(`SELECT id, email FROM auth.users WHERE id = ANY($1)`, pq.Array(ids))
-```
+Concretely, if the tool accepts both a `--db-url` (application DSN) and a `--admin-db-url` (superuser DSN), the `auth.users` query must use the admin connection. Filter the user IDs with a bound array parameter.
 
 Attempting the same query over the application DSN returns `ERROR: permission denied for schema auth` — not a confusing query result, but the error is only visible at runtime, so the DSN choice must be explicit in the code.

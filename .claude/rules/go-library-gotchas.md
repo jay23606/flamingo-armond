@@ -13,15 +13,7 @@ paths:
 
 ## Echo v5 handler signature uses a pointer receiver
 
-Echo v5 handler and middleware signatures changed from v4. Every handler and middleware factory must use `*echo.Context` (pointer), not the v4 interface form:
-
-```go
-// v5 — correct
-func handler(c *echo.Context) error { ... }
-
-// v4 — will not compile or will behave wrong in v5
-func handler(c echo.Context) error { ... }
-```
+Echo v5 handler and middleware signatures changed from v4. Every handler and middleware factory must use `*echo.Context` (pointer), not the v4 interface form.
 
 Online samples, AI-generated code, and the official Echo v4 docs all use the interface form. Any paste from those sources requires this fix.
 
@@ -33,13 +25,7 @@ Without `jwt.WithValidMethods([]string{"ES256", "RS256"})`, an attacker can re-s
 
 ## GORM `WHERE id IN ?` with an empty slice returns all rows
 
-Passing an empty `[]string{}` to a GORM query like `db.Where("id IN ?", ids).Find(&rows)` does **not** emit `WHERE id IN ()`. GORM silently drops the clause and performs an unfiltered full-table scan, returning every row. Guard every batch-fetch path with an early return:
-
-```go
-if len(ids) == 0 {
-    return nil, nil
-}
-```
+Passing an empty `[]string{}` to a GORM query like `db.Where("id IN ?", ids).Find(&rows)` does **not** emit `WHERE id IN ()`. GORM silently drops the clause and performs an unfiltered full-table scan, returning every row. Guard every batch-fetch path with an early return. For an empty key list, return no rows and no error without querying the database.
 
 This matters most in DataLoader batch functions, where an empty key slice is a normal edge case.
 

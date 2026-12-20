@@ -14,15 +14,7 @@ should have ref in 'mayDependOn'/'canUse' or at least one flag of
 ```
 
 For leaf components that have no project-internal imports (stdlib and vendor
-only), use `anyVendorDeps: true` instead of the empty list:
-
-```yaml
-# Wrong — v3 validator rejects this
-cursor: { mayDependOn: [] }
-
-# Correct — declares a permission that matches the actual import set
-cursor: { anyVendorDeps: true }  # leaf: vendor-only deps (eris, std)
-```
+only), use `anyVendorDeps: true` instead of the empty list. See the `cursor` dependency rule in `backend/.go-arch-lint.yml` for a leaf that uses only eris and the standard library.
 
 The comment on `anyVendorDeps` lines is load-bearing documentation: it tells
 the next editor which vendor packages the component currently uses and why the

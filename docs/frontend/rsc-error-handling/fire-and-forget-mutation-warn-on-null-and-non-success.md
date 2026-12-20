@@ -37,42 +37,6 @@ on the wrong page next time) reveals the regression.
 
 `useSetLastViewedCardgroup` in `frontend/src/features/learn/use-mark-last-viewed-cardgroup.ts` updates the Apollo cache and warns on failure. `useMarkLastViewedCardgroup` calls the setter from a mount effect.
 
-```ts
-client
-  .mutate({
-    mutation: SetLastViewedCardgroupMutation,
-    variables: { cardgroupId },
-    update: (cache, { data }) => {
-      // Narrow on __typename before the cache write so an InputValidationError
-      // or unknown variant does not silently mutate the cache.
-      const payload = data?.setLastViewedCardgroup;
-      if (payload?.__typename !== "SetLastViewedCardgroupSuccess") return;
-      // ... cache.writeFragment.
-    },
-  })
-  .then((result) => {
-    const payload = result.data?.setLastViewedCardgroup;
-    if (!payload) {
-      console.warn(`${logScope} setLastViewedCardgroup returned null payload`);
-      return;
-    }
-    if (payload.__typename !== "SetLastViewedCardgroupSuccess") {
-      console.warn(`${logScope} setLastViewedCardgroup non-success variant`, {
-        typename: payload.__typename,
-      });
-    }
-  })
-  .catch((err) => {
-    // err.message is omitted — backend messages may echo user-authored content.
-    // See redact-err-message-from-console-payloads.md.
-    console.warn(`${logScope} setLastViewedCardgroup failed`, {
-      cardgroupId,
-      name: err instanceof Error ? err.name : "unknown",
-      codes: liftGraphQLCodes(err),
-    });
-  });
-```
-
 Three properties make this pattern work:
 
 1. **`update` callback gates the cache write on `__typename`.** A typed
@@ -101,8 +65,7 @@ Three properties make this pattern work:
 
 For every fire-and-forget mutation:
 
-1. Inside the `update` callback, narrow on `data?.<field>?.__typename ===
-   "<SuccessVariant>"` before touching the cache. Any other variant or a
+1. Inside the `update` callback, narrow on `data?.<field>?.__typename === "<SuccessVariant>"` before touching the cache. Any other variant or a
    null payload must be a no-op for cache mutation.
 2. In `.then`, branch on `!payload` first (warn and `return`), then on
    `payload.__typename !== "<SuccessVariant>"` (warn and continue — the

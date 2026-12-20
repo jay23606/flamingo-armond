@@ -34,13 +34,7 @@ transaction, inject `AdminChecker` and branch on `IsAdmin` inside the usecase.
 `*auth.Service` satisfies `AdminChecker` in production, and tests substitute a
 stub. The constructor panics when the injected checker is nil.
 
-```go
-// AdminChecker is the surface both AdminGate and direct admin-exempt callers use.
-// Declared in usecase/admin_gate.go; *auth.Service satisfies it.
-type AdminChecker interface {
-    IsAdmin(ctx context.Context, userID string) (bool, error)
-}
-```
+`AdminGate` and direct callers share `AdminChecker` in `backend/internal/usecase/admin_gate.go`. Propagate lookup errors separately from a negative membership result.
 
 `userUsecase` holds an `auth AdminChecker` field and calls `IsAdmin` to
 conditionally skip operations that apply only to non-admins.
@@ -52,11 +46,7 @@ The create and import usecases inject `AdminRoleTxReader` so the exemption
 check runs in the transaction that holds the per-owner cardgroup lock.
 The composition root supplies the user-role repository to both constructors.
 
-```go
-type AdminRoleTxReader interface {
-    HasRoleTx(ctx context.Context, tx repository.Tx, userID string, roleName domain.RoleName) (bool, error)
-}
-```
+`AdminRoleTxReader` in `backend/internal/usecase/cardgroup_admission.go` requires only `HasRoleTx` on the caller’s transaction.
 
 `Create` validates the name before opening its transaction. `ImportMaster`
 checks catalog visibility before calling `CopyMasterToUser`, so an unknown

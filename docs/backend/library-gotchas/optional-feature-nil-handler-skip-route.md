@@ -2,21 +2,7 @@
 
 > Part of the [Go library gotchas](../../../.claude/rules/go-library-gotchas.md) rules.
 
-For a feature that should be disabled when its env config is incomplete (graceful skip rather than startup failure), keep the *router builder signature stable* and pass `nil` for the handler when the feature is disabled:
-
-```go
-// startup
-var notionSyncHandler *notionsync.Handler
-if !notionSyncDisabled {
-    notionSyncHandler = notionsync.New(...)
-}
-e := newRouter(..., notionSyncHandler /* may be nil */, ...)
-
-// router
-if notionSyncHandler != nil {
-    e.POST("/internal/notion-sync", notionSyncHandler.Handle)
-}
-```
+For a feature that should be disabled when its env config is incomplete (graceful skip rather than startup failure), keep the *router builder signature stable* and pass `nil` for the handler when the feature is disabled.
 
 The route is simply not registered when the handler is nil; an HTTP request to that path returns the framework's normal 404. No `if-disabled-then-stub-handler` indirection is needed.
 

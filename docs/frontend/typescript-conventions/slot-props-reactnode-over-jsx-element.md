@@ -4,14 +4,6 @@
 
 A component that accepts content or children from its caller should type those props as `ReactNode`, not `JSX.Element`. The distinction matters because `JSX.Element` is narrower than what the React runtime actually accepts for a slot.
 
-```tsx
-// AVOID — rejects cond && <X/>, arrays, strings
-function Footer(props: { left?: JSX.Element; right: JSX.Element }): JSX.Element { ... }
-
-// PREFER — accepts every valid child the runtime renders
-function Footer(props: { left?: ReactNode; right: ReactNode }): JSX.Element { ... }
-```
-
 **Why:** `JSX.Element` is the type of a single JSX expression evaluated at call time. It excludes several React child shapes the runtime renders without issue: `cond && <X />` (whose type includes `false`), arrays of elements, plain strings and numbers, and fragments. Callers that pass any of these shapes produce a TypeScript error even though the output is correct at runtime. `ReactNode` is the canonical type for "anything React can render" and matches the actual slot contract. This convention is established throughout the codebase — `frontend/src/components/layout/listing-page-shell.tsx` types every slot (`title`, `description`, `primaryActions`, `toolbar`, `children`) as `ReactNode`.
 
 The required-vs-optional split on slot props is orthogonal and should reflect the design contract, not the type choice: `right: ReactNode` (required, primary content always present) and `left?: ReactNode` (optional, secondary content may be absent). Both slots remain `ReactNode` regardless of their optionality. Reference: `WizardFooter` in `frontend/src/components/batch-import/batch-import-wizard.tsx` uses exactly this split while declaring `: JSX.Element` as its return type.

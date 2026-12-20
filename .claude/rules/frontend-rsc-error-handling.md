@@ -9,24 +9,9 @@ paths:
 
 ## `AuthSessionMissingError` is the "no session" signal — filter it, do not throw
 
-`createSupabaseServerClient().auth.getUser()` returns `{ data: { user: null }, error: AuthSessionMissingError }` for an anonymous request. This is the **happy path** for landing pages, the public Header, and any RSC that renders something for both signed-in and anonymous viewers. Treat any other error as a real failure:
+`createSupabaseServerClient().auth.getUser()` returns `{ data: { user: null }, error: AuthSessionMissingError }` for an anonymous request. This is the **happy path** for landing pages, the public Header, and any RSC that renders something for both signed-in and anonymous viewers. Branch on the nullable user after filtering. For other errors, log the scope, error name and message before rethrowing.
 
-```ts
-const { data: { user }, error } = await supabase.auth.getUser();
-if (error && error.name !== "AuthSessionMissingError") {
-  console.error("[scope] getUser() failed:", error.name, error.message);
-  throw error;
-}
-// `user` is `User | null` here — branch on it.
-```
-
-The filter is keyed on `error.name` (string), not on `instanceof` — Supabase's class identity does not survive serialization across the SDK's internal boundaries reliably. The pattern applies to every caller of `supabase.auth.getUser()`. No production code currently calls `getUser()` directly — the middleware (`frontend/src/lib/supabase/middleware.ts`) verifies the JWT via `getClaims()`, and every protected page gates on the middleware-forwarded `x-auth-status` header through the shared `requireAuthenticated(target)` helper (`frontend/src/lib/supabase/auth-status.ts`), which reads the header and redirects when the status is not `authenticated`. The redirect target is an explicit argument: `/login` for the ordinary signed-in surfaces, `/` for the admin surfaces. Do **not** re-inline the header read plus the status comparison at a page — the helper is the contract:
-
-```ts
-import { requireAuthenticated } from "@/lib/supabase/auth-status";
-// ...
-await requireAuthenticated("/login"); // returns the AuthContext for pages that also need email / isAdmin
-```
+The filter is keyed on `error.name` (string), not on `instanceof` — Supabase's class identity does not survive serialization across the SDK's internal boundaries reliably. The pattern applies to every caller of `supabase.auth.getUser()`. No production code currently calls `getUser()` directly — the middleware (`frontend/src/lib/supabase/middleware.ts`) verifies the JWT via `getClaims()`, and every protected page gates on the middleware-forwarded `x-auth-status` header through the shared `requireAuthenticated(target)` helper (`frontend/src/lib/supabase/auth-status.ts`), which reads the header and redirects when the status is not `authenticated`. The redirect target is an explicit argument: `/login` for the ordinary signed-in surfaces, `/` for the admin surfaces. Do **not** re-inline the header read plus the status comparison at a page — the helper returns an `AuthContext` for pages that also need email or admin status.
 
 The lower-level `readAuthContext(headers)` stays exported for the two sites that must not redirect on a non-`authenticated` status: `app/layout.tsx` reads the context purely to derive the shell props, and `app/login/page.tsx` inverts the check — an `authenticated` status redirects the visitor away to `/auth/verify-session`, which re-checks the session against the backend and continues to `/` (HomePage, the single post-login decision point — never an app surface directly) or signs the browser out; `?reason=session_invalid` renders the form regardless, and `anonymous`, `stale`, and `error` statuses all render the login form.
 
@@ -47,11 +32,7 @@ This is why `app/<route>/error.tsx` cannot rescue layout-level throws — the sa
 
 `gqlFetch` (`frontend/src/lib/apollo/server.ts`) handles two distinct response shapes depending on whether `json.data` is present:
 
-1. **No data** (`json.errors` set AND `json.data == null`) — throws an error:
-   ```
-   Error("GraphQL errors: " + JSON.stringify(json.errors))
-   ```
-   i.e. the literal prefix `GraphQL errors: ` followed by the JSON-stringified `errors` array as returned by the backend. Each entry has the standard `{ message, path, extensions: { code, ... } }` shape.
+1. **No data** (`json.errors` set AND `json.data == null`) — throws an error whose message starts with `GraphQL errors: ` followed by the JSON-encoded errors array. Each entry carries a message, path and extensions including the error code.
 
 2. **Partial response** (`json.errors` set AND `json.data != null`, per GraphQL over HTTP §5.2) — returns `json.data` and emits a console warning. **Exception**: if any error has `extensions.code` of `UNAUTHENTICATED` or `FORBIDDEN`, the error is re-thrown to preserve the auth-redirect contract — callers using `isUnauthenticatedGraphQLError` or `isForbiddenGraphQLError` continue to work correctly.
 
@@ -59,18 +40,7 @@ Code that needs to branch on a specific error code (e.g. swallowing `UNAUTHENTIC
 
 The classification lives in `@/lib/apollo/graphql-errors` — do **not** re-inline the JSON-parse logic at each call site. Lifting it to one module ensures every consumer applies the same `prefix.startsWith` check, the same JSON shape assumption, and the same `try/catch` for malformed payloads. The same structural check also runs inside `gqlFetch` for partial-response auth errors, ensuring consistent classification.
 
-An RSC `catch` arm does not call the predicates directly either: `redirectIfAuthError(err, target, { forbidden? })` packages the classify-and-redirect half, with the target as an explicit argument so a wrong target is a reviewable diff rather than a copy-paste typo:
-
-```ts
-import { redirectIfAuthError } from "@/lib/apollo/graphql-errors";
-
-try {
-  data = await gqlFetch(MyQuery, { revalidate: 0 });
-} catch (err) {
-  redirectIfAuthError(err, "/login");
-  // ...logging / re-throw / degrade — these stay at the call site, they are not uniform
-}
-```
+In an RSC, disable caching for user-dependent requests by setting `revalidate` to zero. In the catch handler, call `redirectIfAuthError` from `frontend/src/lib/apollo/graphql-errors.ts` with an explicit redirect target such as `/login` before handling other failures.
 
 The helper owns only the redirect decision, because the surrounding arms are not uniform: most log the redacted error name and re-throw, while the secondary admin-only fetch in `app/profile/page.tsx` degrades to a default instead of re-throwing.
 

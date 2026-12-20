@@ -6,27 +6,7 @@
 
 When a loop processes a sequence of items and returns early on the first hard failure, the items processed before the failure are silently discarded. Log a structured error event at the failure site — not only at the caller — so operators can identify which item caused the abort without relying on the outer caller's generic error message.
 
-```go
-for i, page := range pages {
-    words, parseErrs, err := textdic.Process(page.Text)
-    if err != nil {
-        // Earlier pages' rows are dropped when this function returns nil.
-        // Log here so operators know which page caused the abort.
-        if logger != nil {
-            logger.ErrorContext(ctx, "notion sync: page parse failed",
-                "page_index", i,
-                "page_id",    page.ID,
-                "error_name", reflect.TypeOf(err).String(),
-                "error",      err.Error(),
-            )
-        }
-        return nil, nil, err
-    }
-    // accumulate words and parseErrs ...
-}
-```
-
-Reference: `backend/internal/usecase/notion_sync.go` — `parseNotionPages` function.
+In `backend/internal/usecase/notion_sync.go`, `parseNotionPages` logs the page before returning a parser failure with no accumulated rows. Oversized pages are reported and skipped, so processing can continue.
 
 ## Why
 

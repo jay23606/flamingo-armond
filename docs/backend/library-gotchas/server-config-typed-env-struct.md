@@ -5,35 +5,13 @@
 Scattered `os.Getenv()` calls inline in `run()` make it hard to see which
 environment variables the server reads, hard to test each parsing branch in
 isolation, and easy to introduce duplicate fallback logic. Consolidate all
-env-var parsing into a typed struct + factory function:
+environment parsing in a factory that returns a typed configuration struct.
 
-```go
-const defaultShutdownTimeout = 25 * time.Second
-
-type serverConfig struct {
-    shutdownTimeout time.Duration
-}
-
-// serverConfigFromEnv builds a serverConfig from environment variables.
-// SHUTDOWN_TIMEOUT accepts any value accepted by time.ParseDuration; invalid
-// or non-positive values fall back to defaultShutdownTimeout with a WARN log.
-func serverConfigFromEnv(logger *slog.Logger) serverConfig {
-    shutdownDur := defaultShutdownTimeout
-    if v := os.Getenv("SHUTDOWN_TIMEOUT"); v != "" {
-        d, err := time.ParseDuration(v)
-        if err != nil {
-            logger.Warn("invalid SHUTDOWN_TIMEOUT, using default",
-                "value", v, "err", err, "default", defaultShutdownTimeout.String())
-        } else if d <= 0 {
-            logger.Warn("non-positive SHUTDOWN_TIMEOUT, using default",
-                "value", v, "default", defaultShutdownTimeout.String())
-        } else {
-            shutdownDur = d
-        }
-    }
-    return serverConfig{shutdownTimeout: shutdownDur}
-}
-```
+In `backend/cmd/server/main.go`, `serverConfigFromEnv` uses the 25-second
+`defaultShutdownTimeout` when `SHUTDOWN_TIMEOUT` is empty. It accepts
+positive durations parsed by `time.ParseDuration`. Invalid or non-positive
+values trigger a warning with the supplied value and fallback duration.
+Include the parse error when parsing fails.
 
 **Benefits of this pattern:**
 

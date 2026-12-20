@@ -10,65 +10,17 @@ The defensive shape is a **roundtrip test** that exercises both halves of the mi
 
 For example, [`TestCardsPositionDownUpRoundtrip`](../../../backend/internal/database/cards_position_roundtrip_test.go) pins the schema immediately before and after the migration that adds `cards.position`.
 
-```go
-func TestCardsPositionDownUpRoundtrip(t *testing.T) {
-	const (
-		beforePosition uint = 20260521090000
-		afterPosition  uint = 20260529090000
-	)
-
-	ctx := context.Background()
-	db := openMigratedDB(t)
-	defer db.Close()
-	t.Cleanup(func() {
-		if err := database.Migrate(testDSN); err != nil {
-			t.Errorf("restore latest migration: %v", err)
-		}
-	})
-
-	sqlDB := sqlDBForTest(t, db)
-	requireColumnExists(t, ctx, sqlDB, "cards", "position")
-
-	cardID := insertRoundtripCard(t, ctx, sqlDB)
-	assertCardContent(t, ctx, sqlDB, cardID, "front text", "back text")
-	assertCardPosition(t, ctx, sqlDB, cardID, 0)
-
-	m, err := database.NewMigrateInstanceForTest(testDSN)
-	if err != nil {
-		t.Fatalf("NewMigrateInstanceForTest: %v", err)
-	}
-	defer func() {
-		if srcErr, dbErr := m.Close(); srcErr != nil || dbErr != nil {
-			t.Logf("migrate close: src_err=%v db_err=%v", srcErr, dbErr)
-		}
-	}()
-
-	if err := m.Migrate(beforePosition); err != nil {
-		t.Fatalf("migrate to version %d: %v", beforePosition, err)
-	}
-
-	requireColumnMissing(t, ctx, sqlDB, "cards", "position")
-	assertCardContent(t, ctx, sqlDB, cardID, "front text", "back text")
-
-	if err := m.Migrate(afterPosition); err != nil {
-		t.Fatalf("migrate to version %d: %v", afterPosition, err)
-	}
-
-	requireColumnExists(t, ctx, sqlDB, "cards", "position")
-	assertCardContent(t, ctx, sqlDB, cardID, "front text", "back text")
-	assertCardPosition(t, ctx, sqlDB, cardID, 0)
-}
-```
+Seed a card and verify its text and default position. Rolling back must remove the position column while preserving both faces. Reapplying the migration must restore the column and its zero default without changing the text. Close the migrator, report close errors and register cleanup to restore the latest schema even if an assertion fails.
 
 Three assertion families are load-bearing:
 
 1. **Data survives the roundtrip.** Every seeded value is checked after the down step and again after the up step. A silent data loss in either direction surfaces here.
-2. **Absent values stay absent.** For a preference migration, seed a user with no preference and assert that they still have no preference after both directions. This catches a down migration that assigns an arbitrary `last_viewed_cardgroup_id`.
+2. **Absent values stay absent.** For a preference migration, a roundtrip test should seed a user with no preference and assert that they still have no preference after both directions. This catches a down migration that assigns an arbitrary `last_viewed_cardgroup_id`.
 3. **Auxiliary objects (indexes, RLS policies) re-apply on the up step.** The re-up runs the same up SQL as a fresh boot; a dropped policy or index in the down path that the up path then forgets to re-create silently disables security or wrecks query plans. Count the policies / indexes explicitly.
 
 ## Cover the NULL-pref edge case separately
 
-A `user_preferences` row whose `last_viewed_cardgroup_id` was nulled by `ON DELETE SET NULL` is a legitimate state but must not feed into the down migration as a value. A second, smaller test seeds only a NULL-pref row, migrates to the version before the target migration, and asserts that `users.last_viewed_cardgroup_id` remains NULL, with neither the literal string `"NULL"` nor a default cardgroup ID written. Restore the suite to the latest version after the assertion.
+The `cards.position` example does not cover NULL preferences. A `user_preferences` row whose `last_viewed_cardgroup_id` was nulled by `ON DELETE SET NULL` is a legitimate state. For a migration that moves this preference from `users` to `user_preferences`, a separate, smaller test should seed only a NULL-pref row, migrate to the version before the target migration, and assert that `users.last_viewed_cardgroup_id` remains NULL, with neither the literal string `"NULL"` nor a default cardgroup ID written. Reapply the migration and assert that the preference is still NULL, then restore the suite to the latest version.
 
 A roundtrip on a NULL-pref row is the migration analogue of "the empty string is also a valid value" — most data-shape bugs are at the boundary, not in the middle.
 

@@ -83,7 +83,9 @@ The boundary: this rule applies only when the **code path** is gone. If the path
 
 Before estimating migration cost in a plan, grep the production tree directly. Issue-body estimates are written at a point in time and become stale as prior work lands. The canonical check:
 
-    grep -rnE '<pattern>' backend/ --include='*.go' | grep -v '_test.go'
+```bash
+grep -rnE '<pattern>' backend/ --include='*.go' | grep -v '_test.go'
+```
 
 This takes seconds and is the authoritative count. Do not trust an issue body's stated N-site figure without running the grep yourself.
 

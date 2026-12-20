@@ -15,14 +15,7 @@ go get -tool github.com/fe3dback/go-arch-lint@latest
 go mod tidy
 ```
 
-This appends to `go.mod`:
-
-```
-tool (
-    ...
-    github.com/fe3dback/go-arch-lint
-)
-```
+This registers `github.com/fe3dback/go-arch-lint` under the `tool` directive in `backend/go.mod`.
 
 The tool's transitive dependencies appear in `go.sum` as indirect requirements.
 No separate `go install` step is needed; `go mod download` fetches and

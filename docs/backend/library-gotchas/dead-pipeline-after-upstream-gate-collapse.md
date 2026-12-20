@@ -17,30 +17,7 @@ no error can arrive at that helper in production. Any structured pipeline
 
 ## The shape that should be collapsed
 
-```go
-// AVOID: the inner pipeline is dead.
-// ParseCardgroupName already rejects empty / too-long inputs.
-// Rename's only error path is name == "" → ErrCardgroupNameRequired.
-// That case can never reach Rename in production.
-
-name, err := domain.ParseCardgroupName(input.Name, ...)
-if err != nil {
-    liftValidationErr(translateCardgroupNameErr(err)) // live — gate runs here
-    ...
-}
-
-// Only reachable with a valid, non-empty name.
-if renameErr := existing.Rename(name); renameErr != nil {
-    info, err := liftValidationErr(translateCardgroupNameErr(renameErr))
-    if err != nil {
-        return UpdateCardgroupOutcome{}, err          // dead
-    }
-    if info != nil {
-        return UpdateCardgroupOutcome{Validation: info}, nil  // dead
-    }
-    return UpdateCardgroupOutcome{}, eris.Wrap(renameErr, "usecase: cardgroup: rename")
-}
-```
+Once `ParseCardgroupName` accepts the name, translating and lifting a validation failure from `Rename` repeats the same check.
 
 The `info != nil` branch looks like forward-compatibility scaffolding for a
 hypothetical future validation variant from `Rename`. It is not — it is unreachable
@@ -64,14 +41,7 @@ today and will remain unreachable as long as `Rename`'s contract stays the same.
 
 ## The collapsed form
 
-```go
-// PREFER: single wrap for defense-in-depth.
-// Reachable only if a caller bypasses ParseCardgroupName
-// via a direct CardgroupName("") cast — a caller bug, not a validation path.
-if err := existing.Rename(name); err != nil {
-    return UpdateCardgroupOutcome{}, eris.Wrap(err, "usecase: cardgroup: rename")
-}
-```
+In `backend/internal/usecase/cardgroup.go`, wrap an unexpected `Rename` failure once with the operation context and return it on the error channel.
 
 The single wrap preserves defense-in-depth (an unexpected error surfaces with a
 canonical prefix rather than panicking) without implying that validation branching
@@ -97,6 +67,6 @@ the downstream helper can produce.
 ## References
 
 - `backend/internal/usecase/cardgroup.go` — post-collapse `Rename` call site uses
-  the single-wrap form shown above.
+  a single defensive wrap.
 - [`.claude/rules/go-library-gotchas.md`](../../../.claude/rules/go-library-gotchas.md) —
   "Dead context-done branch in pass-through helper" entry for the sibling pattern.

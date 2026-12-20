@@ -139,11 +139,7 @@ Supabase delegates Google sign-in to a Google OAuth client. It must be created o
 1. Open `https://console.cloud.google.com/apis/credentials`. Pick or create a project (this is the Google Cloud project, distinct from the Supabase project).
 2. **Configure OAuth consent screen** if not yet done. Type **External**. Set product name and support email.
 3. **Create Credentials → OAuth client ID** → Application type **Web application**. Name something like `flamingo-armond-prod`.
-4. **Authorized redirect URIs** — add a placeholder for now:
-
-   ```
-   https://placeholder.supabase.co/auth/v1/callback
-   ```
+4. **Authorized redirect URIs** — enter `https://placeholder.supabase.co/auth/v1/callback` as a temporary value.
 
    The real Supabase project ref is unknown until the Supabase project is created in Step 1 below. After that, replace the placeholder with the actual ref (see "Post-bring-up tasks").
 5. **Create**. Copy the Client ID and secret — you will paste them into Supabase Auth in the next section.
@@ -344,10 +340,7 @@ The readiness-ping workflow keeps Render and Vercel warm and ensures Supabase de
 
 ### Endpoint
 
-```
-POST /internal/ping
-Authorization: Bearer $PING_TOKEN
-```
+Send a POST request to `/internal/ping` with the value of `PING_TOKEN` as the bearer token in the `Authorization` header.
 
 A successful call returns HTTP 200 with `{"action":"created"|"updated","count":1}`. The action is `created` when the row is inserted and `updated` when its `created_at` timestamp is refreshed. The count is the number of rows after the call.
 

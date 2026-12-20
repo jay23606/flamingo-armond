@@ -10,12 +10,7 @@ For the complementary cross-request lost-update hazard on the same `adminEditUse
 
 A self-demotion guard for `adminEditUser` must read the names of the submitted roles to decide whether the caller keeps the admin role, then write the new role membership. The first instinct — move the role-name read inside the transaction so it shares the write's snapshot — does not close the window under Postgres's default `READ COMMITTED` isolation. `READ COMMITTED` takes a **fresh snapshot at the start of each statement**, not once per transaction. A concurrent admin who renames or deletes the admin role and commits *between* the in-tx `SELECT` and the membership write is visible to the write; the guard's decision is already made against the stale name, and the demotion slips through.
 
-The fix is to lock the read rows so the concurrent mutation cannot commit until the guard's transaction commits:
-
-```go
-q := db.WithContext(ctx).Where("id IN ?", ids).
-    Clauses(clause.Locking{Strength: "UPDATE"}) // FOR UPDATE
-```
+The fix is to lock the read rows so the concurrent mutation cannot commit until the guard's transaction commits. Apply the GORM locking clause to the query that reads the selected IDs.
 
 `FOR UPDATE` blocks any other transaction that tries to `UPDATE`/`DELETE`/lock the matched rows until this transaction ends. The guard's read and the role-set write are now atomic with respect to a concurrent rename/delete.
 
@@ -29,39 +24,7 @@ Precedent in this repo: `backend/internal/repository/card.go` — `FindByIDForUp
 
 When the caller is editing their own row (`sameUserID(callerID, id)`, a uuid-value compare; see [`docs/backend-auth.md` § "Self-demotion guard"](../../backend-auth.md#self-demotion-guard) for why a plain string compare is wrong), the guard sits at the front of the transaction. When it decides the edit must **not** proceed (self-demotion, or an unknown role id), it wants to return a *non-error* business outcome to the caller (a `CannotRevokeOwnAdmin` or a `Validation` field on the outcome struct) without performing any write. Because the guard runs **before** any `UpdateTxVersioned` or `SetUserRolesTx` call, returning `nil` from the closure commits an empty transaction — there is nothing to roll back.
 
-The pattern captures the guard result in a variable declared outside the closure:
-
-```go
-var earlyOutcome *AdminEditUserOutcome
-
-var guardErr error
-err = runInTx(ctx, u.tx, func(tx repository.Tx) error {
-    if guardErr = requireAdminCallerTx(ctx, tx, u.userRoles, callerID, "usecase: admin user edit"); guardErr != nil {
-        return nil
-    }
-    if sameUserID(callerID, id) {
-        // ... look up roles with FOR UPDATE lock ...
-        if len(roles) != len(roleIDs) {
-            earlyOutcome = &AdminEditUserOutcome{Validation: NewInputValidationInfo("roleIds", "role not found")}
-            return nil // commit empty tx; nothing was written
-        }
-        if !keepsAdmin {
-            earlyOutcome = &AdminEditUserOutcome{CannotRevokeOwnAdmin: true}
-            return nil // same: empty commit, real outcome in earlyOutcome
-        }
-    }
-    // ... UpdateTxVersioned, SetUserRolesTx ...
-    return nil
-})
-
-if earlyOutcome != nil {
-    return *earlyOutcome, nil // checked before err
-}
-if guardErr != nil {
-    return AdminEditUserOutcome{}, guardErr
-}
-if err != nil { /* real infra/context errors */ }
-```
+The pattern captures the guard result in a variable declared outside the closure. In `backend/internal/usecase/admin_user.go`, check caller authorization before checking self-demotion. Missing role IDs produce a validation outcome and losing admin access produces a self-revocation outcome. Both exit before writes. After the transaction, check `earlyOutcome`, then `guardErr`, then the transaction error.
 
 **The Why:** because the guard runs before any write, a `return nil` from the closure is safe — GORM commits, but the transaction is empty. The real outcome travels in the closure-captured `earlyOutcome` pointer, checked before `err` in the post-tx code so it is never handed to the error-classification path. No control-flow sentinel is needed: the nil-commit approach avoids the rollback entirely, so there is no error for GORM to propagate. A non-nil `earlyOutcome` is the in-band signal that the guard fired; any non-nil `err` after that check is a real infrastructure or context error.
 

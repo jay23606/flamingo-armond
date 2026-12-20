@@ -87,11 +87,7 @@ export function useLearnQueue({
     setSession((current) => ({ ...current, check: "idle" }));
   }, [status]);
 
-  // Only an empty server-rendered queue starts complete. When the queue drains,
-  // wait for all saves and confirm with a fresh read, even if a background
-  // prefetch is still pending or previously found nothing.
-  //
-  // Contract:
+  // Background prefetch contract:
   // - The optimistic `setSession` in `onSwipe` is the sole queue-advance step;
   //   the `handleSwipe` mutation response does NOT modify the queue.
   // - When `queue.length` drops to PREFETCH_THRESHOLD or below (but is
@@ -223,6 +219,9 @@ export function useLearnQueue({
       });
   }, [queue.length, cardgroupId, client, syncLearnDay]);
 
+  // Only an empty server-rendered queue starts complete. When the queue drains,
+  // wait for all saves and confirm with a fresh read, even if a background
+  // prefetch is still pending or previously found nothing.
   useEffect(() => {
     if (queue.length !== 0 || pendingSwipes !== 0 || check !== "idle") return;
     const generation = generationRef.current;

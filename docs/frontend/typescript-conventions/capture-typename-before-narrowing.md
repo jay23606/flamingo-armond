@@ -11,28 +11,7 @@ schema-codegen drift. TypeScript will have narrowed `payload?.__typename` to
 either a compile error or (with `?.`) a stable `undefined` that erases the
 diagnostic signal.
 
-Capture the value to a local string **before** the first narrowing check:
-
-```ts
-const payload = result.data?.adminEditUser;
-// Capture before narrowing so the unknown-variant branch still has access
-// (TypeScript narrows to `never` after the known cases).
-const saveTypename = payload?.__typename ?? null;
-if (payload?.__typename === "InputValidationError") {
-  setSaveError(payload.message);
-  return;
-}
-if (payload?.__typename === "AdminEditUserSuccess") {
-  setSaveBanner("Changes saved.");
-  return;
-}
-// Unknown variant: null payload, partial-response null bubble, or a future
-// variant the client was not regenerated against.
-console.warn("[admin/users] unexpected save payload", {
-  typename: saveTypename,
-});
-setSaveError(ERR_SOMETHING_WRONG);
-```
+Capture the value to a local string **before** the first narrowing check. In `frontend/src/app/admin/users/admin-user-profile-sheet.tsx`, `AdminUserProfileSheet` saves the discriminator or null before dispatching. Warn with that value and show a generic error for an unexpected payload.
 
 ## Why
 
@@ -63,11 +42,14 @@ Every client component that dispatches on a GraphQL union's `__typename`:
 The unknown-variant branch is load-bearing precisely because GraphQL unions are
 additive — the backend may ship a new variant before the frontend regenerates,
 and the fallthrough is what surfaces the version skew in operator logs instead
-of letting it surface as a blank UI. Reference: `frontend/src/app/admin/users/admin-user-profile-sheet.tsx`
-(`handleSave`), `frontend/src/app/admin/roles/admin-roles-client.tsx`
-(`handleCreateSubmit`, `handleEditSubmit`), and
-`frontend/src/app/cardgroups/new/new-cardgroup-client.tsx` — all follow the
-`const typename = result?.__typename ?? null;` pattern verbatim.
+of letting it surface as a blank UI.
+
+The `const typename = result?.__typename ?? null;` pattern uses `payload` in
+place of `result` in the following implementations:
+
+- `AdminUserProfileSheet`’s `onSubmit` handler in `frontend/src/app/admin/users/admin-user-profile-sheet.tsx`
+- `useRoleMutations` in `frontend/src/app/admin/roles/use-role-mutations.ts`
+- `useCreateCardgroup` in `frontend/src/app/cardgroups/use-create-cardgroup.ts`
 
 ## Alternative: inline narrowing with `payload as unknown as { __typename?: string }` at the fallthrough
 
@@ -84,27 +66,7 @@ shape from `frontend/src/app/profile/profile-form.tsx`,
 `frontend/src/app/learn/[cardgroupId]/use-learn-queue.ts`, and
 `frontend/src/components/cardgroups/rename-cardgroup-dialog.tsx` in favour
 of inline narrowing at each known variant and an explicit cast at the
-fallthrough:
-
-```ts
-const payload = result.data?.updateProfile;
-
-if (payload?.__typename === "InputValidationError") {
-  setValidationError({ field: payload.field, message: payload.message });
-  return;
-}
-if (payload?.__typename === "UpdateProfileSuccess") {
-  router.refresh();
-  return;
-}
-// Unknown variant: null payload or a future union variant the client was not
-// regenerated against.
-const unknownPayload = payload as unknown as { __typename?: string } | null | undefined;
-console.warn("[ProfileForm] unexpected updateProfile payload", {
-  typename: unknownPayload?.__typename ?? null,
-});
-setBannerMessage(ERR_SOMETHING_WRONG);
-```
+fallthrough. See `unknownPayload` in `frontend/src/app/learn/[cardgroupId]/use-learn-queue.ts`.
 
 The `as unknown as` cast is load-bearing: TypeScript has narrowed `payload`
 to `never` after the exhaustive known cases, so a direct

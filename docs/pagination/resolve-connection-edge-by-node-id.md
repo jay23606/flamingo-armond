@@ -36,35 +36,15 @@ and the happy path of *loading* the list works — only the *identity match* fai
 
 ## What
 
-The fix is to match on the node's id on both sides. Worked example —
-`frontend/src/app/admin/masters/admin-masters-client.tsx`:
-
-```ts
-// Edit-target resolution: match by node.id, NOT by the opaque cursor.
-const editEdge = editId ? edges.find((e) => e.node.id === editId) : undefined;
-
-// Cache-modify delete filter: in the normalized cache the edge's `node` is a
-// Reference, so read its id via readField — `edge.node.id` is not directly
-// available on a Reference.
-cache.modify({
-  fields: {
-    adminMasters(existing, { readField }) {
-      const conn = existing as { edges?: ReadonlyArray<{ node: Reference }>; totalCount?: number };
-      if (!conn.edges) return existing;
-      const next = conn.edges.filter((edge) => readField<string>("id", edge.node) !== id);
-      if (next.length === conn.edges.length) return existing;
-      return { ...conn, edges: next, totalCount: Math.max(0, (conn.totalCount ?? 0) - 1) };
-    },
-  },
-});
-```
+Match the edit target by node ID only when an edit ID is present. On deletion,
+`removeConnectionEdgeAcrossVariants` in `frontend/src/lib/apollo/connection-cache.ts`
+leaves variants unchanged if edges are missing or no ID matches. When an edge
+is removed, decrement the total once and clamp it at zero.
 
 The two sites read the id differently because they operate on different
 representations of the same edge:
 
-- The **render path** (`editEdge`) sees the live query result — `edges` from the
-  shared `useConnectionPagination` hook — where `edge.node` is a plain object, so
-  `edge.node.id` is a direct field read.
+- The **render path** sees a plain node in live query results and reads `edge.node.id` directly.
 - The **cache path** (`cache.modify`) sees the *normalized* store, where
   `edge.node` is an Apollo `Reference` (a pointer into the entity table) — the
   id is read with `readField<string>("id", edge.node)`.
@@ -80,25 +60,12 @@ representations of the same edge:
    the bug this rule prevents. Emit an opaque, prefixed value in the test — the
    `"v1:" + base64(id)` shape is the simplest faithful stand-in and works for a
    `v2:` connection too, because what makes the regression detectable is only
-   that the cursor is not the raw id:
+   that the cursor differs from the raw id.
 
-   ```ts
-   // Stand in for the backend's opaque envelope ("v1:" + base64(id), or the
-   // longer "v2:" + base64(json) on every connection except admin users). A
-   // faithful cursor is what makes the node.id-vs-cursor regression detectable.
-   function encodeCursor(id: string): string {
-     return `v1:${btoa(id)}`;
-   }
-   ```
-
-   Worked example: the narrow test `admin-masters-client.test.tsx` uses
-   `encodeCursor` and pins both halves of the fix — "opens the edit drawer
-   resolved by node.id even when the edge cursor is opaque" and "removes the
-   deleted deck from the list". A broad page test whose `makeEdge` sets
-   `cursor: master.id` is a latent footgun: it does not break today (it never
-   opens the drawer or deletes), but any future edit/delete assertion added to
-   it would pass against the raw-id cursor while production resolves by
-   `node.id`, re-hiding the regression.
+   See `encodeCursor` in `frontend/src/app/admin/masters/admin-masters-client.test.tsx`.
+   Use opaque fixtures in broad page tests too. Test that editing opens the
+   intended entity and deletion removes its row. A raw-id fixture hides both
+   failures even when the list itself loads correctly.
 
 ## See also
 

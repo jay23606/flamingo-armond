@@ -16,17 +16,12 @@ definition for `resolver` points at `graph/resolver`, not at
 `cmd/schema-lint/testdata/`. This is not a real violation — the file is a
 fixture for the schema-lint AST walker, not production code.
 
-Exclude testdata directories in `excludeFiles`:
+In `backend/.go-arch-lint.yml`, `excludeFiles` skips Go tests because they
+legitimately cross layers. It also skips the schema-lint AST fixtures,
+which are never compiled into the binary.
 
-```yaml
-excludeFiles:
-  - '^.*_test\.go$'                        # tests legitimately cross layers
-  - '.*schema-lint/testdata/.*\.go$'       # AST-walker fixtures; not compiled into the binary
-```
-
-The second pattern is directory-specific rather than a blanket
-`.*testdata/.*\.go$` to avoid excluding legitimate testdata in other tools that
-might be added later. Broaden the pattern only if a second tool's testdata
+Keep the fixture exclusion directory-specific. A blanket rule
+would also exclude legitimate testdata in future tools. Broaden the pattern only if a second tool's testdata
 triggers the same issue.
 
 ## Generated packages must exist before go-arch-lint runs

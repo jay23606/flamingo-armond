@@ -4,23 +4,7 @@
 
 ## What
 
-A typed error returned from a usecase or repository **must** define `Error() string` on a pointer receiver and be constructed via `&T{...}`. Callers that recover the value via `errors.As(err, &target)` must declare `target` as a pointer-to-struct (`var t *T`). Mixing value-receiver definitions with pointer-receiver `errors.As` targets — or vice versa — silently falls through to the default branch:
-
-```go
-// Definition: pointer receiver, pointer-allocated returns.
-type ValidationError struct { Field, Message string }
-func (e *ValidationError) Error() string { return "..." }
-
-// Producer: returns a pointer, never a value.
-return &ValidationError{Field: "front", Message: "required"}
-
-// Conversion site: target is *T, not T.
-var ve *ValidationError
-if errors.As(err, &ve) { /* matches */ }
-
-// Or, Go 1.26+:
-if ve, ok := errors.AsType[*ValidationError](err); ok { /* matches */ }
-```
+A typed error returned from a usecase or repository **must** define `Error() string` on a pointer receiver and be constructed via `&T{...}`. Callers that recover the value via `errors.As(err, &target)` must declare `target` as a pointer-to-struct (`var t *T`). Mixing value-receiver definitions with pointer-receiver `errors.As` targets — or vice versa — silently falls through to the default branch. Return a pointer and match that pointer type through `errors.As` or, on Go 1.26+, `errors.AsType`.
 
 ## Why
 
@@ -35,28 +19,13 @@ The pointer convention is the easier half of the contract to enforce because:
 
 ## How to apply
 
-Document the pointer-allocation requirement **on the type definition**, not only at the conversion site:
-
-```go
-// ValidationError is the field-scoped, message-bearing validation failure
-// returned from usecases. The pointer-receiver shape is required so callers
-// can recover the value with errors.As(err, new(*ValidationError)) even after
-// eris.Wrap. Always construct as &ValidationError{...}; never return a value.
-type ValidationError struct { Field, Message string }
-func (e *ValidationError) Error() string { /* ... */ }
-```
+Document the pointer-allocation requirement **on the type definition**, not only at the conversion site. Explain that the pointer must remain recoverable through `eris.Wrap`.
 
 Cross-reference: the conversion-site rules in [`from-usecase-error-conversion-site.md`](from-usecase-error-conversion-site.md) assume every typed usecase error already follows this discipline.
 
 ## Test the invariant explicitly
 
-The pointer-receiver discipline is silent when broken, so a unit test on the conversion site is the only mechanism that catches a regression. The `from_usecase_test.go` table includes both bare and `eris.Wrap`-wrapped inputs for every typed error precisely so a value-receiver mistake cannot pass review:
-
-```go
-// Representative table entries — both forms must classify identically.
-{name: "ValidationError",         err: &ucerr.ValidationError{...}},
-{name: "eris-wrapped Validation", err: eris.Wrap(&ucerr.ValidationError{...}, "outer: ...")},
-```
+The pointer-receiver discipline is silent when broken, so a unit test on the conversion site is the only mechanism that catches a regression. The `from_usecase_test.go` table includes both bare and `eris.Wrap`-wrapped inputs for every typed error precisely so a value-receiver mistake cannot pass review. Both forms must produce the same classification.
 
 When introducing a new typed error, add the pair of cases as part of the same change.
 
@@ -66,24 +35,8 @@ A typed error whose `Error()` is on a pointer receiver provides two distinct pro
 
 **Compile-time.** Because `Error()` is defined on `*T`, the bare value form `T{...}` does **not** satisfy the `error` interface. The Go compiler rejects any site that tries to return or assign a `T{}` as an `error` — there is no silent runtime fallthrough; the failure is a build error.
 
-**Runtime panic (constructor invariant).** A constructor such as `NewValidationError` centralises enforcement of semantic invariants the type-system cannot express. For example, an empty `field` string on a `ValidationError` produces `extensions.field == ""` on the wire, which the frontend cannot render into a field-scoped message. The constructor panics rather than allowing that state to be constructed:
+**Runtime panic (constructor invariant).** A constructor such as `NewValidationError` centralises enforcement of semantic invariants the type-system cannot express. For example, an empty `field` string on a `ValidationError` produces `extensions.field == ""` on the wire, which the frontend cannot render into a field-scoped message. The constructor panics rather than allowing that state to be constructed. See `NewValidationError` in `backend/internal/usecase/ucerr/errors.go`.
 
-```go
-// ucerr/validation.go
-func NewValidationError(field, message string) *ValidationError {
-    if field == "" {
-        panic("ucerr: NewValidationError: field must not be empty")
-    }
-    return &ValidationError{Field: field, Message: message}
-}
-```
-
-`NewForbiddenError` uses a pointer return for the same compile-time guarantee but carries no panic — an empty `message` is a degraded but renderable wire state, so the invariant is recoverable:
-
-```go
-func NewForbiddenError(message string) *ForbiddenError {
-    return &ForbiddenError{Message: message}
-}
-```
+`NewForbiddenError` uses a pointer return for the same compile-time guarantee but carries no panic — an empty `message` is a degraded but renderable wire state, so the invariant is recoverable.
 
 **When to add a constructor.** Always pair a pointer-receiver typed error with a constructor when the type has one or more fields whose zero value is semantically invalid at the wire level. The constructor is the only enforcement point short of a linter; the compile-time guarantee alone does not prevent callers from passing an empty string.

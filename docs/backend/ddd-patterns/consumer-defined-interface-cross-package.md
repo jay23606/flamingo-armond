@@ -19,21 +19,7 @@ import cycle. A global function pointer would be implicit and untestable.
 
 ## What
 
-The aggregate declares a minimal interface in its own file:
-
-```go
-// domain/user_card_fsrs.go
-
-// FSRSScheduler is the consumer-defined interface for the FSRS scheduler.
-// *service.FSRSScheduler satisfies it implicitly.
-type FSRSScheduler interface {
-    Apply(state FSRSState, rating Rating, now time.Time) FSRSState
-}
-
-func (u *UserCardFSRS) ApplyRating(scheduler FSRSScheduler, rating Rating, now time.Time) {
-    u.State = scheduler.Apply(u.State, rating, now)
-}
-```
+The aggregate declares a minimal interface in its own file. In `backend/internal/domain/user_card_fsrs.go`, `FSRSScheduler` exposes only `Apply`. The aggregate passes its state, rating and review time and stores the returned state.
 
 `*service.FSRSScheduler` has an `Apply` method with the matching signature and
 satisfies `domain.FSRSScheduler` implicitly — Go's structural typing requires no
@@ -41,12 +27,7 @@ change to the service package. The dependency arrow stays correct: `service`
 depends on `domain`; `domain` has no import of `service`.
 
 The caller (usecase layer) passes the concrete `*service.FSRSScheduler` at the
-call site:
-
-```go
-// usecase/swipe.go (simplified)
-current.ApplyRating(u.scheduler, rating, now)
-```
+call site. See the call to `ApplyRating` in `backend/internal/usecase/swipe.go`.
 
 ## Relationship to the usecase→repository variant
 
@@ -54,8 +35,7 @@ The [`consumer-defined-narrow-repo-interface`](../library-gotchas/consumer-defin
 pattern (usecase level) and this pattern (domain level) are the same technique
 applied at different layers. In both cases the consumer declares the minimal
 interface it needs; the concrete implementation satisfies it without importing back.
-The domain-level variant is stricter because the forbidden import (`domain →
-domain/service`) is architecturally enforced by `go-arch-lint`, not just a
+The domain-level variant is stricter because the forbidden import (`domain → domain/service`) is architecturally enforced by `go-arch-lint`, not just a
 best-practice guideline.
 
 The CEFR classifier feature applies the same technique at two layers at once:

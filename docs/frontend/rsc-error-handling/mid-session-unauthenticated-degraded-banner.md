@@ -4,24 +4,7 @@
 
 A client component (`"use client"`) that observes `UNAUTHENTICATED` from an Apollo `useQuery` cannot call `redirect()` from `next/navigation` — that helper is RSC-only and throws a runtime error inside a client tree. Calling `router.replace("/login")` is also wrong: the user may have unsaved local state (search input, half-typed form, scroll position) that vanishes on a hard navigation, and the redirect fires from a `useEffect` that produces the same brief flash described in [§ "Initial-load UNAUTHENTICATED redirects belong in the RSC `page.tsx`"](./initial-load-unauthenticated-redirects-in-rsc.md).
 
-The right shape is a **degraded banner** that surfaces the session-expired message inline and points at `/login` via a `<Link>` the user clicks when they are ready:
-
-```tsx
-// Illustrative shape; the shared `QueryErrorBanner` (frontend/src/components/ui/query-error-banner.tsx) renders this branch.
-const queryErrorKind = classifyQueryError(queryError);
-
-// UNAUTHENTICATED post-mount means the session expired while the page was
-// open. The server-side gate in page.tsx + the admin layout already block
-// the initial load (which redirects to "/"), so this only fires mid-session.
-// Render a degraded banner pointing to /login rather than calling
-// `redirect()` from a client component — see this rule.
-{queryErrorKind?.kind === "unauthenticated" && (
-  <div role="alert">
-    <span>Your session has expired. </span>
-    <Link href="/login" className="underline">Please sign in again.</Link>
-  </div>
-)}
-```
+After the initial server checks, treat `UNAUTHENTICATED` as session expiry. Use `QueryErrorBanner` in `frontend/src/components/ui/query-error-banner.tsx` to announce the error inline and let the user follow the `/login` link when ready.
 
 The `classifyQueryError` helper (in `frontend/src/lib/apollo/errors.ts`) returns a typed `QueryErrorKind` discriminated union — `forbidden`, `unauthenticated`, or `banner` — so the JSX can branch on `kind` without re-implementing the structural extension parse at every call site.
 

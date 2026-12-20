@@ -4,50 +4,7 @@
 
 A component that needs to expose an imperative handle to a parent — `triggerSwipe(direction)`, `focus()`, `scrollTo(offset)` — has two encodings under React 19: (a) `forwardRef<H, P>(function Component(props, ref) { ... })`, and (b) accept `ref?: RefObject<H | null>` as an ordinary prop and pass it directly to `useImperativeHandle`. The two encodings look interchangeable until the component is also generic over its data shape, at which point only (b) preserves the generic.
 
-```tsx
-// Anti-pattern: forwardRef erases the TCard parameter at the call site.
-// TypeScript will infer TCard as the constraint (SwipeCardData) rather than
-// the concrete TCard the caller passed in, because forwardRef's type signature
-// is not generic-aware: it expects `(props: P, ref: Ref<H>) => ReactElement`
-// where P is fixed once the outer function call resolves.
-const SwipeCardStack = forwardRef<SwipeCardStackHandle, Props<TCard>>(
-  function SwipeCardStack<TCard extends SwipeCardData>(
-    { cards, onCardSwiped, ... }: Props<TCard>,
-    ref,
-  ) {
-    // ...
-  },
-);
-// Call site: SwipeCardStack<LearnCard> is not callable as a generic — the
-// generic parameter was lost inside forwardRef's typing. Type narrowing on
-// `cards` and `onCardSwiped(card, direction)` collapses to SwipeCardData.
-```
-
-```tsx
-// Correct: accept the ref as a plain prop. The function declaration stays
-// generic, so callers can write SwipeCardStack<LearnCard> and have
-// `cards: LearnCard[]`, `onCardSwiped: (card: LearnCard, ...) => void` narrow
-// to the concrete type.
-type SwipeCardStackHandle = {
-  triggerSwipe: (direction: SwipeDirection) => void;
-};
-
-type Props<TCard extends SwipeCardData> = {
-  cards: TCard[];
-  onCardSwiped: (card: TCard, direction: SwipeDirection) => void;
-  ref?: RefObject<SwipeCardStackHandle | null>;
-};
-
-export function SwipeCardStack<TCard extends SwipeCardData>({
-  cards,
-  onCardSwiped,
-  ref,
-}: Props<TCard>) {
-  // ...
-  useImperativeHandle(ref, () => ({ triggerSwipe }), [triggerSwipe]);
-  // ...
-}
-```
+In `frontend/src/components/learn/swipe-card-stack.tsx`, `SwipeCardStack` accepts the optional ref as a prop. The cards and swipe callback retain the caller’s concrete card type.
 
 **Why:** `forwardRef`'s type signature predates the React 19 ref-as-prop change and is not generic-aware. The wrapper accepts a render function whose props parameter is a concrete shape, so when an inner generic parameter (`TCard`) appears in `Props<TCard>`, the only way TypeScript can satisfy the `forwardRef` signature is to collapse `TCard` to its constraint. The caller writes `SwipeCardStack<LearnCard>` and sees `LearnCard` narrow to `SwipeCardData` inside the component, defeating the point of the parameter. React 19 removed the need for the wrapper: a ref passed as an ordinary prop reaches `useImperativeHandle` with the same semantics, and the function declaration stays a normal generic function whose type system sees the parameter throughout.
 
@@ -55,23 +12,7 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
 
 ## Stabilize the imperative handle with `useRef` mirrors for fast-changing callbacks
 
-`useImperativeHandle(ref, factory, deps)` re-invokes `factory` whenever any dep changes, replacing the object the parent's ref points at. If the factory closes over a parent callback that gets a fresh identity each render (e.g. `onCardSwiped` rebuilt when the parent's state changes), the handle's `triggerSwipe` reference also changes — any consumer that depends on handle stability for a `useEffect` cleanup or a stale-closure assumption will misbehave. Mirror the callback into a ref and read `ref.current` inside the handle's methods:
-
-```tsx
-// Mirror the parent-provided callback into a ref so the handle stays stable.
-const onCardSwipedRef = useRef(onCardSwiped);
-useEffect(() => {
-  onCardSwipedRef.current = onCardSwiped;
-}, [onCardSwiped]);
-
-const triggerSwipe = useCallback((direction: SwipeDirection) => {
-  const card = activeCardRef.current;
-  if (!card) return;
-  onCardSwipedRef.current(card, direction);
-}, []); // empty deps — the callback identity is anchored
-
-useImperativeHandle(ref, () => ({ triggerSwipe }), [triggerSwipe]);
-```
+`useImperativeHandle(ref, factory, deps)` re-invokes `factory` whenever any dep changes, replacing the object the parent's ref points at. If the factory closes over a parent callback that gets a fresh identity each render (e.g. `onCardSwiped` rebuilt when the parent's state changes), the handle's `triggerSwipe` reference also changes — any consumer that depends on handle stability for a `useEffect` cleanup or a stale-closure assumption will misbehave. Mirror the callback into a ref and read `ref.current` inside the handle's methods. Update the mirror in an effect when the callback changes. Keep the swipe handler stable, skip dispatch when there is no active card and make the handle depend on that handler.
 
 The mirror is the same shape covered in [§ "Stabilize callback identity via `useRef` mirrors when the callback reads frequently-changing state"](./stabilize-callback-identity-via-useref-mirrors.md); the new ground here is that `useImperativeHandle`'s `deps` array participates in the same identity chain. A non-empty `deps` array that lists a re-created callback rebuilds the handle every render, so the deps must transitively bottom out at stable references — either an empty array (closing over refs only) or a list of `useCallback` results that themselves close over refs.
 

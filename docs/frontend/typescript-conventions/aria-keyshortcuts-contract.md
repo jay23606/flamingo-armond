@@ -20,19 +20,7 @@ A mismatch between the attribute value and the actual `event.key` check in the h
 
 ## Omit the attribute on disabled elements — use `isActive ? shortcut : undefined`
 
-When the button is disabled, the shortcut does not work. Leaving `aria-keyshortcuts` on a `disabled` button tells the user a shortcut is available when it is not — violating the contract. Remove the attribute while the button is inactive:
-
-```tsx
-<button
-  type="button"
-  aria-label={`Rate as ${label}`}
-  aria-keyshortcuts={disabled ? undefined : shortcut}
-  disabled={disabled}
-  onClick={() => onRate(direction)}
->
-  {/* ... */}
-</button>
-```
+When the button is disabled, the shortcut does not work. Leaving `aria-keyshortcuts` on a `disabled` button tells the user a shortcut is available when it is not — violating the contract. Keep the rating button’s accessible name and bind shortcut availability to the same state that disables the action.
 
 The pattern is the same for any element that can be functionally disabled: pass `undefined` (not an empty string) so the attribute is absent from the DOM rather than present-but-empty.
 
@@ -42,4 +30,4 @@ The `keydown` handler backing `aria-keyshortcuts` belongs in the component that 
 
 The existing guard that makes the single handler safe across queue state changes is documented in [`stabilize-callback-identity-via-useref-mirrors.md`](stabilize-callback-identity-via-useref-mirrors.md): mirror `activeCard` into a ref so the `useCallback` identity stays stable, and early-return when `activeCardRef.current` is `null` — this automatically disables the shortcut when no card is active, without any explicit `disabled` sync.
 
-Reference: `frontend/src/components/learn/swipe-card-stack.tsx` (keyboard handler) and `frontend/src/components/learn/learn-action-bar.tsx` (`aria-keyshortcuts` attributes).
+Reference: `frontend/src/components/learn/swipe-card-stack.tsx` (keyboard handler) and `frontend/src/components/learn/learn-action-bar.tsx` (`LearnActionBar` currently keeps `aria-keyshortcuts` on disabled buttons, so it does not yet follow the omission rule).

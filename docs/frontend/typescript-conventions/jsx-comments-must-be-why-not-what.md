@@ -16,20 +16,7 @@ When the comment would not change a reader's understanding of an edge case or hi
 
 ## Before / after
 
-```tsx
-// Before — comment repeats information already in the class names and nesting
-{/* Mobile-only brand header */}
-<div className="flex items-center gap-3 lg:hidden">
-  <Logo />
-</div>
-```
-
-```tsx
-// After — class names and nesting speak for themselves
-<div className="flex items-center gap-3 lg:hidden">
-  <Logo />
-</div>
-```
+Remove comments that merely identify a wrapper or describe its layout when the class names and nesting already convey both facts.
 
 ## When a comment IS justified
 

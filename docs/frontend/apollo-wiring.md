@@ -26,61 +26,11 @@ Browser code calls `/api/graphql` (same-origin via the Next rewrite — avoids C
 
 ### Apollo cache mutation patterns
 
-**`update` callback fires on success only** (default `errorPolicy: "none"`). Guard the body with a presence check for forward-compatibility with `errorPolicy: "all"`:
+**Guard cache writes.** Check for a successful mutation payload before writing, even if the default error policy skips the callback on failure. This protects against partial responses if the policy changes. See `useCreateCardgroup` in `frontend/src/app/cardgroups/use-create-cardgroup.ts`.
 
-```ts
-update(cache, { data }) {
-  if (!data?.createCardgroup?.cardgroup) return;
-  // safe to write
-}
-```
+**Create.** Read and write the Connection with identical variables. Prepend the new edge using the created ID as its cursor, preserve the other edges and increment `totalCount`. On a cold cache, seed a one-edge Connection so the listing renders immediately. Include type names, a count of one, the ID as both cursors and no adjacent pages. See `prependMyCardgroupEdge` in `frontend/src/features/cardgroups/cache.ts`.
 
-**Create — prepend into a Connection query** via `readQuery → writeQuery`:
-
-```ts
-const existing = cache.readQuery({
-  query: MyCardgroupsConnectionDocument,
-  variables: CARDGROUPS_DEFAULT_VARS,
-});
-const newEdge = {
-  __typename: "CardgroupEdge" as const,
-  cursor: created.id,
-  node: created,
-};
-cache.writeQuery({
-  query: MyCardgroupsConnectionDocument,
-  variables: CARDGROUPS_DEFAULT_VARS,
-  data: {
-    myCardgroupsConnection: existing
-      ? {
-          ...existing.myCardgroupsConnection,
-          edges: [newEdge, ...existing.myCardgroupsConnection.edges],
-          totalCount: existing.myCardgroupsConnection.totalCount + 1,
-        }
-      : {
-          // Cold cache: build a minimal connection so the listing page renders
-          // the new edge immediately when the user lands there.
-          __typename: "CardgroupConnection" as const,
-          edges: [newEdge],
-          pageInfo: {
-            __typename: "PageInfo" as const,
-            hasNextPage: false,
-            hasPreviousPage: false,
-            startCursor: created.id,
-            endCursor: created.id,
-          },
-          totalCount: 1,
-        },
-  },
-});
-```
-
-**Delete — evict the entity then collect garbage** (flat-list shape only):
-
-```ts
-cache.evict({ id: cache.identify({ __typename: "Cardgroup", id: cardgroupId }) });
-cache.gc();
-```
+**Delete from a flat list.** Identify the normalized entity by type and ID, evict it, then run cache garbage collection.
 
 For Connection types (`*Connection` / `*Edge`), use `readQuery + writeQuery` (not `cache.modify`) and align the variables shape between SSR seed and client. See `.claude/rules/pagination.md` and `docs/pagination/` for Connection create, delete, and update cache patterns.
 

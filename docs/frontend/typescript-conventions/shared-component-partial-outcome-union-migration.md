@@ -37,90 +37,27 @@ deterministically without consulting any external state.
 
 ## What
 
-The shared form accepts both props and resolves them at the field-error
-render site during the migration window. The example below shows the shape
-`CardgroupForm` had while `createCardgroup` was promoted and `updateCardgroup`
-remained on the allowlist; step 5 of
-[How to apply](#how-to-apply) describes how that window closed.
+During the migration, `CardgroupForm` accepted both props. A matching
+`validationError` took precedence over the parsed `BAD_USER_INPUT` message.
+The rename form kept passing only the Apollo `error` from `updateCardgroup`.
+Step 5 of [How to apply](#how-to-apply) describes how that window closed.
 
-```tsx
-type CardgroupFormProps = {
-  mode: "create" | "edit";
-  defaultValues: { name: string };
-  submit: (values: { name: string }) => Promise<void>;
-  submitting?: boolean;
-  /** Parent passes Apollo mutation `error` for triage. Used by non-promoted callers (updateCardgroup). */
-  error?: unknown;
-  /**
-   * Typed InputValidationError variant surfaced by outcome-union mutations.
-   * When present, takes precedence over `error` for the matching field so
-   * the inline field error shows the server message instead of the
-   * substring-matched `BAD_USER_INPUT` text.
-   */
-  validationError?: { field: string; message: string } | null;
-};
-
-const fieldErrors = useMemo(() => getBackendFieldErrors(error), [error]);
-
-// In the form.Field render:
-<FieldError
-  zodErrors={field.state.meta.errors}
-  backendError={
-    validationError?.field === "name" ? validationError.message : fieldErrors.name
-  }
-/>
-```
-
-The expression `validationError?.field === "name" ? validationError.message : fieldErrors.name`
-is the contract: promoted callers pass `validationError` and the form uses
-the typed message; unpromoted callers pass `error` and the form falls back
-to the parsed `BAD_USER_INPUT` field map. The two props never need to be
-considered together — the conditional resolves them at the field's render
-site.
-
-The promoted caller (`new-cardgroup-client.tsx`) drives the `validationError`
-state from `__typename` narrowing on the mutation result:
-
-```tsx
-const [validationError, setValidationError] = useState<{ field: string; message: string } | null>(null);
-
-const result = await createCardgroup({ variables: { input: { name: values.name } } });
-const payload = result.data?.createCardgroup;
-if (payload?.__typename === "InputValidationError") {
-  setValidationError({ field: payload.field, message: payload.message });
-  return;
-}
-// `CreateCardgroupResult` has three variants: `CreateCardgroupSuccess`,
-// `InputValidationError`, and `CardgroupLimitReachedError` (carries `limit`
-// and `current` when the per-user cardgroup cap is reached, handled as a
-// distinct `status: "limit_reached"` branch). Any unrecognized `__typename`
-// falls through to a generic error path.
-
-<CardgroupForm mode="create" submit={handleSubmit} validationError={validationError} />
-```
-
-The unpromoted caller (in that window, the rename form that consumed
-`updateCardgroup`) kept the legacy `error` prop and did not pass
-`validationError`:
-
-```tsx
-const [updateCardgroup, { loading, error }] = useMutation(UpdateCardgroupMutation);
-// ...
-<CardgroupForm mode="edit" submit={handleSubmit} submitting={loading} error={error} />
-```
+The create caller narrowed the result by `__typename` and saved the field
+and message from `InputValidationError` in local state. Keep success and
+`CardgroupLimitReachedError` separate from field validation. The limit
+branch carries the cap and current count. Unknown variants use the generic
+error path. See `CreateCardgroupResult` in `schema/cardgroup.graphql`.
 
 ## How to apply
 
 When a mutation is promoted to an outcome union but its consuming form is
 shared with one or more unpromoted callers:
 
-1. Add `validationError?: { field: string; message: string } | null` to the
-   form's prop type — make it optional so existing call sites continue to
-   compile without change.
-2. At the field-error render site, prefer `validationError.message` when
-   `validationError.field === <this-field-name>`; otherwise fall back to
-   `getBackendFieldErrors(error)[<this-field-name>]`. Do not branch on the
-   form's `mode` prop — the migration is per-mutation, not per-mode.
+1. Add an optional, nullable `validationError` prop with a field name and
+   message so existing callers continue to compile.
+2. Prefer the typed message when the field names match. Otherwise use the
+   entry for that field from `getBackendFieldErrors`. The migration is
+   per-mutation, so keep the decision independent of `mode`.
 3. The promoted caller passes `validationError` from `__typename` narrowing
    (see [`capture-typename-before-narrowing.md`](capture-typename-before-narrowing.md))
    and does not pass `error`.
@@ -137,27 +74,21 @@ shared with one or more unpromoted callers:
 both return outcome unions (`CreateCardgroupResult` / `UpdateCardgroupResult`
 in `schema/cardgroup.graphql`) and neither is in
 `backend/cmd/schema-lint/allowlist.txt`, so the form takes only
-`validationError` and resolves the `name` field error as
-`validationError?.field === "name" ? validationError.message : undefined`.
+`validationError` and displays its message only for a matching `name` field.
 
 ## Testing both paths
 
 The shared form's test file must cover three field-error cases so a future
 change cannot quietly break either caller:
 
-- `validationError.field === "<form-field>"` → form renders the typed
-  server message.
-- `validationError.field !== "<form-field>"` AND `error` carries a
-  `BAD_USER_INPUT` for the form field → form falls back to the parsed field
-  error from `error` (this case proves the legacy path is not bypassed
-  when `validationError` is set for a different field).
-- `validationError === null` AND `error` carries `BAD_USER_INPUT` for the
-  form field → form renders the parsed field error (the legacy
-  unpromoted-caller path).
+- A matching field displays the typed server message.
+- A different field still allows the parsed `BAD_USER_INPUT` message for
+  the current field to appear.
+- A null `validationError` leaves the legacy caller’s parsed field error
+  visible.
 
 `frontend/src/components/cardgroups/cardgroup-form.test.tsx` covered all three
 cases while `updateCardgroup` was on the allowlist. Once the form completed
 step 5, the `error` prop and its parsed-field fallback were removed, so the
-file now pins the two arms of the remaining ternary:
-`validationError.field === "name"` renders the typed server message, and any
-other field renders nothing under the name input.
+file now checks that a matching `name` error displays the typed message
+and any other field renders nothing under the name input.

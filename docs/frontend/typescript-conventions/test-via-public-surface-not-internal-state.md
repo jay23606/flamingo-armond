@@ -6,51 +6,13 @@ A hook test that asserts "calling `setState` produces the expected `state` value
 
 ## Wrong: pin the setter itself
 
-```tsx
-// useCardsConnection exposes setFetchMoreError as part of its return value.
-// This test drives the hook by calling the setter directly.
-it("fetchMoreError updates when set", () => {
-  const { result } = renderHook(() => useCardsConnection(mockArgs));
-
-  act(() => {
-    result.current.setFetchMoreError("manual banner");
-  });
-
-  expect(result.current.fetchMoreError).toBe("manual banner");
-});
-```
+Manually setting a pagination error and reading it back checks only that the state changed.
 
 This test passes as long as React's `useState` works. It does not verify the hook's invariant — "`fetchMoreError != null` halts the IO loop" — and it would pass even if the IO loop were broken or missing entirely.
 
 ## Right: drive the hook through its real input path
 
-```tsx
-// Provide a MockedProvider that rejects fetchMore.
-// Assert that after the rejection, fetchMoreError is set AND the IO loop halts.
-it("fetchMoreError halts the IO loop after a failed fetchMore", async () => {
-  const mocks = [
-    buildInitialQueryMock(),          // first load succeeds
-    buildFetchMoreRejectionMock(),     // fetchMore rejects
-  ];
-
-  const { result } = renderHook(
-    () => useCardsConnection({ cardgroupId: "cg-1" }),
-    { wrapper: buildWrapper(mocks) },
-  );
-
-  // Trigger the first page load.
-  await waitFor(() => expect(result.current.cards.length).toBeGreaterThan(0));
-
-  // Trigger fetchMore — the mock rejects.
-  act(() => result.current.requestNextPage());
-  await waitFor(() => expect(result.current.fetchMoreError).not.toBeNull());
-
-  // The IO loop must not fire again while the error is set.
-  const callCountBefore = mockFetchMore.mock.calls.length;
-  act(() => result.current.requestNextPage());
-  expect(mockFetchMore).toHaveBeenCalledTimes(callCountBefore); // loop halted
-});
-```
+Use `MockedProvider` to load the first page successfully and reject the next request. Trigger pagination through the observer, wait for the error to appear, then trigger the observer again. Verify the request count stays unchanged while the error is present. See `useConnectionPagination` in `frontend/src/lib/pagination/use-connection-pagination.ts`.
 
 See [`docs/pagination/two-mocked-responses-for-retry-test.md`](../../pagination/two-mocked-responses-for-retry-test.md) for the two-mock pattern that covers the Retry-after-error path in the same suite.
 

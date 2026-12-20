@@ -6,7 +6,7 @@ Operational decisions around GitHub Actions and external services that are not o
 
 Three independent workflows: `.github/workflows/backend.yml`, `.github/workflows/frontend.yml`, and `.github/workflows/e2e.yml`.
 
-- **Triggers are `paths:`-scoped** per workflow — backend to `backend/**` + workflow file; frontend to `frontend/**` + `schema/**` + the root pnpm/workspace/tool-version manifests + the frontend workflow file. When adding a third service, **add its own workflow** — do not broaden an existing one. Mixing scopes breaks CI granularity and responsibility.
+- **Triggers are `paths:`-scoped** per workflow — backend to `backend/**` + workflow file; frontend to `frontend/**` + `backend/internal/domain/**` + `schema/**` + the root `eslint.config.mjs` + the root pnpm/workspace/tool-version manifests + the frontend workflow file. When adding a third service, **add its own workflow** — do not broaden an existing one. Mixing scopes breaks CI granularity and responsibility.
 - **`concurrency` groups are per-workflow** (`backend-${{ github.ref }}`, `frontend-${{ github.ref }}`, `e2e-${{ github.ref }}`) with `cancel-in-progress: true` — rapid pushes on the same ref supersede in-flight runs per service (important for feature-branch iteration). The three workflows do not cancel each other, except that E2E uses a PR-only `cancel-in-progress` split; see § "E2E workflow".
 - **General rule for `cancel-in-progress`:** jobs whose effects are confined to the runner (lint, test, build artifacts in transit) are safe for `cancel-in-progress: true`. Jobs that have already committed external state (deploys, releases, side-effecting API calls) must override with `cancel-in-progress: false` to avoid leaving external systems in an indeterminate state. The backend `deploy` job in `backend.yml` follows this rule; see § "Deploy gating".
 
@@ -54,16 +54,7 @@ When the Go backend applies migrations via `golang-migrate` on startup (or via a
 
 ### Inline log tail on wait-on failure
 
-When a `wait-on` step times out, the root cause is almost always in the backend or Supabase logs. The `if: failure()` artifact upload at job end uploads the log file, but reviewers must navigate to the artifact tab to see it — it is not inline in the step output. Add a conditional log-tail step directly after the wait-on:
-
-```yaml
-- name: Dump backend log on wait failure
-  if: failure()
-  run: |
-    echo "::group::backend log (last 200 lines)"
-    tail -n 200 /tmp/flamingo-backend.log || true
-    echo "::endgroup::"
-```
+When a `wait-on` step times out, the root cause is almost always in the backend or Supabase logs. The `if: failure()` artifact upload at job end uploads the log file, but reviewers must navigate to the artifact tab to see it — it is not inline in the step output. In `.github/workflows/e2e.yml`, the failure branch of the readiness check groups the last 200 lines of `/tmp/flamingo-backend.log` in the step output. A missing log must not mask the original failure, and the step must still exit unsuccessfully.
 
 This makes the failure reason visible inline in the Actions UI without opening a separate artifact.
 
@@ -86,7 +77,7 @@ When an env var is declared at the `job:` level and a `step:` under the same job
 
 Coverage collected together with `-race` must use `-covermode=atomic` — the default `count` mode is non-atomic and the race detector flags **the coverage counters themselves** as a data race. `-race` should never be skipped locally or in CI, so the canonical command is:
 
-```
+```bash
 go test -race -covermode=atomic -coverprofile=coverage.out ./...
 ```
 
@@ -162,13 +153,7 @@ This applies to any shell command in a step, not only `git` pathspecs. When a st
 
 A grep gate that enforces "package X must not be imported under directory Y" must match the **import-path string literal**, not a substring of the package name. The literal form survives both new doc-only `*.go` files in the target tree (e.g. comments referencing the forbidden package) and any future identifier collision (a struct or variable that happens to embed the package name). The substring form produces permanent false positives that must be repeatedly waived.
 
-```bash
-# Wrong — matches the package name in any comment, identifier, or doc string.
-if grep -rln 'gqlerr' internal/usecase --include='*.go' --exclude='*_test.go'; then ...
-
-# Right — matches only the actual import declaration string literal.
-if grep -rln '"backend/internal/gqlerr"' internal/usecase --include='*.go' --exclude='*_test.go'; then ...
-```
+For the usecase import check, search non-test Go files under `internal/usecase` for the quoted import path `"backend/internal/gqlerr"`. A bare search for `gqlerr` also matches unrelated text.
 
 The same principle applies to any "no use of X under Y" gate that targets a structural Go construct: anchor the regex on the syntactic form (`"` for import paths, `func ... ` for function declarations, etc.) rather than the bare identifier.
 
@@ -205,7 +190,7 @@ This is the canonical form used in `.github/workflows/readiness-ping.yml`. Apply
 
 CI always runs `pnpm install --frozen-lockfile` (never plain `pnpm install`). With the `--frozen-lockfile` flag, pnpm refuses to mutate `pnpm-lock.yaml` and exits non-zero if the lockfile and the declared dependencies disagree. This is the only mechanism that catches "I edited `package.json` but forgot to re-run `pnpm install` locally" — without it, CI would silently regenerate the lockfile in-place and the drift would reach main.
 
-For the same reason, the frontend workflow's `paths:` filter includes `pnpm-lock.yaml`, `pnpm-workspace.yaml`, root `package.json`, and `mise.toml` alongside `frontend/**` and `schema/**`. A change to any of those can invalidate the frozen-lockfile invariant, so the workflow must run on those edits even when no file under `frontend/` changed.
+For the same reason, the frontend workflow's `paths:` filter includes `pnpm-lock.yaml`, `pnpm-workspace.yaml`, root `package.json`, and `mise.toml` alongside `frontend/**` and `schema/**`. A change to those manifests can invalidate the frozen-lockfile invariant, so the workflow must run on those edits even when no file under `frontend/` changed. The filter also includes `backend/internal/domain/**`, the root `eslint.config.mjs`, and the frontend workflow file.
 
 ### `--if-present` on the test step (revisit when Vitest lands)
 

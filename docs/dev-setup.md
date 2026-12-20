@@ -59,18 +59,15 @@ Rationale: keeps PR diffs to hand-written code only and removes the merge-confli
 
 ### `next-env.d.ts` is gitignored
 
-Next.js 16 rewrites the file's single `import` statement based on which command was just run:
-
-- After `next dev` (Turbopack default in Next 16): `import "./.next/dev/types/routes.d.ts";`
-- After `next build`: `import "./.next/types/routes.d.ts";`
+Next.js 16 switches the route type import between `.next/dev/types/routes.d.ts` after `next dev` and `.next/types/routes.d.ts` after `next build`.
 
 The toggle is intentional — it is the visible side-effect of the `experimental.isolatedDevBuild` feature (default `true` in Next.js 16) which keeps a running dev server's type cache from being clobbered by a concurrent `next build` (e.g. CI or AI agents validating the project alongside development). Upstream issues [vercel/next.js#85738](https://github.com/vercel/next.js/issues/85738) and [#86001](https://github.com/vercel/next.js/issues/86001) were both closed as working-as-intended, and the official [Next.js TypeScript docs](https://nextjs.org/docs/app/api-reference/config/typescript) now recommend adding `next-env.d.ts` to `.gitignore` (a reversal of the older "do not edit, do commit" guidance still embedded in the file's own comment).
 
 Frontend CI regenerates the file (and the matching `.next/types/routes.d.ts` it imports) via [`next typegen`](https://nextjs.org/docs/app/api-reference/cli/next) — introduced in Next.js 15.5, dedicated to type emission, and faster than running a full `next build` solely to refresh types. The step runs before Biome / typecheck / build in `.github/workflows/frontend.yml`, and a follow-up `git ls-files --error-unmatch` guard fails CI if anyone re-stages the file with `git add -f`.
 
-Do **not** reach for `experimental.isolatedDevBuild: false` to "fix" the toggle: it silences the churn but opts out of the dev/build isolation that Next.js 16 added on purpose, which matters in this monorepo (CI builds, dev server, and agents may run concurrently against the same checkout).
+Do **not** disable `experimental.isolatedDevBuild` to "fix" the toggle: it silences the churn but opts out of the dev/build isolation that Next.js 16 added on purpose, which matters in this monorepo (CI builds, dev server, and agents may run concurrently against the same checkout).
 
-`goyacc` (added via `go get -tool golang.org/x/tools/cmd/goyacc`, which appends to the `tool ( ... )` block in `go.mod`) is the exception: the generated `parser.go` is committed because the goyacc emitter is not byte-for-byte stable across Go and tool versions, and the test suite — not CI regeneration — is the contract that catches grammar drift. Edit `grammar.y` only; never hand-edit `parser.go`. After regenerating with `make codegen-yacc`, commit both files together.
+`goyacc` (added via `go get -tool golang.org/x/tools/cmd/goyacc`, which appends to the `tool` block in `go.mod`) is the exception: the generated `parser.go` is committed because the goyacc emitter is not byte-for-byte stable across Go and tool versions, and the test suite — not CI regeneration — is the contract that catches grammar drift. Edit `grammar.y` only; never hand-edit `parser.go`. After regenerating with `make codegen-yacc`, commit both files together.
 
 > **Note**: `backend/graph/resolver/*.resolvers.go` are resolver stubs, not generated output. They are **committed** and CI verifies they are up-to-date via `git diff --exit-code -- graph/resolver/*.resolvers.go` in `backend.yml`. This is orthogonal to the "generated files are ignored" policy above.
 
@@ -83,20 +80,20 @@ mise resolves tool config hierarchically. Two scopes compose without conflict:
 | Backend | `backend/mise.toml` | Go |
 | Repo root | `./mise.toml` | Node, pnpm, Supabase CLI, Python + pipx/Ansible, Rust + mprocs; also carries `[env]` |
 
-Use the mise **registry** names in these files — `node` and `go` — not the asdf plugin names `nodejs` and `golang`. Both spellings resolve: mise aliases the asdf names inside `mise.toml` too, so `golang = "1.27.0"` installs Go 1.27.0 without complaint. The registry names are still the ones to write, because they are what the registry itself answers to:
+Use the mise **registry** names in these files — `node` and `go` — not the asdf plugin names `nodejs` and `golang`. Both spellings resolve: mise aliases the asdf names inside `mise.toml` too, so pinning `golang` to 1.27.0 installs Go 1.27.0 without complaint. The registry names are still the ones to write, because they are what the registry itself answers to:
 
-```console
-$ mise registry go       # core:go
-$ mise registry golang   # mise ERROR tool not found in registry: golang
+```bash
+mise registry go       # core:go
+mise registry golang   # mise ERROR tool not found in registry: golang
 ```
 
 Anything that looks a tool up by name — `mise use`, `mise registry`, and Renovate's mise manager, whose supported-backend table is keyed on registry names — sees only the canonical form.
 
-Resolution walks **up** from the working directory, never down into subdirectories. Backend CI sets `working_directory: backend`, so it sees Go plus everything the root file declares. The reverse is not true: `mise install` at the repo root does **not** install Go, because `backend/mise.toml` is below it. Frontend CI runs from the repo root — NOT `working_directory: frontend` — because Node and pnpm are declared in the root `mise.toml`.
+Resolution walks **up** from the working directory, never down into subdirectories. Backend CI sets its working directory to `backend/`, so it sees Go plus everything the root file declares. The reverse is not true: `mise install` at the repo root does **not** install Go, because `backend/mise.toml` is below it. Frontend CI runs from the repo root — outside `frontend/` — because Node and pnpm are declared in the root `mise.toml`.
 
 ## `mise` exports `.env` into the shell
 
-`mise.toml` declares `_.file = [".env"]`, so activating mise (via `mise install` or any `mise exec` invocation) exports every key in root `.env` into the process environment. Make targets that depend on `mise install` therefore inherit a fully populated `.env` automatically — including `ansible-playbook` invocations, where `lookup('env', 'KEY')` reads the same values without any `vars_files` directive.
+`mise.toml` loads `.env` through `_.file`, so activating mise (via `mise install` or any `mise exec` invocation) exports every key in root `.env` into the process environment. Make targets that depend on `mise install` therefore inherit a fully populated `.env` automatically — including `ansible-playbook` invocations, where the environment lookup reads the same values without any `vars_files` directive.
 
 Practical consequence: when adding new required env vars consumed by a playbook (e.g. `NOTION_TOKEN`), set them in root `.env` and the playbook will see them on the next `make` invocation. No additional dotenv loader is needed.
 
@@ -123,11 +120,7 @@ Whether to use **one** Google OAuth client with both URIs or **two separate clie
 
 ### Env file layout (single source of truth)
 
-Three env files exist for local development; **only the root `.env` is hand-edited**. The rest are generated by `make sync-env` (which runs `playbooks/setup.yml --tags sync-env`) and bear a marker line at the top:
-
-```
-# managed-by: sync-env (delete this line to opt out of regeneration)
-```
+Three env files exist for local development; **only the root `.env` is hand-edited**. The rest are generated by `make sync-env` (which runs `playbooks/setup.yml --tags sync-env`) and start with the ownership marker defined by `marker` in `playbooks/setup.yml`.
 
 | File | Owner | What it holds |
 |---|---|---|
@@ -137,7 +130,7 @@ Three env files exist for local development; **only the root `.env` is hand-edit
 
 Removing the marker line from a managed file marks it as user-owned; subsequent `make sync-env` runs will skip it and warn that it may be stale.
 
-Sync logic lives in `playbooks/setup.yml` as declarative Ansible tasks. To wire a new derived env var, add one row to the `env_mappings` list (`<src key in supabase status>:<target key>:<target file>`).
+Sync logic lives in `playbooks/setup.yml` as declarative Ansible tasks. To wire a new derived env var, add one row to the `env_mappings` list specifying the Supabase status key, target key and target file.
 
 ### First-time setup
 
@@ -146,45 +139,30 @@ Sync logic lives in `playbooks/setup.yml` as declarative Ansible tasks. To wire 
    - Add `http://127.0.0.1:54321/auth/v1/callback` to **Authorized redirect URIs**.
    - Add `http://127.0.0.1:3000` to **Authorized JavaScript origins**.
 3. Run `make setup` from the repository root. The first run pulls Docker images and takes a few minutes. Internally this calls `supabase start`, which prints an `Authentication Keys` block with **`Publishable`** (formerly `anon key` — safe to bundle into the client; RLS gates real access) and **`Secret`** (formerly `service_role key` — server-only, bypasses RLS). `make sync-env` then writes the Publishable value into `frontend/.env.local` automatically; you never have to copy it by hand.
-4. After setup finishes, edit **`./.env`** (created from `.env.example` if missing) and replace the placeholders with the Google OAuth client values from step 2:
-   ```
-   SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID=<Google OAuth client ID>
-   SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET=<Google OAuth secret>
-   ```
-   Then run `make supabase-restart` so the new credentials are picked up by the auth server. (Editing values in this file is the **only** manual env step.)
+4. After setup finishes, edit **`./.env`** (created from `.env.example` if missing) and set `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` to the values from step 2. Then run `make supabase-restart` so the new credentials are picked up by the auth server. (Editing values in this file is the **only** manual env step.)
 5. Sign in via `http://127.0.0.1:3000/login` once the frontend is running (`make dev-frontend`). The `/profile` page exercises the full sign-in path end to end.
 6. Supabase Studio: http://127.0.0.1:54323
 
 ### First admin (local Supabase)
 
-The backend never grants the `admin` role on its own. The `make sync-env` seed task (also part of `make setup`) runs `INSERT INTO public.user_roles ... ON CONFLICT DO NOTHING` for every email in `SUPER_USER_EMAILS` (read from `backend/.env.local`) that already has an `auth.users` row. It requires `public.roles` to exist, which means the backend must have run migrations at least once (i.e. `make dev` / `make dev-backend` started successfully).
+The backend never grants the `admin` role on its own. The `make sync-env` seed task (also part of `make setup`) adds missing admin assignments to `public.user_roles` for every email in `SUPER_USER_EMAILS` (read from `backend/.env.local`) that already has an `auth.users` row. It requires `public.roles` to exist, which means the backend must have run migrations at least once (i.e. `make dev` / `make dev-backend` started successfully).
 
 #### Steps
 
-1. Open `backend/.env.local` and add (or uncomment) the line:
-   ```
-   SUPER_USER_EMAILS=you@example.com
-   ```
-   Comma-separate multiple emails.
+1. Open `backend/.env.local` and set or uncomment `SUPER_USER_EMAILS` with a comma-separated list of addresses.
 2. Sign in at `http://127.0.0.1:3000/login` with each listed account once, so its `auth.users` row exists.
-3. Run `make sync-env`. The seed task prints one line per address; an address that has not signed in yet is skipped, so re-run after its first sign-in. The seed runs only while `backend/.env.local` starts with the `# managed-by: sync-env` marker line; for a user-owned file (marker deleted or hand-made file), it is skipped entirely and prints only the generic `user-owned (no marker); skipping` notice, so run `make seed-admin EMAIL=you@example.com` for each address instead.
+3. Run `make sync-env`. The seed task prints one line per address; an address that has not signed in yet is skipped, so re-run after its first sign-in. The seed runs only while `backend/.env.local` starts with the ownership marker; for a user-owned file (marker deleted or hand-made file), it is skipped entirely and prints a generic ownership warning, so run `make seed-admin EMAIL=you@example.com` for each address instead.
 4. Sign out and sign back in (or wait for a token refresh) so the JWT carries the new role. The Admin pill appears in the global header and `/admin/*` routes become reachable.
 
 **After `make db-reset`:** the local database is recreated empty, including `auth.users` and every app table. Restart the backend so its migrations re-create the schema (including `public.roles`), sign in again with each listed account, then run `make sync-env`.
 
-**Manual SQL fallback** (only if neither `make sync-env` nor `make seed-admin` can run; like them, it needs an existing `auth.users` row, so sign in once first):
+**Manual SQL fallback** applies only if neither Make target can run. Sign in once first. Open a local `psql` session with the Supabase database URL.
 
 ```bash
-psql "$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')" <<'SQL'
-INSERT INTO public.user_roles (user_id, role_id)
-SELECT u.id, r.id
-  FROM auth.users u, public.roles r
-  WHERE u.email = 'you@example.com' AND r.name = 'admin'
-ON CONFLICT DO NOTHING;
-SQL
+psql "$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
 ```
 
-The `make seed-admin EMAIL=you@example.com` target wraps this SQL — see [`backend-auth.md` § "Bootstrap admin via `SUPER_USER_EMAILS`"](backend-auth.md#bootstrap-admin-via-super_user_emails).
+Run the two statements from the `seed-admin` task in `playbooks/setup.yml` after substituting the signed-in address for the email template. The first ensures the `public.users` row exists and the second grants admin access. Both tolerate existing rows. The `make seed-admin EMAIL=you@example.com` target runs these statements — see [`backend-auth.md` § "Bootstrap admin via `SUPER_USER_EMAILS`"](backend-auth.md#bootstrap-admin-via-super_user_emails).
 
 ### Day-to-day
 
@@ -197,13 +175,7 @@ The `make seed-admin EMAIL=you@example.com` target wraps this SQL — see [`back
 
 ### Backend JWT verification (local)
 
-To run backend JWT verification locally, run `supabase status` to confirm the JWKS URL (typically `http://127.0.0.1:54321/auth/v1/.well-known/jwks.json`) and copy it into `backend/.env.local`. The defaults in `backend/.env.example` should already match. The three required variables are:
-
-```
-SUPABASE_JWKS_URL=http://127.0.0.1:54321/auth/v1/.well-known/jwks.json
-SUPABASE_JWT_AUDIENCE=authenticated
-SUPABASE_JWT_ISSUER=http://127.0.0.1:54321/auth/v1
-```
+To run backend JWT verification locally, run `supabase status` to confirm the JWKS URL (typically `http://127.0.0.1:54321/auth/v1/.well-known/jwks.json`) and copy it into `backend/.env.local`. The defaults in `backend/.env.example` should already match. Check `SUPABASE_JWKS_URL`, `SUPABASE_JWT_AUDIENCE` and `SUPABASE_JWT_ISSUER` against that file.
 
 The backend fails to start if any of these is missing — check `supabase status` output if startup fails with a config error.
 
@@ -211,7 +183,7 @@ The backend fails to start if any of these is missing — check `supabase status
 
 - **`127.0.0.1` only, never `localhost`**: Google OAuth treats them as distinct hosts. Access the app via `127.0.0.1:3000` so the origin matches what was registered with Google and the `supabase start` output.
 - **Secrets stay in `.env.local`**: never paste them into `supabase/config.toml`. The toml only contains `env()` placeholders.
-- **`backend/.env.example` drift**: `make setup` / `make sync-env` seeds `backend/.env.local` only when that file is entirely absent (`env_ownership[item.target] == 'missing'` in `playbooks/setup.yml`); subsequent runs leave the existing file untouched. When `backend/.env.example` gains a new key (e.g. `SUPER_USER_EMAILS`), operators who already have a seeded `backend/.env.local` will not receive the new line automatically. After pulling from main, check for newly added keys with `git diff main -- backend/.env.example` and add any missing blocks to `backend/.env.local` by hand. See [§ "First admin (local Supabase)"](#first-admin-local-supabase) for the bootstrap path that depends on this key.
+- **`backend/.env.example` drift**: `make setup` / `make sync-env` seeds `backend/.env.local` only when that file is entirely absent (see `env_ownership` in `playbooks/setup.yml`); subsequent runs leave the existing file untouched. When `backend/.env.example` gains a new key (e.g. `SUPER_USER_EMAILS`), operators who already have a seeded `backend/.env.local` will not receive the new line automatically. After pulling from main, check for newly added keys with `git diff main -- backend/.env.example` and add any missing blocks to `backend/.env.local` by hand. See [§ "First admin (local Supabase)"](#first-admin-local-supabase) for the bootstrap path that depends on this key.
 
 For the production setup of the same Google sign-in path (Supabase project, Vercel, Render, Supabase Auth settings), see `docs/deployment.md`.
 

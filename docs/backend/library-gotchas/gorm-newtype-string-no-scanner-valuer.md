@@ -17,41 +17,7 @@ Consequently, a Go newtype defined as `type RoleName string` (or `type CardText 
 column **without** an explicit `Scanner`/`Valuer` pair — provided the GORM row
 struct types the column as the underlying primitive (`string`), not as the newtype.
 
-In this repository the gorm row structs intentionally use primitives at the
-column boundary:
-
-```go
-// backend/internal/repository/role.go
-type gormRole struct {
-    ID   string `gorm:"column:id;primaryKey;type:uuid"`
-    Name string `gorm:"column:name"`     // <- string, not RoleName
-}
-
-// backend/internal/repository/card.go
-type gormCard struct {
-    ID          string    `gorm:"column:id;primaryKey;type:uuid"`
-    CardgroupID string    `gorm:"column:cardgroup_id"`
-    Front       string    `gorm:"column:front"`   // <- string, not CardText
-    Back        string    `gorm:"column:back"`
-    CreatedAt   time.Time `gorm:"column:created_at"`
-    UpdatedAt   time.Time `gorm:"column:updated_at;->"` // read-only: DB trigger owns it
-}
-```
-
-The VO conversion happens at the boundary in the `*ToDomain` helper:
-
-```go
-// backend/internal/repository/card.go — cardToDomain
-return &domain.Card{
-    ID:          row.ID,
-    CardgroupID: domain.CardgroupID(row.CardgroupID),
-    CardFace: domain.CardFace{
-        Front: domain.CardText(row.Front),
-        Back:  domain.CardText(row.Back),
-    },
-    // ...
-}
-```
+`gormRole.Name` in `backend/internal/repository/role.go` and `gormCard.Front` and `gormCard.Back` in `backend/internal/repository/card.go` store plain strings. `cardToDomain` converts the cardgroup ID and both faces to domain types after reading. Keep `UpdatedAt` read-only because the database trigger owns it.
 
 ## When Scanner/Valuer are dead code
 
@@ -72,16 +38,7 @@ domain-typed) and is not the pattern this repository uses.
 A struct VO does not benefit from the reflective fallback, so the conversion
 needs an explicit boundary helper. The repository writes the underlying `*string`
 verbatim into the gorm row's `*string` column field, and reads back via
-`domain.BioFromPtr(g.Bio)`:
-
-```go
-// backend/internal/repository/user.go — userToDomain
-return &domain.User{
-    // ...
-    Bio: domain.BioFromPtr(g.Bio),
-    // ...
-}
-```
+`domain.BioFromPtr` in `userToDomain` in `backend/internal/repository/user.go`.
 
 `BioFromPtr` is wired by the repository read path; it is the load-bearing
 counterpart to the dead Scanner/Valuer pair. The dead-code rule (delete unwired
@@ -96,12 +53,7 @@ support a future `driver.Valuer` interface (`Value() (driver.Value, error)`),
 the accessor would have to be renamed — Go does not allow two methods with the
 same name and different signatures on the same receiver.
 
-The accessor was renamed to `Ptr()` and the `Value` slot was left free:
-
-```go
-// backend/internal/domain/bio.go
-func (b Bio) Ptr() *string { ... }
-```
+`Bio` exposes `Ptr` through the embedded `trinaryText` in `backend/internal/domain/trinary_text.go`, leaving `Value` free.
 
 The lesson: when designing a struct VO whose underlying value is a pointer
 or interface that future code may want to expose via a `database/sql` or

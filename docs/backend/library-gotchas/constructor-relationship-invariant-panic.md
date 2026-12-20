@@ -12,43 +12,7 @@ the violation is an operator-visible programming error, not a runtime input, and
 `run()` has not yet started the HTTP server when it fires, so the panic crashes the
 process at boot rather than degrading requests.
 
-```go
-func NewLearnUsecase(
-    cardRepo      CardRepoForLearn,
-    cardgroupRepo CardgroupRepoForLearn,
-    userPrefs     UserPrefsForLearn,
-    ordering      *service.OrderingPolicy,
-    defaultLimit, maxLimit int,
-    clock Clock,
-) LearnUsecase {
-    if cardRepo == nil {
-        panic("usecase: learn: cardRepo must not be nil")
-    }
-    if cardgroupRepo == nil {
-        panic("usecase: learn: cardgroupRepo must not be nil")
-    }
-    if userPrefs == nil {
-        panic("usecase: learn: userPrefs must not be nil")
-    }
-    if ordering == nil {
-        ordering = service.NewOrderingPolicy()
-    }
-    if clock == nil {
-        clock = systemClock{}
-    }
-
-    if defaultLimit <= 0 { defaultLimit = defaultLearnNextDueLimit }
-    if maxLimit <= 0 { maxLimit = maxLearnNextDueLimit }
-    if defaultLimit > maxLimit {
-        panic(fmt.Sprintf(
-            "usecase: learn: defaultLimit (%d) must not exceed maxLimit (%d)",
-            defaultLimit, maxLimit,
-        ))
-    }
-
-    return &learnUsecase{ /* fields */ }
-}
-```
+See `NewLearnUsecase` in `backend/internal/usecase/learn.go`. Apply defaults to nonpositive limits before comparing them. Include both effective limits in the panic message.
 
 **Optional vs. required dep split.** `cardRepo`, `cardgroupRepo`, and `userPrefs`
 are required: nil indicates a wiring bug and must panic at boot. `ordering`

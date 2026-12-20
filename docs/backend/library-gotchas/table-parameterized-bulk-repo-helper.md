@@ -26,21 +26,7 @@ to one copy silently misses the other.
 
 ## The shared normalized row struct
 
-```go
-// backend/internal/repository/bulk_card_tx.go
-
-// upsertCardRow is the domain-agnostic, normalized representation of a card row
-// consumed by upsertManyTx. GroupID maps to the FK column named by
-// upsertManyTx's fkColumn argument.
-type upsertCardRow struct {
-    ID        string
-    GroupID   string
-    Front     string
-    Back      string
-    Position  int
-    CreatedAt time.Time
-}
-```
+`upsertCardRow` in `backend/internal/repository/bulk_card_tx.go` carries the ID, group ID, front, back, position and creation time.
 
 `updated_at` is absent by design: the `BEFORE INSERT OR UPDATE` trigger on both
 tables owns that column, so neither the INSERT column list nor the
@@ -58,16 +44,7 @@ table-parameterized so a second aggregate can reuse them.
 
 ### `upsertManyTx`
 
-```go
-func upsertManyTx(
-    ctx context.Context,
-    tx *gorm.DB,
-    rows []upsertCardRow,
-    tableName, fkColumn string,
-) (UpsertManyTxResult, error)
-```
-
-Builds one multi-row `INSERT INTO tableName ... ON CONFLICT (fkColumn, front) DO UPDATE`
+Builds one multi-row upsert keyed by the group and front
 per `bulkStatementChunkRows` (5,000) rows on the same `tx` and sums the per-chunk tallies;
 pgx rejects a statement with more than 65,535 bind parameters (6 per row).
 The per-row insert-vs-update split uses PostgreSQL's `RETURNING (xmax = 0) AS inserted`
@@ -77,27 +54,9 @@ with no error. Pre-fills blank IDs via `uuid.NewV7()` (no v4 fallback — see
 
 ### `listFrontsByGroupTx`
 
-```go
-func listFrontsByGroupTx(
-    ctx context.Context,
-    tx *gorm.DB,
-    groupID, tableName, fkColumn string,
-) ([]string, error)
-```
-
-Returns sorted `front` values for the group via `WHERE fkColumn = ? ORDER BY front ASC`.
+Returns sorted `front` values for the group in ascending order.
 
 ### `deleteByGroupAndFrontsTx`
-
-```go
-func deleteByGroupAndFrontsTx(
-    ctx context.Context,
-    tx *gorm.DB,
-    groupID string,
-    fronts []string,
-    tableName, fkColumn string,
-) (int64, error)
-```
 
 Hard-deletes rows by the scoped `(fkColumn, front)` natural key, one `DELETE` per
 `bulkStatementChunkRows` (5,000) fronts on the same `tx`, summing `RowsAffected`; each
@@ -113,45 +72,15 @@ Every caller inherits the guard for free.
 
 ## How each aggregate wires the helpers
 
+Each repository maps its domain cards into the shared row type and supplies the table and foreign key.
+
 ### `cardRepo` (table `"cards"`, FK `"cardgroup_id"`)
 
-```go
-func (r *cardRepo) UpsertManyTx(ctx context.Context, tx *gorm.DB, cards []*domain.Card) (UpsertManyTxResult, error) {
-    rows := make([]upsertCardRow, len(cards))
-    for i, c := range cards {
-        rows[i] = upsertCardRow{
-            ID: c.ID, GroupID: c.CardgroupID,
-            Front: string(c.Front), Back: string(c.Back),
-            Position: c.Position, CreatedAt: c.CreatedAt,
-        }
-    }
-    res, err := upsertManyTx(ctx, tx, rows, "cards", "cardgroup_id")
-    if err != nil {
-        return UpsertManyTxResult{}, eris.Wrap(err, "repository: card: upsert many")
-    }
-    return res, nil
-}
-```
+`cardRepo.UpsertManyTx` in `backend/internal/repository/bulk_card_tx.go` maps `CardgroupID` to `GroupID` and converts both text fields to strings before calling `upsertManyTx`.
 
 ### `masterCardRepo` (table `"master_cards"`, FK `"master_cardgroup_id"`)
 
-```go
-func (r *masterCardRepo) UpsertManyTx(ctx context.Context, tx *gorm.DB, cards []*domain.MasterCard) (UpsertManyTxResult, error) {
-    rows := make([]upsertCardRow, len(cards))
-    for i, c := range cards {
-        rows[i] = upsertCardRow{
-            ID: c.ID, GroupID: c.MasterCardgroupID,
-            Front: string(c.Front), Back: string(c.Back),
-            Position: c.Position, CreatedAt: c.CreatedAt,
-        }
-    }
-    res, err := upsertManyTx(ctx, tx, rows, "master_cards", "master_cardgroup_id")
-    if err != nil {
-        return UpsertManyTxResult{}, eris.Wrap(err, "repository: master card: upsert many")
-    }
-    return res, nil
-}
-```
+`masterCardRepo.UpsertManyTx` in `backend/internal/repository/master_card.go` uses `MasterCardgroupID` for the group and performs the same text conversions.
 
 The domain-to-row mapping is the only aggregate-specific code. The helper body
 is shared.
@@ -172,10 +101,9 @@ and demonstrated in `dueRowsOn` (see
 
 ## Extending to a third aggregate
 
-To reuse the helpers for a new table (e.g. `practice_cards / practice_cardgroup_id`):
+To reuse the helpers for a new table:
 
-1. Map `[]*domain.PracticeCard` to `[]upsertCardRow`, filling `GroupID` from
-   `c.PracticeCardgroupID`.
+1. Convert the aggregate's cards to `upsertCardRow` values, filling `GroupID` from the aggregate's foreign key.
 2. Call the three helpers with the new `tableName` and `fkColumn` strings.
 3. Wrap each helper's error with the new aggregate's prefix.
 

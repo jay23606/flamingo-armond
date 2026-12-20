@@ -13,51 +13,11 @@ A worked example: a god component at 727 lines had hook extraction applied first
 
 ## Wrong: stop after hook extraction when the file is still over 400 lines
 
-```
-// <feature>/page.tsx — 546 lines after hook extraction.
-// The per-row renderer (CardRow) and bulk action bar are still inline.
-// The file is responsible for rendering, row state, and multi-select wiring
-// simultaneously — two SRP violations remain.
-export function CardsPage() {
-  const { cards, bulkSelection, ... } = useCardsConnection(args);
-
-  function CardRow({ card }: { card: Card }) { /* 80 lines of JSX */ }
-  function BulkActionBar() { /* 60 lines of JSX */ }
-
-  return (
-    <>
-      {cards.map(c => <CardRow key={c.id} card={c} />)}
-      <BulkActionBar />
-    </>
-  );
-}
-```
+A 546-line page that still renders individual rows and a bulk action bar mixes presentation, row state and multi-select coordination even after the data hook moves out.
 
 ## Right: extract view fragments to `<feature>/components/`
 
-```
-// <feature>/components/card-row.tsx
-export interface CardRowProps { card: Card; onEdit: () => void; }
-export function CardRow({ card, onEdit }: CardRowProps) { /* pure JSX */ }
-
-// <feature>/components/bulk-action-bar.tsx
-export interface BulkActionBarProps { selectedCount: number; onDelete: () => void; }
-export function BulkActionBar(props: BulkActionBarProps) { /* pure JSX */ }
-
-// <feature>/page.tsx — 388 lines; host is now coordination-only.
-import { CardRow } from "./components/card-row";
-import { BulkActionBar } from "./components/bulk-action-bar";
-
-export function CardsPage() {
-  const { cards, bulkSelection, ... } = useCardsConnection(args);
-  return (
-    <>
-      {cards.map(c => <CardRow key={c.id} card={c} onEdit={...} />)}
-      <BulkActionBar selectedCount={bulkSelection.size} onDelete={...} />
-    </>
-  );
-}
-```
+Move the row and bulk action bar into separate presentational components. Pass the card and edit callback to each row, and the selection count and delete callback to the bar. The page can then focus on coordinating state and actions.
 
 ## Naming and file layout conventions
 

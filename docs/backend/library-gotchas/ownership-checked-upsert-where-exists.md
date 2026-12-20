@@ -4,16 +4,7 @@
 
 A "verify the user owns the parent row, then write the child row" sequence written as two SQL statements carries a TOCTOU race: an admin or concurrent operation can delete or re-assign the parent between the ownership check and the write. The right shape is to fold the ownership predicate into the write statement itself — one round-trip, no race window, and the same predicate guards both inserts and updates.
 
-```sql
-INSERT INTO user_preferences (user_id, last_viewed_cardgroup_id, updated_at)
-SELECT ?, ?, now()
-WHERE EXISTS (
-    SELECT 1 FROM cardgroups WHERE id = ? AND owner_id = ?
-)
-ON CONFLICT (user_id) DO UPDATE
-SET last_viewed_cardgroup_id = EXCLUDED.last_viewed_cardgroup_id,
-    updated_at               = EXCLUDED.updated_at;
-```
+`UpsertLastViewedCardgroup` in `backend/internal/repository/user_preference.go` checks the cardgroup ID and owner together. On a user ID conflict, it updates the last-viewed cardgroup and timestamp from the proposed row.
 
 Three properties are load-bearing:
 
@@ -23,22 +14,9 @@ Three properties are load-bearing:
 
 ## TOCTOU race-recovery via the `23503` classifier
 
-The `EXISTS` subquery and the `INSERT` are inside one statement, but Postgres still re-checks the FK at commit time. If the cardgroup row is deleted by a concurrent transaction between the `EXISTS` evaluation and the FK enforcement, Postgres returns SQLSTATE `23503` (foreign key violation) on `last_viewed_cardgroup_id`. The classifier maps this back to the same `ErrCardgroupNotFound` sentinel so the caller sees one error shape, not two:
+The `EXISTS` subquery and the `INSERT` are inside one statement, but Postgres still re-checks the FK at commit time. If the cardgroup row is deleted by a concurrent transaction between the `EXISTS` evaluation and the FK enforcement, Postgres returns SQLSTATE `23503` (foreign key violation) on `last_viewed_cardgroup_id`. The classifier maps this back to the same `ErrCardgroupNotFound` sentinel so the caller sees one error shape. Only classify a `23503` when the constraint identifies `last_viewed_cardgroup_id`. Leave unrelated foreign key failures for the caller.
 
-```go
-func classifyUserPreferenceCardgroupFKError(err error) error {
-    var pgErr *pgconn.PgError
-    if !errors.As(err, &pgErr) || pgErr.Code != "23503" {
-        return nil
-    }
-    if strings.Contains(pgErr.ConstraintName, "last_viewed_cardgroup_id") {
-        return ErrCardgroupNotFound
-    }
-    return nil
-}
-```
-
-This matches the [Postgres FK violation classification](../error-wrapping/postgres-fk-violation-23503.md) rule and ensures the race-deleted-parent case is reported as a client-fixable `BAD_USER_INPUT`, not a server-side `INTERNAL`.
+This matches the [Postgres FK violation classification](../error-wrapping/postgres-fk-violation-23503.md) rule and ensures the race-deleted-parent case is reported as a client-fixable validation failure, not a server-side `INTERNAL`.
 
 ## When this pattern applies
 
@@ -46,4 +24,4 @@ Any "child row written by the caller, parent row owned by the caller" relationsh
 
 ## Reference
 
-`backend/internal/repository/user_preference.go` — `UpsertLastViewedCardgroup` issues the SQL above; `classifyUserPreferenceCardgroupFKError` covers the race-deletion case. `backend/internal/repository/user_preference_test.go` exercises the missing-cardgroup, non-owned, and FK-race branches; the GraphQL surface this enables is `setLastViewedCardgroup(cardgroupId: ID!): User!` (see [`docs/backend-graphql.md` § "`setLastViewedCardgroup` and `User.lastViewedCardgroup`"](../../backend-graphql.md#setlastviewedcardgroup-and-userlastviewedcardgroup)).
+`backend/internal/repository/user_preference.go` — `UpsertLastViewedCardgroup` performs the guarded write; `classifyUserPreferenceCardgroupFKError` covers the race-deletion case. `backend/internal/repository/user_preference_test.go` exercises the missing-cardgroup, non-owned, and FK-race branches; `setLastViewedCardgroup` in `schema/last_viewed_cardgroup.graphql` returns `SetLastViewedCardgroupResult`, which carries success or input validation.

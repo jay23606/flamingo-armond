@@ -10,17 +10,7 @@ Overriding the accessible name with a hardcoded `aria-label` on the heading elem
 
 ## Pattern
 
-```tsx
-<span
-  className="block overflow-hidden text-ellipsis whitespace-nowrap"
-  title={cardgroupName}
->
-  <span className="sr-only">Batch import into </span>
-  {cardgroupName}
-</span>
-```
-
-The outer `span` carries the truncation classes (`overflow-hidden text-ellipsis whitespace-nowrap`) and the tooltip (`title={cardgroupName}`). The `sr-only` span is an inner sibling of the visible text node. Because Tailwind's `sr-only` positions the element off-screen with `clip: rect(0,0,0,0)` rather than removing it from the accessibility tree, it appears in `heading.textContent` and in the dialog's computed accessible name via `aria-labelledby`.
+Separate the hidden verb phrase from the visible destination with a trailing space. The outer block-level `span` carries the truncation classes (`overflow-hidden text-ellipsis whitespace-nowrap`) and the tooltip (`title={cardgroupName}`). The `sr-only` span is an inner sibling of the visible text node. Because Tailwind's `sr-only` positions the element off-screen with `clip: rect(0,0,0,0)` rather than removing it from the accessibility tree, it appears in `heading.textContent` and in the dialog's computed accessible name via `aria-labelledby`.
 
 ## What does not work
 
@@ -30,11 +20,7 @@ The outer `span` carries the truncation classes (`overflow-hidden text-ellipsis 
 
 ## Testing
 
-Assert the computed name, not `textContent`:
-
-```ts
-expect(screen.getByRole("dialog")).toHaveAccessibleName(/batch import into.*<cardgroupName>/i);
-```
+Find the dialog by role and use `toHaveAccessibleName` to check that the verb phrase precedes the cardgroup name.
 
 `textContent` works incidentally (it does include `sr-only` text) but does not verify the `aria-labelledby` wiring between the dialog and its title. See [`test-aria-contract-via-accessible-name.md`](./test-aria-contract-via-accessible-name.md) for the general principle.
 

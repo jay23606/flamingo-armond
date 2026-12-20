@@ -32,10 +32,10 @@ The matcher and the gate are two independent lists, and they do not fully overla
 `displayName` is **not** a JWT claim (the Custom Access Token Hook injects only the admin role), so a naive middleware gate would cost a backend round trip on every matched request. The gate instead reads an integrity-protected `fa-onboarded` cookie and falls back to the backend lookup only when that cookie does not verify:
 
 1. Cookie verifies against this request's `sub` → allow, no I/O.
-2. Otherwise fetch `me { id displayName }` from `BACKEND_URL` with the caller's bearer token and evaluate `isUserOnboarded`.
+2. Otherwise fetch the id and display name via `me` from `BACKEND_URL` with the caller's bearer token and evaluate `isUserOnboarded`.
 3. Onboarded → allow **and** issue a fresh cookie. Not onboarded → redirect to `/onboarding` and delete the cookie.
 
-The cookie carries `v1.<exp>.<mac>` where `mac = HMAC-SHA256(ONBOARDING_GATE_SECRET, "v1:<sub>:<exp>")` — see `frontend/src/lib/auth/onboarding-cookie.ts`. Three properties follow from that shape:
+The cookie carries `v1.<exp>.<mac>` where the MAC uses HMAC-SHA256 with `ONBOARDING_GATE_SECRET` over `v1:<sub>:<exp>` — see `frontend/src/lib/auth/onboarding-cookie.ts`. Three properties follow from that shape:
 
 - **Not forgeable.** The user is the adversary here (the whole point is that they cannot keep an empty display name), so a bare boolean cookie would be a one-line bypass. The MAC is verified with a constant-time compare.
 - **Not transferable.** The MAC covers `sub`, so another account's cookie simply fails to verify and the gate falls through to the lookup. An account switch needs no explicit invalidation.
@@ -61,7 +61,7 @@ Putting the gate at HomePage and defaulting `/auth/callback`'s post-exchange red
 
 A naïve implementation would only gate at HomePage and leave `/onboarding` reachable by direct URL — a user who has already filled in `displayName` could deep-link `/onboarding` and sit on a no-op form, or worse, overwrite their existing profile through a second submit.
 
-The fix is structural, not procedural: `/onboarding` self-guards by calling the *same* `isUserOnboarded(me)` predicate and redirecting onboarded callers to `/`. Sharing the predicate (rather than copy-pasting `me?.displayName?.trim().length > 0` into each site) makes "what counts as onboarded?" a single fact. Future tightenings — requiring an avatar, requiring email verification, etc. — flow to the middleware gate and both pages by editing one helper. A copy-pasted check would silently let one gate accept a stricter definition than the other and re-open the deep-link bypass; the middleware gate is the site where that drift would be least visible, since it never renders anything.
+The fix is structural, not procedural: `/onboarding` self-guards by calling the *same* `isUserOnboarded(me)` predicate and redirecting onboarded callers to `/`. Sharing the predicate (rather than copying the trimmed display-name check into each site) makes "what counts as onboarded?" a single fact. Future tightenings — requiring an avatar, requiring email verification, etc. — flow to the middleware gate and both pages by editing one helper. A copy-pasted check would silently let one gate accept a stricter definition than the other and re-open the deep-link bypass; the middleware gate is the site where that drift would be least visible, since it never renders anything.
 
 ```
 /onboarding (self-guard)

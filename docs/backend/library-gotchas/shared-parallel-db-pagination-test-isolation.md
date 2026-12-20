@@ -8,7 +8,7 @@ rows coexist in that one database for the duration of the run. A repository
 query that is **not** scoped to the test's own rows therefore sees every other
 parallel test's rows too.
 
-This is a silent trap specifically for a **no-cursor** `first=N` pagination
+This is a silent trap specifically for a **no-cursor** fixed-size pagination
 call. Such a call returns the `N` globally-ordered rows for the whole
 table, not the test's rows. When another parallel test has inserted rows that
 sort ahead of this test's fixtures (e.g. a lower `sort_order`, an earlier
@@ -16,30 +16,24 @@ sort ahead of this test's fixtures (e.g. a lower `sort_order`, an earlier
 rows are absent — the assertion fails intermittently or always, depending on
 insertion order.
 
-```go
-// FLAKY: first=2 with no cursor returns the two globally-lowest sort_order rows,
-// which other parallel tests' published rows can occupy.
-fwd, _ := repo.FindPublishedPage(ctx, nil, 2, nil)
-ours := filterByIDs(fwd, ourIDs)   // often empty — fwd holds other tests' rows
-require.GreaterOrEqual(t, len(ours), 1)   // fails
-```
+With a page size of two, other tests can occupy both spots. Filtering the returned page by fixture ID then leaves nothing to assert against.
 
 Two isolation techniques, both already used in
 `backend/internal/repository/master_catalog_test.go`:
 
 1. **Name-search predicate.** Give every fixture row a name ending in a
-   per-test `base := uuid.NewString()` and pass `search := base` to the query.
-   The `ILIKE %base%` predicate narrows the result to exactly this test's rows,
-   so even `first=2` deterministically returns the test's two lowest rows. This
+   per-test UUID and use that UUID as the search term. The case-insensitive
+   substring match narrows the result to this test’s rows, so even a two-row page
+   deterministically returns the test's two lowest rows. This
    is the fix applied to `FindPublishedPage_Forward` and the pattern
    `FindPublishedPage_TotalExcludesDraft` was written with from the start.
 2. **Cursor anchored to a fixture row.** A query with an `after` cursor
    pinned to one of the test's own rows windows the result around that row, which
-   already excludes most foreign rows; combine with a `filterByIDs` pass to drop
+   already excludes most foreign rows; combine with a `filterCatalogByIDs` pass to drop
    any stragglers that share the cursor's order-field value.
 
-The `filterByIDs(page, ourIDs)` helper alone is **not** sufficient for a
-no-cursor `first=N` query: it can only filter what the page contains, and the
+The `filterCatalogByIDs` helper alone is **not** sufficient for a
+no-cursor fixed-size query: it can only filter what the page contains, and the
 page may contain zero of the test's rows. Filtering is a defensive post-step;
 the isolation must happen in the query (search or cursor) so the test's rows are
 actually in the returned window.

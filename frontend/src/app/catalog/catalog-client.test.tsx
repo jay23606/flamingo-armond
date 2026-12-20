@@ -131,8 +131,8 @@ afterEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Render helper — pre-seed the cache so cache-first renders without a network
-// round-trip, matching the SSR-seed contract.
+// Render helper — CatalogClient seeds the cache via useSeedConnectionCache
+// so cache-first renders can use the SSR seed without a network round-trip.
 // ---------------------------------------------------------------------------
 
 function renderClient(

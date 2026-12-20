@@ -14,24 +14,9 @@ URL state is the only design that gets all three. The cost is one shared hook (`
 
 ## The hook API
 
-`frontend/src/lib/url/use-sheet-search-param.ts` exports a single hook:
+`frontend/src/lib/url/use-sheet-search-param.ts` exports `useSheetSearchParam`, which returns the current state and the open and close actions.
 
-```ts
-type SheetState =
-  | { mode: "closed" }
-  | { mode: "new" }
-  | { mode: "edit"; id: string };
-
-type OpenSheetState = Exclude<SheetState, { mode: "closed" }>;
-
-function useSheetSearchParam(): {
-  state: SheetState;
-  open: (next: OpenSheetState) => void;
-  close: (options?: { refresh?: boolean }) => void;
-};
-```
-
-The URL contract is:
+The URL determines the sheet state.
 
 | URL | `state` |
 |---|---|
@@ -51,14 +36,7 @@ The URL contract is:
 
 Both `open()` and `close()` route through `cloneWithoutSheetParams`, which strips both keys before setting the new one. Two consumers cannot interleave a `?new=true` write with an `?edit=<id>` write to produce `?new=true&edit=role-1`. The parser also prefers `new` over `edit` if both are somehow present (the hook tests pin this precedence), but this is a fail-safe — the path that produces both at once is not reachable from the hook itself.
 
-The mode → param-name map is centralized so a future third mode (`"duplicate"`, `"preview"`) does not silently leave the new param behind:
-
-```ts
-const SHEET_PARAM_BY_MODE = {
-  new: "new",
-  edit: "edit",
-} as const satisfies Record<Exclude<SheetState["mode"], "closed">, string>;
-```
+The mode → param-name map is centralized so a future third mode (`"duplicate"`, `"preview"`) does not silently leave the new param behind. See `SHEET_PARAM_BY_MODE` in `frontend/src/lib/url/use-sheet-search-param.ts`.
 
 `satisfies` keeps the literal types (so `params.set(SHEET_PARAM_BY_MODE.edit, id)` is a string literal, not a widened `string`) while requiring every non-`closed` mode to be present at compile time. Adding `mode: "duplicate"` without extending this map is a `tsc --noEmit` error.
 
@@ -66,33 +44,13 @@ const SHEET_PARAM_BY_MODE = {
 
 `URLSearchParams.get("edit")` returns `""` for `?edit=` (key present, value empty). A naive `if (editId)` truthy check lets the empty string fall through to `mode: "closed"`. The user clicks Edit, the URL says `?edit=`, the sheet does not open, and nothing surfaces in DevTools.
 
-The hook explicitly catches this:
-
-```ts
-if (editId === "") {
-  console.warn("[useSheetSearchParam] ignoring empty ?edit= value");
-  return { mode: "closed" };
-}
-if (editId !== null) {
-  return { mode: "edit", id: editId };
-}
-```
+The hook warns and returns the closed state for an empty edit ID. A nonempty ID opens the edit sheet.
 
 `open()` also throws on `open({ mode: "edit", id: "" })` — this is a developer error (the caller passed an empty string from upstream), and a runtime throw is preferable to a URL write that produces `?edit=` and the same silent fallthrough. The throw is opt-in only at the call site — `open({ mode: "edit", id })` with a non-empty `id` works as documented.
 
 ## Singleton-resource sentinel for pages with no per-entity id
 
-Some pages (`/profile`, account settings) edit a singleton aggregate — there is no per-entity id to encode. The natural fit is still `{ mode: "edit", id }`, but `id` becomes a fixed sentinel rather than a real id:
-
-```ts
-// frontend/src/app/profile/profile-page-client.tsx
-const PROFILE_SHEET_SENTINEL_ID = "self";
-
-const open =
-  sheet.state.mode === "edit" && sheet.state.id === PROFILE_SHEET_SENTINEL_ID;
-
-<Button onClick={() => sheet.open({ mode: "edit", id: PROFILE_SHEET_SENTINEL_ID })}>
-```
+Some pages (`/profile`, account settings) edit a singleton aggregate — there is no per-entity id to encode. The natural fit is still `{ mode: "edit", id }`, but `id` becomes a fixed sentinel rather than a real id. In `frontend/src/app/profile/profile-page-client.tsx`, both the open action and the edit-state check use `PROFILE_SHEET_SENTINEL_ID` (`self`).
 
 The choice of sentinel matters: pick a value that cannot collide with any real id on the same surface. `"self"` is safe for `/profile` because no other admin page routes entities named `self`; `"true"` would be a footgun because a future entity id of `"true"` would be ambiguous, and the value reads like a boolean flag to anyone scanning the code.
 
@@ -102,18 +60,7 @@ A named constant + load-bearing comment makes the sentinel intent explicit. A ba
 
 Pass the current edit ID from the URL to [`useSheetEditTarget`](../../frontend/src/lib/url/use-sheet-edit-target.ts). The hook starts the query in an effect and exposes `loading`, `error`, and `reload` alongside the selected target. Unmask fragments at the call site with the generated `useFragment` helper.
 
-```tsx
-const editId = state.mode === "edit" ? state.id : null;
-const { target, loading, error } = useSheetEditTarget({
-  editId,
-  document: AdminRoleQuery,
-  fetchPolicy: "no-cache",
-  select: (data) => data.role,
-  logScope: "[admin/roles]",
-});
-const role = useFragment(AdminRoleFieldsFragment, target);
-const queryErrorBanner = getBackendErrorBanner(error);
-```
+In `frontend/src/app/admin/roles/admin-roles-client.tsx`, `useSheetEditTarget` receives a null ID outside edit mode. It runs `AdminRoleQuery` without caching, selects the role and tags diagnostics with the admin roles scope.
 
 The hook uses `useSheetTargetLoading` to report loading before the first request starts and while the query is in flight. It compares the query's `variables.id` to the current URL edit ID, so changing from one ID to another immediately hides the previous result, even when the selected node is fragment-masked. Once loading finishes, the sheet can show a query error, the form, or a not-found message.
 
@@ -121,21 +68,9 @@ The hook uses `useSheetTargetLoading` to report loading before the first request
 
 ## Confirm-on-dismiss wiring: child Form → parent Sheet via callbacks
 
-`FormSheet` opens a discard-confirmation dialog when the user dismisses while `dirty === true` and `submitting === false`. The form lives inside the sheet body and owns the dirty/submitting state; the sheet owns the dismiss flow. Bridging the two requires the form to expose its state via callbacks:
+`FormSheet` opens a discard-confirmation dialog when the user dismisses while `dirty === true` and `submitting === false`. The form lives inside the sheet body and owns the dirty/submitting state; the sheet owns the dismiss flow. Bridging the two requires the form to expose its state via callbacks. In `frontend/src/app/profile/profile-page-client.tsx`, `onCancel` requests dismissal and `handleSaved` resets the form before closing with a refresh.
 
-```ts
-<ProfileForm
-  onDirtyChange={setDirty}              // mirror dirty into the sheet
-  onSubmittingChange={setSubmitting}    // mirror submitting into the sheet
-  onRegisterReset={(reset) => {
-    resetProfileFormRef.current = reset; // expose reset for resetBeforeClose
-  }}
-  onSaved={() => sheet.close({ refresh: true })}
-  onCancel={close}
-/>
-```
-
-Three of these (`onDirtyChange`, `onSubmittingChange`, `onSaved`) are state-mirror callbacks. `onRegisterReset` is a one-shot handshake that captures the form's reset function into a ref the parent can call before closing. Naming-wise, `on*` for the mirrors stays consistent with the React convention; `onRegisterReset` is a partial outlier but preserves the pattern's visual coherence at the call site.
+`onDirtyChange` and `onSubmittingChange` mirror form state into the sheet. `onSaved` signals completion. `onRegisterReset` is a one-shot handshake that captures the form's reset function into a ref the parent can call before closing. Naming-wise, `on*` for the mirrors stays consistent with the React convention; `onRegisterReset` is a partial outlier but preserves the pattern's visual coherence at the call site.
 
 The callbacks are declared `optional` on `ProfileForm` because the same component is reused outside the sheet (standalone page mode). Sheet consumers must pass all four — type-system enforcement would require a `mode: "standalone" | "embedded"` discriminated union, which was considered but deferred to a future PR; see the type-design review notes for that change.
 

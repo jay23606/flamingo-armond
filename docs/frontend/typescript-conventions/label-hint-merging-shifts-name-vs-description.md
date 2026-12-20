@@ -4,16 +4,7 @@
 
 An input's accessible **name** is the primary label announced by screen readers when focus arrives. Its accessible **description** is the supplementary hint announced after the name (and only when the AT reads extended details). The two are computed from different DOM attributes: the name from `<label htmlFor>` or `aria-label`; the description from `aria-describedby` pointing at a `<p>` or other element.
 
-When a field's format hint is short and directly useful (e.g. `"— separate each pair with a Tab"`), one editorial option is to inline it inside the `<label>`:
-
-```tsx
-<label htmlFor="batch-import-payload" className="block text-xs">
-  <span className="font-medium text-muted-foreground">Cards to import</span>
-  <span className="font-normal text-muted-foreground/70">
-    {" — separate each pair with a Tab"}
-  </span>
-</label>
-```
+When a field's format hint is short and directly useful (e.g. `"— separate each pair with a Tab"`), one editorial option is to inline it inside the `<label>`. Keep the label associated with its input and use lighter styling to distinguish the hint visually.
 
 This moves the hint from the input's `aria-describedby` description into its `aria-labelledby` name. Understand the consequence before applying the pattern.
 

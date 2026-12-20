@@ -4,26 +4,12 @@
 
 ## What
 
-Go 1.26 added the generic helper
-
-```go
-func AsType[T error](err error) (T, bool)
-```
-
-to the standard `errors` package. It replaces the two-line `var t T; if errors.As(err, &t)` pattern with a single expression whose result is scoped to the `if` block:
-
-```go
-// Before (still correct, but verbose and leaks `ve` past the branch):
-var ve *ucerr.ValidationError
-if errors.As(err, &ve) {
-    return BadUserInput(ve.Field, ve.Message)
-}
-
-// After (Go 1.26+):
-if ve, ok := errors.AsType[*ucerr.ValidationError](err); ok {
-    return BadUserInput(ve.Field, ve.Message)
-}
-```
+Go 1.26 added `errors.AsType`, which returns the matching typed error and a
+boolean indicating success. Declaring a target before calling `errors.As`
+still works but leaves that target visible after the branch. Bind both results
+in the conditional initializer when only the matching branch needs them.
+In `backend/internal/gqlerr/from_usecase.go`, `FromUsecaseError` uses this
+to pass a validation error's field and message to `BadUserInput`.
 
 This repo pins its Go toolchain well above 1.26 (see `backend/mise.toml`), so the helper is available everywhere in `backend/`.
 
@@ -40,4 +26,4 @@ This repo pins its Go toolchain well above 1.26 (see `backend/mise.toml`), so th
 
 ## Adoption
 
-Today's call sites are `backend/internal/gqlerr/from_usecase.go` and `backend/internal/usecase/swipe.go`. New conversion-site classifiers should default to the `AsType` form unless one of the "when not to use" conditions applies.
+Today's call sites are `backend/internal/gqlerr/from_usecase.go` and `backend/internal/usecase/validators.go` (`liftValidationErr`). New conversion-site classifiers should default to the `AsType` form unless one of the "when not to use" conditions applies.

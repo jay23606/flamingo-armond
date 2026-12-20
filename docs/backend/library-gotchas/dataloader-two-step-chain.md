@@ -2,30 +2,9 @@
 
 > Part of the [Go library gotchas](../../../.claude/rules/go-library-gotchas.md) rules.
 
-When a GraphQL field traverses two aggregate boundaries — e.g. `User.lastViewedCardgroup` reads a `UserPreference` row and then resolves the `Cardgroup` named by it — the natural single-loader approach fans out into N round-trips: N users in the response each trigger one preference lookup plus one cardgroup lookup. The right shape is a **chain of two DataLoaders**, batched at each layer:
+`userResolver.LastViewedCardgroup` in `backend/graph/resolver/last_viewed_cardgroup.resolvers.go` batches preferences by user ID, then loads cardgroups by distinct target ID. If the loader middleware is missing, return an internal error. Skip the second lookup when either the preference or its target ID is absent. A missing target also resolves to null. At both stages, distinguish cancellation from internal failures.
 
-```go
-func (r *userResolver) LastViewedCardgroup(ctx context.Context, obj *model.User) (*model.Cardgroup, error) {
-    loaders := loader.For(ctx)
-    if loaders == nil {
-        return nil, gqlerr.Internal(ctx, eris.New("loader: middleware not installed for /query"))
-    }
-
-    // Step 1: batch by user_id across every User in the response.
-    pref, err := loaders.UserPreference.Load(ctx, obj.ID)()
-    if err != nil { /* Cancelled / Internal */ }
-    if pref == nil || pref.LastViewedCardgroupID == nil {
-        return nil, nil
-    }
-
-    // Step 2: batch by cardgroup_id across every distinct preference target.
-    cg, err := loaders.Cardgroup.Load(ctx, *pref.LastViewedCardgroupID)()
-    if err != nil { /* ErrNotFound -> nil, Cancelled / Internal */ }
-    return toCardgroupModel(cg), nil
-}
-```
-
-For a response containing N users, the chain issues **two** batched queries total: one `SELECT * FROM user_preferences WHERE user_id IN (...)` and one `SELECT * FROM cardgroups WHERE id IN (...)`. Without the chain, a naive `for _, u := range users { repo.FindUserPreference(u.ID); repo.FindCardgroup(...) }` produces 2N queries. With a single loader that pre-joins, the resolver loses the layered cache because each cardgroup hit is also reachable through other resolvers (`Cardgroup.byId`, `Card.cardgroup`) and the per-request DataLoader for `Cardgroup` would already have it.
+Two batched queries can replace up to two lookups per user. Keeping the second lookup separate lets other resolvers reuse the same per-request cardgroup cache.
 
 ## Each loader stays scoped to its own aggregate
 

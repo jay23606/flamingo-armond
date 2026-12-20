@@ -985,8 +985,8 @@ func TestSeedDefaultStarters_ContextCancelled_PassesThrough(t *testing.T) {
 func TestMasterCatalogUsecase_MergeMaster_DraftMaster_NotFound(t *testing.T) {
 	t.Parallel()
 	// Default mockMasterCatalogRepository.FindPublishedByID returns ErrNotFound
-	// when both findPublishedByIDFn and findByIDFn are nil — covers unknown id
-	// and draft alike (non-disclosure gate).
+	// when findPublishedByIDFn is nil, regardless of findByIDFn. This covers
+	// unknown id and draft alike (non-disclosure gate).
 	uc := NewMasterCatalogUsecase(
 		nil,
 		&mockMasterCatalogRepository{},

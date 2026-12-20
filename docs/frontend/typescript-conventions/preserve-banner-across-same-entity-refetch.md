@@ -15,23 +15,7 @@ Two Apollo subtleties make a naive fix fail:
 
 Keep a `useRef` of the id the form last synced to. Clear the banner only when the synced id **changes** (the user switched to a different entity); preserve it across **same-id** reloads. Reset the ref to `null` on close so reopening the same entity counts as a fresh sync and clears any leftover banner.
 
-```tsx
-const lastSyncedId = useRef<string | null>(null);
-
-useEffect(() => {
-  if (!user) {
-    lastSyncedId.current = null; // reopen-same-user is then a fresh sync
-    return;
-  }
-  setDisplayName(user.displayName ?? "");
-  // ...reset other fields...
-  if (lastSyncedId.current !== user.id) {
-    setSaveError(""); // different user → drop the stale banner
-  }
-  // same-id reload (the conflict refresh) → keep the banner
-  lastSyncedId.current = user.id;
-}, [user, resetEdit]);
-```
+See `lastSyncedId` in `frontend/src/app/admin/users/admin-user-profile-sheet.tsx`. Reset the fields on every successful sync and record the ID after comparing it with the previous one.
 
 This is the "auto-reload + keep banner" UX for an optimistic-concurrency conflict: the form shows the latest server values, the refreshed `version` token makes a re-save succeed, and the explanation stays visible. Pair it with the [`.claude/rules/pagination.md`](../../../.claude/rules/pagination.md) rule "drop `optimisticResponse` for mutations that can fail with typed GraphQL errors" — a concurrency-failing mutation must not carry an optimistic write.
 

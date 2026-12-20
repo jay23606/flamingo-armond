@@ -5,20 +5,7 @@ e.g. `useConnectionPagination` re-exposing the `refetch` of its internal
 `useQuery` — type the field by **indexing the library's own result type**, not
 by hand-rolling the signature or loosening it to `unknown`.
 
-```ts
-// frontend/src/lib/pagination/use-connection-pagination.ts
-import { useQuery } from "@apollo/client/react";
-
-export interface UseConnectionPaginationResult<
-  TData,
-  TEdge,
-  TPageInfo,
-  TVars extends OperationVariables,
-> {
-  // …
-  refetch: useQuery.Result<TData, TVars>["refetch"];
-}
-```
+See the `refetch` field in `frontend/src/lib/pagination/use-connection-pagination.ts`, which preserves the query data and variables types.
 
 Apollo v4 exposes `useQuery.Result<TData, TVariables>` as a published namespace
 type whose `refetch` is

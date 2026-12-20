@@ -91,9 +91,7 @@ cards under pgx's bind-parameter cap without counting a front twice.
 Nothing observable changes. Two independent mechanisms hold the old casing in place:
 
 - **The upsert never rewrites `front`.** The multi-row statement built in
-  `upsertManyTx` ends with
-  `ON CONFLICT (<fk>, front) DO UPDATE SET back = EXCLUDED.back, position = EXCLUDED.position`.
-  `front` is absent from the `DO UPDATE SET` list, so the citext conflict matches the
+  `upsertManyTx` excludes `front` from the conflict update, so the citext conflict matches the
   stored `"drive"` row and updates only `back` / `position` (the database trigger advances
   `updated_at`). The stored case stays `"drive"`.
 - **The prune deliberately protects the old-cased row.** `frontsToDelete` compares
@@ -115,13 +113,10 @@ Both are machine-checked and both must be solved *before* any such migration.
 case-insensitive operator class. Any user deck that already holds a case-variant pair
 within one cardgroup — permitted by ordinary user writes and deliberately not fully
 reconciled by [merge](#merge-reconciliation--one-case-variant-follows-the-catalog-casing)
-— makes the rebuild fail. The detection query mirrors the precondition the
-`master_cards` migration documents:
+— makes the rebuild fail. Set `DB_URL` to the target connection string and check for duplicates within each deck before migrating. Each result identifies a folded front that needs reconciliation.
 
-```sql
-SELECT cardgroup_id, lower(front)
-FROM public.cards
-GROUP BY cardgroup_id, lower(front) HAVING count(*) > 1;
+```bash
+psql "${DB_URL:?}" -X -v ON_ERROR_STOP=1 -c 'SELECT cardgroup_id, lower(front) FROM public.cards GROUP BY cardgroup_id, lower(front) HAVING count(*) > 1;'
 ```
 
 The `master_cards` case was tractable because the catalog is a single admin-owned dataset

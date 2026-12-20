@@ -6,59 +6,9 @@ A pointer-move callback driven by `useDrag` from `@use-gesture/react`, a `scroll
 
 The structural fix is not callback identity stabilization (covered separately) and not memoization of the consumer — it is **moving the state declaration into the component that consumes it**. Reconciliation cost stops at the boundary where the state lives.
 
-```tsx
-// Anti-pattern: per-frame state owned by the route-level client component.
-// Every onSwipeProgress call from useDrag (one per pointer-move event, ~60 Hz)
-// triggers a setState in LearnClient, re-rendering its entire subtree —
-// including the SwipeCardStack, the action bar, the floating add-card button,
-// and any error-banner JSX — alongside the @react-spring/web rAF loop animating
-// the card position. The two loops fight on the main thread and the gesture
-// feels sticky on mobile.
-export function LearnClient(/* ... */) {
-  const [swipeDirection, setSwipeDirection] = useState<SwipeDirection | null>(null);
-  const [swipeProgress, setSwipeProgress] = useState(0);
-  // ...
-  return (
-    <SwipeCardStack
-      onSwipeProgress={(direction, progress) => {
-        setSwipeDirection(direction);
-        setSwipeProgress(progress);
-      }}
-      swipeDirection={swipeDirection}
-      swipeProgress={swipeProgress}
-      /* ... */
-    />
-  );
-}
-```
+In `frontend/src/components/learn/swipe-card-stack.tsx`, `handleSwipeProgress` updates the stack’s overlay state and skips updates within the same intensity step. Keeping this state out of `LearnClient` spares the action bar, add-card button and error banners a render on every pointer move.
 
-```tsx
-// Correct: per-frame state owned inside SwipeCardStack — the only consumer.
-// LearnClient never re-renders for a pointer-move event; reconciliation is
-// scoped to the stack itself, leaving the @react-spring/web loop alone on the
-// main thread.
-export function SwipeCardStack<TCard extends SwipeCardData>(/* ... */) {
-  const [swipeDirection, setSwipeDirection] = useState<SwipeDirection | null>(null);
-  const [swipeProgress, setSwipeProgress] = useState(0);
-
-  const handleSwipeProgress = useCallback(
-    (direction: SwipeDirection | null, progress: number) => {
-      setSwipeDirection(direction);
-      setSwipeProgress(progress);
-    },
-    [],
-  );
-  // ...
-  return (
-    <div>
-      <SwipeCard onSwipeProgress={handleSwipeProgress} /* ... */ />
-      <SwipeProgressOverlay direction={swipeDirection} progress={swipeProgress} />
-    </div>
-  );
-}
-```
-
-**Why:** React's reconciliation walk starts at the component whose state changed and visits every descendant that is not separated by a `React.memo` boundary or whose props' shallow comparison hits. When the state lives in a route-level client component (`LearnClient`), the walk visits every UI piece on the page on every pointer-move event. Pushing the state into the leaf consumer (`SwipeCardStack`) shrinks the walk to a single component. The visible symptom — sticky drag, dropped frames on mid-range Android — is a direct consequence of how long each reconciliation pass takes, and the route-level walk takes long enough that the rAF callback driving `@react-spring/web` misses its deadline.
+**Why:** React's reconciliation walk starts at the component whose state changed and visits every descendant that is not separated by a `React.memo` boundary or whose props' shallow comparison hits. When the state lives in a route-level client component (`LearnClient`), the walk visits every UI piece on the page on every pointer-move event. Pushing the state into the leaf consumer (`SwipeCardStack`) limits the walk to the stack’s subtree. The visible symptom — sticky drag, dropped frames on mid-range Android — is a direct consequence of how long each reconciliation pass takes, and the route-level walk takes long enough that the rAF callback driving `@react-spring/web` misses its deadline.
 
 Callback identity stabilization (covered in [§ "Stabilize callback identity via `useRef` mirrors when the callback reads frequently-changing state"](./stabilize-callback-identity-via-useref-mirrors.md)) does **not** solve this. Identity stabilization prevents memoized children from re-subscribing to a new function reference — useful for `useEffect` deps, IntersectionObserver subscriptions, and `React.memo` cache hits. It does nothing about the cost of the ancestor's own re-render, because the `setState` call is the trigger and identity stabilization changes only what happens to the function the callback closure produced. The two rules are orthogonal:
 

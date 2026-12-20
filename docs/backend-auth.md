@@ -21,18 +21,7 @@ When an `Authorization` header is **absent**, the request passes through as anon
 
 ### Resolver usage
 
-```go
-func (r *queryResolver) Me(ctx context.Context) (*model.User, error) {
-    u := auth.UserFrom(ctx)
-    if u == nil {
-        // anonymous — return guest data or error depending on the resolver's policy
-        return nil, nil
-    }
-    // u.Sub and u.Email are available here
-    _ = u.Sub
-    return nil, nil
-}
-```
+An absent caller is anonymous. Each operation decides whether to allow guest access. For authenticated requests, the caller’s subject and email are available from context. In `backend/graph/resolver/user.resolvers.go`, `queryResolver.Me` delegates to `userUsecase.Me` in `backend/internal/usecase/user.go`, which requires a caller subject.
 
 ### 401 condition matrix
 
@@ -92,21 +81,7 @@ A `@hasRole(ADMIN)`-style gate on a top-level query (e.g. `Query.users`) does **
 
 Only `User.roles` and `User.lastSignInAt` run `requireSelfOrAdmin` (`backend/graph/resolver/helpers.go`). `User.lastViewedCardgroup`, `User.learnDisplayMode` and `User.newCardRatio` resolve straight off `obj.ID` through the `UserPreference` loader with no caller check, so a resolver that returns a `User` other than the caller must gate itself or add field-level guards to those three fields first.
 
-Field-level resolvers that expose privileged data must perform their own admin-or-self check inside the field resolver itself:
-
-```go
-func (r *userResolver) Roles(ctx context.Context, obj *model.User) ([]*model.Role, error) {
-    loaders, gqlErr := loadersOrInternal(ctx)
-    if gqlErr != nil {
-        return nil, gqlErr
-    }
-    rolesThunk := loaders.RoleByUserID.Load(ctx, obj.ID)
-    if gqlErr := requireSelfOrAdmin(ctx, loaders, obj.ID, "resolver: user roles: admin check"); gqlErr != nil {
-        return nil, gqlErr
-    }
-    // ...
-}
-```
+Field-level resolvers that expose privileged data must perform their own admin-or-self check inside the field resolver itself. In `backend/graph/resolver/admin.resolvers.go`, `userResolver.Roles` queues the target role lookup before the permission check so both loads can share a batch. It reads the result only after authorization succeeds.
 
 `requireSelfOrAdmin` (`backend/graph/resolver/helpers.go`) fetches the caller and delegates the access decision to `domain.CanViewPrivilegedUserField`. For a caller targeting another user, the helper loads the caller's roles through the `RoleByUserID` DataLoader, which batches the lookup with the page's other role loads. The helper returns `UNAUTHENTICATED` for a missing caller, `FORBIDDEN` when the domain denies access, or `CANCELLED`/`INTERNAL` for a loader error. The usecase layer decides admin-only business logic through `AdminChecker` / `AdminGate`. See [Inject `AdminChecker` for admin-exempt business logic](backend/library-gotchas/admin-checker-inject-for-admin-exempt-business-logic.md).
 
@@ -124,9 +99,9 @@ This guard belongs in the usecase, not in the UI: the UI is one of N possible ca
 
 ### Recheck the caller under the admin lock
 
-Admin operations that can change admin membership or privileges must recheck the caller after acquiring the admin-role advisory lock. `AdminGate.Require` rejects unauthorized requests before validation. At the start of each `EditUser` and `DeleteUser` transaction, `requireAdminCallerTx` takes the lock and reads the caller's admin role again. If the caller lost that role, the operation returns `FORBIDDEN` without writing.
+Admin user operations that can change admin membership or privileges (`EditUser` and `DeleteUser`) must recheck the caller after acquiring the admin-role advisory lock. `AdminGate.Require` rejects unauthorized requests before validation. At the start of each `EditUser` and `DeleteUser` transaction, `requireAdminCallerTx` takes the lock and reads the caller's admin role again. If the caller lost that role, the operation returns `FORBIDDEN` without writing.
 
-Every edit follows this order, including promotions, profile-only edits and self-edits. The admin lock precedes any `FOR UPDATE` lock on role rows.
+Every edit follows this order, including promotions, profile-only edits and self-edits. The admin lock precedes any `FOR UPDATE` lock on role rows. The role create, rename and delete paths and the master-deck admin paths do not recheck the caller under this lock.
 
 ### Bootstrap admin via `SUPER_USER_EMAILS`
 
@@ -148,11 +123,7 @@ Each task runs `INSERT INTO public.user_roles ... ON CONFLICT DO NOTHING` for ev
 
 ### Detecting a deployment with no admin
 
-On startup the backend counts `public.user_roles` rows that reference the `admin` role (`warnIfNoAdmin` in `backend/cmd/server/main.go`). When the count is zero it logs:
-
-```
-{"level":"WARN","msg":"admin bootstrap: no admin role-holder exists","admin_count":0}
-```
+On startup the backend counts `public.user_roles` rows that reference the `admin` role (`warnIfNoAdmin` in `backend/cmd/server/main.go`). When the count is zero it logs a warning that no admin role-holder exists, with `admin_count` set to zero. See `TestWarnIfNoAdmin_WarnsWhenCountIsZero` in `backend/cmd/server/main_test.go` for the log fields.
 
 Run the seed task for the environment from the table above. A failed count query logs `admin bootstrap: admin count check failed` with the eris `error_chain` and does not block startup.
 
@@ -172,7 +143,7 @@ SQL
 
 Or use the Make target wrapper:
 
-```
+```bash
 make seed-admin EMAIL=you@example.com
 ```
 

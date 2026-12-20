@@ -8,8 +8,8 @@ rule and go-fsrs's UTC-calendar-date scheduling-credit rule.
 
 ## `swipeUsecase` holds the `Clock` port
 
-`swipeUsecase` holds `Clock`, defaults it to `systemClock{}`, and reads
-`u.clock.Now().UTC()` inside the transaction immediately before loading the
+`swipeUsecase` holds `Clock`, defaults it to `systemClock`, and reads
+the clock in UTC inside the transaction immediately before loading the
 user's FSRS row. The public constructors retain their existing signatures.
 In-package tests inject `fixedClock` through the concrete usecase field, which
 lets boundary fixtures choose one reproducible instant.
@@ -21,7 +21,7 @@ use fixed instants. Fixture construction and the usecase read therefore
 cannot land on opposite sides of the 15:00 UTC learn-day boundary.
 
 The earlier TLA+ clock-skew check remains useful evidence about the old
-deviation: with `MinInterval = 24` and the swipe read allowed to lead the serve
+deviation: with `MinInterval` set to 24 and the swipe read allowed to lead the serve
 read by one hour, `NoZeroCreditReview` held across 5,924 distinct states at
 depth 57. Injection removes the testability defect rather than changing that
 result.
@@ -32,16 +32,11 @@ result.
 as a repeat when either replay rule applies. The usecase logs that verdict and
 returns the normal success payload without writing.
 
-```go
-// backend/internal/domain/user_card_fsrs.go, UserCardFSRS.AdmitReview
-if ReviewedWithinLearnDay(u.State.LastReview, now) || !EarnsSchedulingCredit(u.State.LastReview, now) {
-	return ReviewIgnoredRepeat
-}
-```
+In `backend/internal/domain/user_card_fsrs.go`, `AdmitReview` returns `ReviewIgnoredRepeat` if the previous review falls within the current learn day or the new review earns no UTC scheduling credit.
 
 `ReviewedWithinLearnDay` preserves the queue's product rule: a card swiped
 today does not return during the same JST learn day. It complements the
-serving-side JST guard `last_review < StartOfLearnDay(now)`, so those
+serving-side JST guard requiring the last review to precede the current learn day, so those
 comparators must move together. It also blocks a nine-hour repeat from 16:00 UTC
 (01:00 JST) to 01:00 UTC on the next UTC date: go-fsrs grants scheduling credit
 because UTC midnight was crossed, but both instants remain in one JST learn day.
@@ -66,7 +61,7 @@ The TLA+ results separate the two entry paths:
   learn-day granular.
 - The earlier long-term configuration generated 6,278 states, 5,485 distinct
   states, and held through depth 57.
-- The earlier `MinInterval = 1` model exposed the related day-granular failure
+- The earlier model with `MinInterval` set to 1 exposed the related day-granular failure
   in 29 steps.
 
 Zero-credit repeats are destructive rather than merely wasted. At stability
@@ -96,10 +91,10 @@ reschedule the card from it: an `Again` pulls the due date in, while `Hard` or
 
 After checking for repeats, `UserCardFSRS.AdmitReview` returns
 `ReviewIgnoredNotDue` when `DueBeforeEndOfLearnDay` fails. This helper implements
-the serving-side comparison `ucs.due < EndOfLearnDay(now)`. A card due exactly
+the serving-side requirement that the due time precede the end of the learn day. A card due exactly
 at the next JST midnight is ignored, and one due a microsecond earlier passes
 the due check. A microsecond is the resolution of the `due` column.
-`HandleSwipe` logs `swipe: not-due review ignored` and returns the normal
+`HandleSwipe` logs the ignored review and returns the normal
 success payload without writing. Cards from the new-card window have no
 scheduling row and bypass admission. Every accepted rating meets the learn
 queue's time bounds for its window.

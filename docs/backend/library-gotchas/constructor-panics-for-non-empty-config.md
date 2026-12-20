@@ -4,14 +4,7 @@
 
 When a constructor accepts a feature-flag-shaped configuration plus the dependencies that are required *only* when the flag is non-empty, returning an error is awkward (every caller has to plumb an extra error through `run()`) and a silent half-configured struct is a per-request nil-deref hazard. Panic at construction is the right level of force: the misconfiguration is an operator-visible programming error, not a runtime input, and `run()` has not yet started the HTTP server when it fires — Echo's `Recover` middleware is not in the path, so the panic crashes the process at boot.
 
-```go
-func NewAllowlistGate(allowed map[string]struct{}, checker adminChecker) *allowlistGate {
-    if len(allowed) > 0 && checker == nil {
-        panic("auth: ... checker must not be nil when allowed is non-empty")
-    }
-    // empty-allowed path: a nil checker is intentional; Middleware() returns a pass-through.
-}
-```
+For an allowlist gate, require a checker whenever the list is non-empty. An empty list can accept a nil checker because the disabled middleware passes requests through.
 
 The pattern only applies to config-shaped constructors where one branch (here, the OFF branch) legitimately accepts zero values. For constructors whose contract is "always need these deps" (no OFF branch), panic is equally correct — a nil required dep is still an operator-visible wiring bug, not a runtime input, and the process should crash at boot before accepting requests. See `NewAdminGate` (`backend/internal/usecase/admin_gate.go`) and `NewLearnUsecase` (`backend/internal/usecase/learn.go`) for examples of unconditional nil-guards that panic.
 
