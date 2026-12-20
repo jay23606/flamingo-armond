@@ -324,7 +324,7 @@ func (u *masterCatalogUsecase) DeleteMaster(ctx context.Context, id string) erro
 // method, and the eris wrap prefix differ.
 func (u *masterCatalogUsecase) ListAdminConnection(
 	ctx context.Context, in MasterCatalogConnectionInput,
-) (*MasterCatalogConnectionOutput, error) {
+) (*Connection[*MasterCatalogItem], error) {
 	return u.listMasterCatalogCore(ctx, in, false, "usecase: master catalog: find admin page",
 		func(ctx context.Context) error {
 			_, err := u.adminGate.Require(ctx, "usecase: master catalog: list admin")
