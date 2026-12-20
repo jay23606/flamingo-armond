@@ -17,7 +17,6 @@ import (
 // intentionally avoided: gormMasterCardgroup carries a TableName() method that
 // confuses GORM's embedded-struct schema parser when the outer scan target is a
 // different type, silently leaving every embedded column at its Go zero value.
-// See docs/backend/library-gotchas/gorm-embedded-tablename-scan-confusion.md.
 type gormMasterCatalogRow struct {
 	ID               string    `gorm:"column:id"`
 	Name             string    `gorm:"column:name"`
@@ -75,8 +74,8 @@ func countMasterCards(db *gorm.DB, masterCardgroupID string) (int64, error) {
 func masterCatalogCursorSpec(c *MasterCatalogCursor) cursorSpec {
 	return cursorSpec{
 		alias:      "mcg",
-		orderCol:   "mcg.sort_order",
-		isIDOrder:  false,
+		orderCol:   "mcg." + MasterCatalogPageOrder.Key.column(),
+		isIDOrder:  MasterCatalogPageOrder.Key == SortByID,
 		fieldValue: func() (any, error) { return masterCatalogCursorFieldValue(c) },
 	}
 }
@@ -85,14 +84,14 @@ func masterCatalogCursorSpec(c *MasterCatalogCursor) cursorSpec {
 // ORDER BY tail; the id tie-break keeps cursors deterministic when two decks
 // share a sort_order.
 func masterCatalogOrderClause() string {
-	return buildOrderClause(masterCatalogCursorSpec(nil), SortAsc)
+	return buildOrderClause(masterCatalogCursorSpec(nil), MasterCatalogPageOrder.Direction)
 }
 
 // masterCatalogCursorWhere builds the tuple-comparison WHERE for the supplied
 // cursor. Returns an error when the cursor lacks SortOrder — that is a caller
 // bug, not user-supplied input.
 func masterCatalogCursorWhere(c *MasterCatalogCursor) (string, []any, error) {
-	return buildCursorWhere(masterCatalogCursorSpec(c), SortAsc, c.ID)
+	return buildCursorWhere(masterCatalogCursorSpec(c), MasterCatalogPageOrder.Direction, c.ID)
 }
 
 // masterCatalogCursorFieldValue returns the cursor's sort_order value. The

@@ -51,8 +51,7 @@ export type ImportMasterSuccess = Extract<ImportMasterOutcome, { status: "succes
  *
  * No `optimisticResponse`: the mutation can resolve with a typed `MasterNotFoundError`
  * or fail with UNAUTHENTICATED, and Apollo does not consistently roll back optimistic
- * writes for typed GraphQL errors. See .claude/rules/pagination.md § "Drop
- * optimisticResponse for mutations that can fail with typed GraphQL errors".
+ * writes for typed GraphQL errors. See .claude/rules/pagination.md.
  */
 export function useImportMaster() {
   const [importMaster, { loading }] = useMutation(ImportMasterCardgroupMutation, {

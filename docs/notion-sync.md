@@ -7,14 +7,14 @@ The backend exposes `POST /internal/notion-sync` for GitHub Actions or another t
 Required:
 
 - `NOTION_TOKEN`: Notion integration token. The backend only reads page content; it never writes to Notion.
-- `NOTION_PAGE_IDS`: comma-separated page IDs.
+- `NOTION_PAGE_IDS`: comma-separated page IDs. Use only page IDs. The backend does not validate whether an ID refers to a block or database.
 - `NOTION_MASTER_CARDGROUP_NAME`: destination master cardgroup name. The backend creates it when absent.
 - `NOTION_SYNC_TOKEN`: shared bearer token used by the scheduler.
 
 Optional:
 
 - `NOTION_MAX_ATTEMPTS`: default `5`.
-- `NOTION_MAX_ELAPSED`: default `20s` (kept below the server's 30s `WriteTimeout`).
+- `NOTION_MAX_ELAPSED`: default `20s` (kept below the server's 35s `WriteTimeout`).
 
 Master cardgroups are owner-less: the destination deck is identified by `NOTION_MASTER_CARDGROUP_NAME` alone. The backend resolves the name to a master cardgroup id via `MasterCardgroupRepository.EnsureByName`, which serializes lookup-then-insert under a `pg_advisory_xact_lock(hashtext('master'), hashtext(name))` so concurrent runs cannot create duplicate-name rows. No owner UUID is required.
 
@@ -88,7 +88,7 @@ All NOTION_* values are stored in the root `.env` file (gitignored). The Makefil
 | Key | Required | Notes |
 |---|---|---|
 | `NOTION_TOKEN` | yes | Notion integration token |
-| `NOTION_PAGE_IDS` | yes | Comma-separated page IDs |
+| `NOTION_PAGE_IDS` | yes | Comma-separated page IDs. Use only page IDs. The backend does not validate whether an ID refers to a block or database. |
 | `NOTION_MASTER_CARDGROUP_NAME` | yes | Destination master cardgroup name; created when absent. Owner-less — no owner email/UUID is required. |
 | `NOTION_SYNC_TOKEN` | yes | Shared bearer token — written to both Render env and the GHA secret (see note below) |
 | `NOTION_MAX_ATTEMPTS` | no | Defaults to `5` |
@@ -132,9 +132,9 @@ After running `sync-notion-secrets` or `setup-prod-postapply`, confirm the value
 
 ## Behavior
 
-The backend fetches every configured page, renders supported blocks to plain text, parses the existing text dictionary format, then upserts master cards into the destination master cardgroup (resolved by name via `MasterCardgroupRepository.EnsureByName`). Each card is assigned a `position` equal to its zero-based index in the deduped, document-order row list (page order, then line order within a page). `position` is an internal sync-metadata field with no GraphQL field. On upsert conflict, `back` and `position` are overwritten and the database trigger advances `updated_at`, so re-syncing reflects the latest Notion document order for surviving master cards. Cards whose `front` no longer appears in Notion are deleted from the master cardgroup. The master catalog is admin-only and never directly owned by an end user; per-user copies are created downstream from the published master deck.
+The backend fetches the child blocks of every configured page, renders supported blocks to plain text, parses the existing text dictionary format, then upserts master cards into the destination master cardgroup (resolved by name via `MasterCardgroupRepository.EnsureByName`). Each card's `position` is its zero-based index among all parsed rows in document order (page order, then line order within each page). Indexing precedes validation and deduplication, so invalid rows and removed duplicates leave gaps. `position` is an internal sync-metadata field with no GraphQL field. On upsert conflict, `back` and `position` are overwritten and the database trigger advances `updated_at`, so re-syncing reflects the latest Notion document order for surviving master cards. Cards whose `front` no longer appears in Notion are deleted from the master cardgroup. The master catalog is admin-only and never directly owned by an end user; per-user copies are created downstream from the published master deck.
 
-Front matching on this path is case-**insensitive** (`master_cards.front` is `citext`), while a learner's own `cards.front` is plain `text` and remains case-sensitive for ordinary writes and imports. Catalog merge is the explicit reconciliation boundary: one matching user card is renamed in place to the catalog's stored casing before upsert, preserving progress through its card id. A case-only Notion edit (`drive` → `Drive`) still does not rewrite the master row's stored case because the catalog upsert omits `front`. The storage asymmetry, merge boundary, and migration hazards are recorded in [`docs/backend/ddd-patterns/catalog-user-deck-front-case-asymmetry.md` § "Merge reconciliation — one case variant follows the catalog casing"](backend/ddd-patterns/catalog-user-deck-front-case-asymmetry.md#merge-reconciliation--one-case-variant-follows-the-catalog-casing).
+Front matching on this path is case-**insensitive** (`master_cards.front` is `citext`), while a learner's own `cards.front` is plain `text` and remains case-sensitive for ordinary writes and imports. Catalog merge is the explicit reconciliation boundary: one matching user card is renamed in place to the catalog's stored casing before upsert, preserving progress through its card id. A case-only Notion edit (`drive` → `Drive`) still does not rewrite the master row's stored case because the catalog upsert omits `front`.
 
 The upsert carries no equality predicate — [`backend/internal/repository/bulk_card_tx.go`](../backend/internal/repository/bulk_card_tx.go) emits `DO UPDATE SET back = EXCLUDED.back, updated_at = now(), position = EXCLUDED.position` — so every conflicting row is rewritten even when nothing about it changed. Two consequences are easy to misread. First, the response's `inserted` / `updated` tallies (also carried by the `notion sync complete` log line) are **not** change detection: they partition rows by whether the row already existed, not by whether anything differs, so re-syncing a byte-identical Notion page reports every surviving row as updated. Second, `updated_at` is refreshed on every row of every sync, so it carries no information about when a synced master deck's card was last changed (the master-card listing is ordered by `position`, never by `updated_at`).
 
@@ -144,10 +144,8 @@ The sync counts oversize pages and pages that parse to zero cards as skipped and
 
 Rows are dropped through two independent channels: **grammar-level skips** (lone front-only or back-only lines, recovered by the parser) and **domain-constructor-level skips** (a parsed row whose `domain.NewMasterCard` call fails — empty or over-`CardTextMax` front/back). Neither channel drops the rest of the batch, but the two report differently, and the reporting also differs between the partial-failure and the all-rows-dropped path:
 
-- **Partial failure (some rows survive).** The sync persists the survivors and returns `200` with the grammar-level skips in the response's `parseErrors` array. Domain-constructor-level skips are **not** in `parseErrors` on this path — they are recorded server-side as structured warns (`notion sync: skipping invalid master card row`), so a row silently disappears from the published deck unless the operator inspects the sync logs. Such a row is also pruned from the master cardgroup, because the diff-prune keep-set is built from the surviving cards; that per-row prune is deliberate.
+- **Partial failure (some rows survive).** The sync persists the survivors and returns `200` with the grammar-level skips in the response's `parseErrors` array. Domain-constructor-level skips are **not** in `parseErrors` on this path — they are recorded server-side as structured warns (`notion sync: skipping invalid master card row`), so a row silently disappears from the published deck unless the operator inspects the sync logs. The diff-prune removes a front only if no valid row for it survives. An invalid duplicate never displaces a valid row with the same case-insensitive front.
 - **Every non-blank row dropped.** No cards are mutated either way, but the two channels surface it through different mechanisms. A grammar-only payload short-circuits before `EnsureByName` — so no master cardgroup is auto-created, a deliberate "no persistence, no side effects" invariant — and returns `200` with every skip diagnostic in `parseErrors`. A payload whose every row fails domain construction is rejected as `ErrNotionSyncInvalidInput` (`422`) before the persistence transaction opens — but `EnsureByName` has already committed by then, so on a first sync it still leaves the empty `DRAFT` row described above; the error message carries the dropped-row count and the first offending line, and the per-row detail is in the warn logs rather than in `parseErrors`. This second guard exists because an all-dropped batch leaves an empty keep-set, which would otherwise delete every card in the target master cardgroup.
-
-For the grammar-level rationale, see [`docs/backend/library-gotchas/goyacc-lexer-recovery-via-newline.md` § "What"](backend/library-gotchas/goyacc-lexer-recovery-via-newline.md#what).
 
 If Notion returns `429` or `5xx`, the backend retries, and `retryDelay` in [`backend/internal/notion/client.go`](../backend/internal/notion/client.go) picks the wait through three distinct branches:
 
@@ -164,8 +162,8 @@ The endpoint maps internal sentinels to HTTP statuses as follows:
 - `504 Gateway Timeout` — retry budget exhausted (`NOTION_MAX_ATTEMPTS`, `NOTION_MAX_ELAPSED`) or request context cancelled / timed out.
 - `500 Internal Server Error` — persistence failures (`ErrNotionSyncPersist`) and any unmapped error.
 
-The handler wraps the whole sync in a request-context deadline (25s) that sits below the server's 30s `WriteTimeout`. This guarantees a slow sync is cancelled and returns a deliverable `504` before the connection write deadline expires — otherwise the sync commits on the backend but the response write fails against the expired deadline, so the caller sees a connection reset for work that actually succeeded and a retry re-runs the entire sync.
+The handler wraps the whole sync in a request-context deadline (25s) that sits below the server's 35s `WriteTimeout`. This guarantees a slow sync is cancelled and returns a deliverable `504` before the connection write deadline expires — otherwise the sync commits on the backend but the response write fails against the expired deadline, so the caller sees a connection reset for work that actually succeeded and a retry re-runs the entire sync.
 
-The operator-visible tradeoff is that a legitimate large sync whose work lands in the 25–30s band now surfaces as a deliverable `504` even when the persistence step already committed. Confirm a run's true outcome from the server-side `notion sync complete` log line rather than trusting the HTTP status alone: a `504` accompanied by that log record means the sync succeeded and the timeout only truncated the response.
+The operator-visible tradeoff is that a legitimate large sync whose work lands in the 25–35s band surfaces as a deliverable `504` even when the persistence step already committed. Confirm a run's true outcome from the server-side `notion sync complete` log line rather than trusting the HTTP status alone: a `504` accompanied by that log record means the sync succeeded and the timeout only truncated the response.
 
 Concurrent triggers from GitHub Actions (cron + workflow_dispatch) are serialized via the workflow's concurrency group, so only one sync runs at a time on that path.

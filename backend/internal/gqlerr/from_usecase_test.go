@@ -18,7 +18,7 @@ import (
 // silenceLogger redirects slog.Default() to io.Discard for the duration of the
 // test and restores the previous default via t.Cleanup. Must not be used with
 // t.Parallel() because mutating the global slog default is a data race (see
-// .claude/rules/go-library-gotchas.md § t.Parallel() + slog.SetDefault()).
+// .claude/rules/go-library-gotchas.md).
 func silenceLogger(t *testing.T) {
 	t.Helper()
 	prev := slog.Default()

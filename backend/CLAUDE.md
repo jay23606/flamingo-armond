@@ -1,32 +1,20 @@
-# backend/
+# Backend
 
-Go / Echo v5 backend. The L1 (`CLAUDE.md` at repo root) applies; this file adds backend-specific orientation.
+- Follow [layer dependencies](../.claude/rules/backend-layering.md) and [error handling](../.claude/rules/error-wrapping.md).
+- Never edit an applied migration. Add a new version and verify its postconditions.
+- From `backend/`, run `go tool gqlgen generate` before `go vet ./...` and `go build ./...`.
+- Run `go test -v -race -covermode=atomic -coverprofile=coverage.out ./...` and `go tool go-arch-lint check --project-path .`.
 
-## Layout
+## API security
 
-- `cmd/` — entrypoints (server, seed, schema-lint)
-- `internal/` — domain, usecase, repository, auth, middleware
-- `graph/` — gqlgen output and resolver layer
+- Authenticate only with the `Authorization: Bearer` header; the server must never read a cookie or other browser-attached credential.
+- Add no CORS unless it uses an explicit origin allowlist; never reflect the request `Origin`, and never combine a wildcard origin with credentials.
+- If a cookie credential is ever added, CSRF defences are mandatory first: `SameSite` on the cookie plus an anti-CSRF token or an `Origin` / `Sec-Fetch-Site` check on every state-changing route.
+- Never register `transport.GET` or any form transport for mutation-capable operations.
+- Only `User.roles` and `User.lastSignInAt` call `requireSelfOrAdmin`; `User.lastViewedCardgroup`, `User.learnDisplayMode` and `User.newCardRatio` have no caller check. A resolver that returns a `User` other than the caller must gate itself, or guard those three fields first.
 
-## Quickstart
+## Migrations
 
-Go is pinned via mise (`backend/mise.toml`). Run from `backend/`:
-
-```bash
-go mod download && go vet ./... && go build ./...
-go test -v -race -covermode=atomic -coverprofile=coverage.out ./...
-go run ./cmd/server   # PORT defaults to 1323
-```
-
-## Topic docs
-
-- [`docs/backend.md`](../docs/backend.md) — runtime notes (Echo v5, GORM, graceful shutdown)
-- [`docs/backend-auth.md`](../docs/backend-auth.md) — Supabase JWT, RLS, role management, Custom Access Token Hook
-- [`docs/backend-db.md`](../docs/backend-db.md) — migrations, recover
-- [`docs/backend-graphql.md`](../docs/backend-graphql.md) — gqlgen, resolver, DataLoader, authorization, validation, generated code
-- [`docs/observability.md`](../docs/observability.md) — logging contracts (shared with frontend)
-- [`docs/backend/error-wrapping/logging-error-warn-helpers.md`](../docs/backend/error-wrapping/logging-error-warn-helpers.md) — `LogError` / `LogWarn` helpers, usecase-layer logger DI
-
-## Cross-cutting rules already in context
-
-Layer dependency, error wrapping, library gotchas, language policy are auto-loaded via `.claude/rules/`. Do not duplicate them here.
+- Wrap each migration file in an explicit `BEGIN; ... COMMIT;`; do not rely on the golang-migrate pgx/v5 driver to do it.
+- Put `SECURITY DEFINER` helpers in the `private` schema with a pinned `search_path` and restricted grants; pin `search_path` on trigger functions too.
+- Add a sub-test to `backend/internal/database/rls_test.go` for every new RLS policy.

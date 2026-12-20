@@ -148,8 +148,7 @@ vi.mock("./practice-client", () => ({
 //
 // Installed as the OUTERMOST `console.warn` spy (top-level `beforeEach` runs
 // before any describe-level `beforeEach`), and torn down LAST in the matching
-// `afterEach`. Per docs/pagination/capture-mockedprovider-warn-leaks.md § "Spy stacking: install order is outer-first,
-// teardown is LIFO", any per-describe `console.warn` spy installed below
+// `afterEach`. Restore spies in reverse order. Any per-describe `console.warn` spy installed below
 // stacks on top and MUST NOT call `mockImplementation(() => {})` — that would
 // swallow the leak warning before the leak spy records it.
 // ---------------------------------------------------------------------------
@@ -203,6 +202,7 @@ const CARD_2 = {
 /**
  * Default `LearnNextDueCards` mocks returning `[]`.
  *
+ * One extra empty response covers the completion check after the last save.
  * The background prefetch effect in `LearnClient` fires `LearnNextDueCards`
  * whenever `queue.length` is between 1 and `PREFETCH_THRESHOLD` inclusive.
  * Tests outside the dedicated `queue prefetch` describe do not exercise the
@@ -217,7 +217,7 @@ const CARD_2 = {
  * entries covers every reasonable test without requiring per-test bookkeeping;
  * leftover entries that are never matched produce no warning.
  */
-function makeDefaultPrefetchMocks(count = 4) {
+function makeDefaultPrefetchMocks(count = 5) {
   return Array.from({ length: count }, () => ({
     request: {
       query: LearnNextDueCardsDocument,
@@ -427,6 +427,42 @@ describe("<LearnClient>", () => {
     });
   });
 
+  it("shows the skeleton, not the caught-up screen, while completion is being checked", async () => {
+    const user = userEvent.setup();
+    const check = makePrefetchMock([], { delay: Infinity });
+    renderLearnClient([makePrefetchMock([]).mock, makeSwipeMock(4).mock, check.mock], [CARD_1], {
+      skipDefaultPrefetchMocks: true,
+    });
+    await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
+    expect(await screen.findByLabelText("Loading flashcards")).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByRole("heading", { name: "Today's learning is complete" })).toBeNull();
+  });
+
+  it("shows a retry banner when the completion check fails", async () => {
+    const user = userEvent.setup();
+    const { request } = makePrefetchMock([]).mock;
+    renderLearnClient(
+      [
+        makePrefetchMock([]).mock,
+        makeSwipeMock(4).mock,
+        { request, error: new Error("offline") },
+        makePrefetchMock([]).mock,
+      ],
+      [CARD_1],
+      { skipDefaultPrefetchMocks: true },
+    );
+    await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server");
+    expect(screen.getByRole("link", { name: "Back to cardgroups" })).toHaveAttribute(
+      "href",
+      "/cardgroups",
+    );
+    await user.click(screen.getByRole("button", { name: enMessages.Common.retry }));
+    expect(
+      await screen.findByRole("heading", { name: "Today's learning is complete" }),
+    ).toBeInTheDocument();
+  });
+
   it("renders the caught-up state after the queue empties", async () => {
     const user = userEvent.setup();
     const swipe = makeSwipeMock(4);
@@ -468,7 +504,7 @@ describe("<LearnClient>", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(enMessages.Learn.swipeSaveFailed);
     });
 
-    // PII redaction contract — docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
+    // PII redaction contract.
     const errorCall = consoleErrorSpy.mock.calls.find(
       (call) => call[0] === "[LearnClient] handleSwipe rejected",
     );
@@ -704,9 +740,8 @@ describe("<LearnClient>", () => {
   });
 
   describe("handleSwipe resolved-without-data branch", () => {
-    // Forwarding spy: do NOT call `mockImplementation(() => {})` here. Per
-    // docs/pagination/capture-mockedprovider-warn-leaks.md § "Spy stacking",
-    // this spy is the OUTER spy (installed after the file-wide leak spy) and
+    // Forwarding spy: do NOT call `mockImplementation(() => {})` here.
+    // This spy is the OUTER spy (installed after the file-wide leak spy) and
     // must forward every `console.warn` call through to the underlying leak
     // spy so MockedProvider leaks are still recorded.
     let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
@@ -754,7 +789,6 @@ describe("<LearnClient>", () => {
       // console.warn must be emitted with the structured payload for operator triage.
       // The message must include cardId and cardgroupId, but NOT the server's
       // `message` field — backend messages may echo user-authored content.
-      // See docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
       await waitFor(() => {
         expect(consoleWarnSpy).toHaveBeenCalledWith(
           "[LearnClient] handleSwipe InputValidationError",
@@ -1350,7 +1384,7 @@ describe("<LearnClient> queue prefetch", () => {
       // Queue is unchanged — original card 1 is still active.
       expect(screen.getByText("Front 1")).toBeInTheDocument();
 
-      // PII redaction contract — docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
+      // PII redaction contract.
       const warnCall = consoleWarnSpy.mock.calls.find(
         (call) => call[0] === "[learn] prefetch failed",
       );
@@ -1811,15 +1845,11 @@ describe("<LearnClient> queue prefetch", () => {
     // 2026-07-20T14:55:00Z is 23:55 JST — five minutes before the rollover.
     vi.setSystemTime(new Date("2026-07-20T14:55:00.000Z"));
 
-    // Three cards, so the queue can actually reach zero before the refill lands:
-    // the caught-up screen renders only on `queue.length === 0`, so a fixture
-    // that stops short of an empty queue would assert its absence vacuously.
+    // Drain all three cards before the refill lands.
     const initial = makeQueue(3); // q-1..q-3 — below threshold, mount prefetch fires
     const swipedCard = initial[0] as PrefetchCard; // q-1, "Front 1"
     const mountPrefetch = makePrefetchMock([]); // nothing else due today → exhausted
-    // The new learn day re-serves q-1, held open long enough for the final swipe
-    // to drain the queue to zero first — so the caught-up screen is genuinely on
-    // screen when the merge decides whether q-1 survives the swiped-id filter.
+    // Hold the new day's refill open until the last swipe drains the queue.
     const newDayPrefetch = makePrefetchMock([swipedCard], { delay: 300 });
     const terminator = makePrefetchMock([]); // post-merge fire re-exhausts, ending the cascade
     // q-1's mutation is held open past the second swipe. Its `HandleSwipeSuccess`
@@ -1833,6 +1863,7 @@ describe("<LearnClient> queue prefetch", () => {
       [
         mountPrefetch.mock,
         newDayPrefetch.mock,
+        makePrefetchMock([]).mock, // Completion check after the held save settles.
         terminator.mock,
         heldSwipe,
         rolloverSwipe.mock,
@@ -1861,13 +1892,9 @@ describe("<LearnClient> queue prefetch", () => {
     // learn-day key and drops both guards before its threshold checks.
     await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
 
-    // Drain the last card while that refill is still in flight. The queue is now
-    // empty, so the caught-up screen is what the learner sees — the state the
-    // issue reports as stuck.
+    // The first save is still pending when the last card leaves the queue.
     await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
-    expect(
-      screen.getByRole("heading", { name: "Today's learning is complete" }),
-    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Loading flashcards")).toBeInTheDocument();
 
     // The refill query fires — proof the exhaustion verdict was cleared.
     await waitFor(() => {

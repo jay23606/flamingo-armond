@@ -171,7 +171,7 @@ export async function updateSession(request: NextRequest) {
   // any RSC work, so every route the matcher covers is guarded — including routes
   // added later, which an authenticated-layout gate would silently miss. The
   // per-request cost is a signed-cookie verify; only a cookie miss pays a backend
-  // lookup. See docs/frontend/onboarding-gate.md.
+  // lookup.
   let gate = ALLOW_ONBOARDING_GATE;
   if (authStatus === "authenticated") {
     gate = await resolveOnboardingGate({

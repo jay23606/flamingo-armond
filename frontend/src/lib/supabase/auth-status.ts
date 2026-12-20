@@ -52,9 +52,7 @@ export function readAuthContext(requestHeaders: Headers): AuthContext {
  * The redirect target is an explicit argument rather than a literal baked into
  * the helper, so every page states in reviewable form where its unauthenticated
  * visitor lands: `/login` for the ordinary signed-in surfaces, `/` for the admin
- * surfaces. See
- * docs/frontend/rsc-error-handling/unauthenticated-redirect-target-must-be-login.md
- * for why those are the only two sanctioned targets.
+ * surfaces.
  *
  * Returns the AuthContext so a page that also reads `email` / `isAdmin` can bind
  * the result instead of parsing the headers a second time. `redirect()` throws,

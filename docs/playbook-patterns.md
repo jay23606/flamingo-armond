@@ -31,31 +31,13 @@ one of two shapes:
 ### `supabase db remote sql` does not exist — use `psql` directly
 
 `supabase db remote` is a schema-diff tool; it does not accept arbitrary SQL.
-Attempting `supabase db remote sql` returns an error. To run a SQL file or
-heredoc against a remote Supabase project from an Ansible task, extract the
-connection string and call `psql` directly:
-
-```yaml
-- name: Get DB_URL from supabase status
-  command: >
-    python3 -c "
-    import subprocess, json
-    out = subprocess.check_output(['supabase', 'status', '--output', 'json'])
-    print(json.loads(out)['DB URL'])
-    "
-  register: db_url_result
-
-- name: Run admin SQL
-  command: >
-    psql "{{ db_url_result.stdout | trim }}" -c "{{ sql_statement }}"
-  register: psql_result
-  changed_when: "'INSERT 0 1' in psql_result.stdout"
-```
-
-Using `supabase status --output json` (parsed with Python) rather than the shell
-one-liner `supabase status -o env | grep '^DB_URL='` is more robust to quoting and
-to future changes in the text-format output. Both forms appear in `docs/dev-setup.md`
-§ "Manual SQL fallback" for human use; the JSON form is preferred inside Ansible.
+Attempting `supabase db remote sql` returns an error. For a remote project, pass its connection string directly to `psql`.
+For a local instance, `playbooks/setup.yml` parses the `DB_URL` key from
+`supabase status --output json` with Python. Trim the captured URL before
+passing it to `psql`, register the result and inspect stdout for the insert
+tag when checking a single-row insert. Both forms are available. The manual fallback in `docs/dev-setup.md` uses
+`supabase status -o env`. The JSON form is preferred inside Ansible because it is
+robust to shell quoting and text-format changes.
 
 **Why:** a `supabase db remote sql` call that compiles cleanly in a task file will
 fail at runtime with an unhelpful "unknown command" error. The fix is not a flag
@@ -78,15 +60,7 @@ A top-level play variable named `rescue` produces an Ansible WARNING because the
 
 When the same secret must be written identically to two or more destinations (e.g. a server env-var store and a CI provider secret store), calling `lookup('env', ...)` independently in each writer is structurally fragile: an env-var change between task executions, or operator confusion about which source is canonical, causes the destinations to drift silently. Capture the value once into a `set_fact` early in the play, mark `no_log: true`, and reference that fact in every writer. This makes the "same value" invariant structural rather than convention-based.
 
-```yaml
-- name: Capture NOTION_SYNC_TOKEN for dual-destination write
-  ansible.builtin.set_fact:
-    notion_sync_token: "{{ lookup('env', 'NOTION_SYNC_TOKEN') }}"
-  no_log: true
-  tags: [notion, notion-secrets, postapply]
-```
-
-Use `value: "{{ notion_sync_token }}"` in both the Render env-var loop and the `gh secret set` task. A single capture point guarantees bearer-auth integrity across both consumers.
+In `playbooks/setup-prod/postapply.yml`, capture `NOTION_SYNC_TOKEN` in `notion_sync_token` under the `notion`, `notion-secrets` and `postapply` tags. Use that fact for both the Render environment and `gh secret set`. A single capture point guarantees bearer-auth integrity across both consumers.
 
 ### `[<tag>, never]` keeps a block out of default runs but `--tags <tag>` opts in
 
@@ -96,21 +70,7 @@ The `never` tag tells Ansible to skip the task on any tag-less invocation. Pairi
 
 Building SQL by interpolating user-controlled values (e.g. an email from `.env`) into the query string is unsafe even when the value is escaped, because every escape layer (Jinja → shell → psql) has its own rules and the composition is fragile. `psql` accepts named variables via `-v name=value` and substitutes them with `:'name'` (single-quoted, escaped) inside the SQL — structurally analogous to a prepared statement.
 
-```yaml
-- name: Look up auth.users.id by email (parameterized)
-  ansible.builtin.command:
-    argv:
-      - psql
-      - "{{ db_url }}"
-      - -v
-      - "ON_ERROR_STOP=1"
-      - -v
-      - "email={{ email_value | trim }}"
-      - -t
-      - -A
-      - -c
-      - "SELECT id FROM auth.users WHERE lower(email) = lower(:'email')"
-```
+For a case-insensitive email lookup, trim the email and pass it as a separate argument. Supply the SQL on standard input or in a file so `psql` expands the variable. A single `-c` SQL string bypasses that expansion. Enable `ON_ERROR_STOP` and request unaligned, tuples-only output when capturing the ID.
 
 Any upstream regex / format validation on the email is an early-fail UX guard, not a security guard — the `:'email'` substitution is what keeps the call safe regardless of what made it past the validator.
 
@@ -118,22 +78,7 @@ Any upstream regex / format validation on the email is an early-fail UX guard, n
 
 A per-iteration `ansible.builtin.fail` inside a preflight loop reports only the FIRST missing env var, forcing the operator into a fix-and-rerun cycle for each key. Prefer the accumulator pattern: collect all missing keys into a `set_fact` list and fail once with the full set. Reset the accumulator before the loop to ensure idempotency on re-entry.
 
-```yaml
-- name: Reset missing-key accumulator
-  ansible.builtin.set_fact:
-    _missing_keys: []
-
-- name: Collect missing keys
-  ansible.builtin.set_fact:
-    _missing_keys: "{{ _missing_keys | default([]) + [item] }}"
-  when: (lookup('env', item) | default('')) | trim | length == 0
-  loop: [KEY_A, KEY_B, KEY_C]
-
-- name: Fail if any required keys are missing
-  ansible.builtin.fail:
-    msg: "Missing required env vars: {{ _missing_keys | join(', ') }}"
-  when: (_missing_keys | default([])) | length > 0
-```
+In `playbooks/setup.yml`, `_notion_missing_keys` collects undefined, empty and whitespace-only values. Report the names together only if the list is nonempty.
 
 Net cost: +1 task over the per-iteration form. Net benefit: fresh-setup operators see the full missing set in one cycle.
 
@@ -185,14 +130,7 @@ The `uri` module uses Python's `urllib`/`urllib3` stack, not the `requests` libr
 
 ### Idempotent secret generation: guard before generating, not after
 
-When a phase auto-generates a secret (e.g. `openssl rand -hex 32` for `PING_TOKEN`), wrap the generation in a `when:` guard so that re-runs preserve an already-generated token rather than rotating it unexpectedly:
-
-```yaml
-- name: Generate PING_TOKEN if not present
-  set_fact:
-    ping_token: "{{ lookup('pipe', 'openssl rand -hex 32') }}"
-  when: ping_token is not defined or (ping_token | string | length) == 0
-```
+When a phase auto-generates a secret (e.g. `openssl rand -hex 32` for `PING_TOKEN`), wrap the generation in a `when:` guard so that re-runs preserve an already-generated token rather than rotating it unexpectedly.
 
 The guard checks both `is not defined` (first run, key absent from state file) and `length == 0` (key present but empty, e.g. from a corrupted state file). Without this guard, every `make setup-prod` re-run would rotate `PING_TOKEN`, requiring a simultaneous update of the GitHub secret, the Render env var, and any other consumer — defeating the purpose of automation.
 
@@ -216,10 +154,10 @@ Subsequent deploy attempts only report the dirty error; the original SQL error t
 
 ### Diagnose
 
-Connect to the database and run:
+Set `DB_URL` to the target database connection string and check the migration state.
 
-```sql
-SELECT version, dirty FROM public.schema_migrations;
+```bash
+psql "${DB_URL:?}" -X -v ON_ERROR_STOP=1 -c 'SELECT version, dirty FROM public.schema_migrations;'
 ```
 
 If `dirty = true`, locate the first failing deploy's log (in the Render dashboard or equivalent). Retries only show the dirty guard error; the root-cause SQL error is in the first log entry.
@@ -230,10 +168,12 @@ Apply the missing statements manually, then clear the dirty flag:
 
 1. Read the first failing deploy log to find the exact SQL error.
 2. Apply the missing DDL via the database SQL editor (e.g. the Supabase SQL editor or `psql`).
-3. Clear the dirty flag:
+3. Set `VERSION` to the failed version from the diagnostic query. Clear its dirty flag after verifying the repair.
 
-   ```sql
-   UPDATE public.schema_migrations SET dirty = false WHERE version = <N>;
+   ```bash
+   psql "${DB_URL:?}" -X -v ON_ERROR_STOP=1 -v version="${VERSION:?}" <<'SQL'
+   UPDATE public.schema_migrations SET dirty = false WHERE version = :'version';
+   SQL
    ```
 
 4. Re-run `make setup-prod-postapply`.
@@ -243,10 +183,12 @@ Apply the missing statements manually, then clear the dirty flag:
 Use this only when the forward-fix is not safe (e.g. the partial migration left data in an inconsistent state that cannot be resolved without a rollback):
 
 1. Manually undo any partial schema changes.
-2. Roll the version pointer back and clear the dirty flag:
+2. Set `VERSION` to the failed version and `PREVIOUS` to the last clean version. Roll back the pointer and clear the flag.
 
-   ```sql
-   UPDATE public.schema_migrations SET dirty = false, version = <previous>;
+   ```bash
+   psql "${DB_URL:?}" -X -v ON_ERROR_STOP=1 -v version="${VERSION:?}" -v previous="${PREVIOUS:?}" <<'SQL'
+   UPDATE public.schema_migrations SET dirty = false, version = :'previous' WHERE version = :'version';
+   SQL
    ```
 
    WARNING: this is rare and risky. It tells golang-migrate that the previous migration was the last clean state, so the next deploy will attempt to re-apply the failed migration from scratch.
@@ -264,6 +206,6 @@ Two structural changes reduce the blast radius of future migration failures:
 
 The following operational expressions of the above patterns are documented in `docs/deployment.md`:
 
-- **Block/rescue around DELETE for fail-archive** — the teardown playbook wraps each provider DELETE in `block/rescue` so that a 5xx retry exhaustion writes a `delete_status: failed` archive entry instead of silently losing the audit trail. See `docs/deployment.md` § "When a DELETE exhausts retries on 5xx".
+- **Block/rescue around DELETE for fail-archive** — the teardown playbook wraps each provider DELETE in `block/rescue` so that a 5xx retry exhaustion writes a `delete_status: failed` archive entry instead of silently losing the audit trail. See `docs/deployment.md` § "Recovery".
 - **404 idempotency via dual-block pattern** — the pre-GET + dual-block structure means re-running a partially complete teardown is always safe: already-deleted resources produce `delete_status: already_gone` entries and the play continues. See `docs/deployment.md` § "Recovery".
 - **State-file lifecycle** — the state file is loaded once in preflight, embedded in the first archive of the run, and deleted only in postapply. It is preserved through partial failures. See `docs/deployment.md` § "State file" and § "Why teardown is irreversible".

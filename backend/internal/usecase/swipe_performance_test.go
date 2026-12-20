@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/rotisserie/eris"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"backend/internal/domain"
@@ -18,8 +19,7 @@ type mockSwipeRecordRepoForSwipe struct {
 	created   *domain.SwipeRecord
 	// phaseBeforeAtCreate is a value snapshot of created.PhaseBefore taken at
 	// CreateTx call time, so an "X before Y" ordering assertion sees the
-	// pre-rating phase rather than a post-hoc read of a possibly-mutated state
-	// (docs/backend/library-gotchas/mock-snapshot-for-ordering-assertion.md).
+	// pre-rating phase rather than a post-hoc read of a possibly-mutated state.
 	phaseBeforeAtCreate domain.FSRSPhase
 	// stabilityBeforeAtCreate is the same kind of value snapshot for
 	// created.StabilityBefore.
@@ -96,14 +96,13 @@ func TestSwipeUsecase_HandleSwipeCreatesUserFSRSStateForFirstSwipe(t *testing.T)
 }
 
 // TestSwipeUsecase_HandleSwipe_RecordsPreRatingPhase proves the swipe record
-// handed to CreateTx carries the phase the card was in BEFORE applyRating
+// handed to CreateTx carries the phase the card was in BEFORE ApplyRating
 // mutated it, not the post-rating phase. For a brand-new card the pre-swipe
 // phase is FSRSPhaseNew; a RatingEasy graduation advances the upserted state's
 // Phase past New, so asserting PhaseBefore == New AND the upserted Phase != New
 // pins that the snapshot was captured before the mutation. The same argument pins
 // StabilityBefore against the new-card starting stability. The mock snapshots
-// both at CreateTx call time
-// (docs/backend/library-gotchas/mock-snapshot-for-ordering-assertion.md).
+// both at CreateTx call time.
 func TestSwipeUsecase_HandleSwipe_RecordsPreRatingPhase(t *testing.T) {
 	t.Parallel()
 
@@ -191,6 +190,30 @@ func TestSwipeUsecase_HandleSwipe_NonOwner_Unauthenticated(t *testing.T) {
 	assertUnauthenticated(t, err)
 }
 
+func TestSwipeUsecase_HandleSwipe_AnonymousRejectedBeforeRead(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+	}{
+		{"missing_user", anonCtx()},
+		{"empty_sub", authedCtx("")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cards := &mockCardRepository{}
+			groups := &mockCardgroupRepoForCard{}
+			uc := NewSwipeUsecaseWithTx(cards, groups, &mockSwipeRecordRepoForSwipe{},
+				service.NewFSRSScheduler(), fakeTxRunner(), &mockUserCardFSRSRepository{}, newTestLogger())
+
+			_, err := uc.HandleSwipe(tc.ctx, HandleSwipeInput{CardID: "card-1", CardgroupID: "cg-1", Rating: 99})
+			assertUnauthenticated(t, err)
+			require.Zero(t, groups.findByIDCalls)
+			require.Zero(t, cards.findForUpdateCalls)
+		})
+	}
+}
+
 func TestSwipeUsecase_HandleSwipe_PropagatesUpsertError(t *testing.T) {
 	t.Parallel()
 
@@ -226,10 +249,8 @@ func TestSwipeUsecase_HandleSwipe_PropagatesUpsertError(t *testing.T) {
 		Rating:      int(domain.RatingEasy),
 	})
 
-	if err == nil {
-		t.Fatal("expected error from UpsertTx, got nil")
-	}
-	assertInternalChain(t, err, "storage: simulated upsert failure")
+	assertInternalChain(t, err, "usecase: swipe: upsert user-card fsrs")
+	require.ErrorIs(t, err, upsertErr)
 }
 
 // TestSwipeUsecase_HandleSwipe_InvalidRating_ValidationVariant verifies that an

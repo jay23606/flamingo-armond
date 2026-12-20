@@ -60,7 +60,6 @@ export interface UseEntityCardMutationsInput<TConnVars extends CardConnectionVar
    * The connection's active query variables (search-filter-aware). MUST be the
    * same object the live `useQuery` is keyed on so cache reads/writes land on
    * the right entry under any active search filter.
-   * See docs/pagination/optimistic-rollback-cache-key.md.
    */
   queryVariables: TConnVars;
 }
@@ -173,7 +172,6 @@ export function useEntityCardMutations<
     config.deleteManyDocument,
     {
       // queryVariables matches the live cache entry under any active search filter.
-      // See docs/pagination/optimistic-rollback-cache-key.md.
       update(cache, { data: bulkData }, { variables: mutationVars }) {
         const ids = mutationVars?.ids as string[] | undefined;
         if (!ids) return;
@@ -194,8 +192,7 @@ export function useEntityCardMutations<
 
   // Per-row delete commit error — surfaced after the 5s undo window elapses and
   // the DELETE mutation rejects. Stored as the raw error so the client derives
-  // the localized banner copy; persists across mutation calls. See
-  // docs/pagination/do-not-reuse-mutation-error-state.md.
+  // the localized banner copy; persists across mutation calls.
   const [deleteRowError, setDeleteRowError] = useState<unknown>(null);
 
   const createCard = useCallback(
@@ -235,8 +232,7 @@ export function useEntityCardMutations<
   );
 
   // Per-row delete: remove one edge and schedule DELETE with a 5s undo
-  // window. See docs/pagination/optimistic-rollback-cache-key.md for the
-  // queryVariables rule. `label` is the caller-supplied (localized) toast title.
+  // window. `label` is the caller-supplied (localized) toast title.
   const deleteRow = useCallback(
     (cardId: string, label: string) => {
       const connection = {

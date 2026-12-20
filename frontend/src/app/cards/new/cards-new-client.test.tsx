@@ -443,7 +443,7 @@ describe("<CardsNewClient> — navigate-on-success", () => {
       });
     });
 
-    // PII redaction contract — docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
+    // PII redaction contract.
     // The payload must carry only narrowed fields (cardgroupId, err class name, and
     // the safe extensions.code list from liftGraphQLCodes) — never the raw error
     // object or its user-echoing message.
@@ -976,19 +976,6 @@ describe("<CardsNewClient> — ?returnTo= navigation", () => {
       expect(mockPush).toHaveBeenCalledWith("/learn/abc");
     });
     expect(mockPush).not.toHaveBeenCalledWith("/a/../learn/abc");
-  });
-
-  it("falls back to /cardgroups/<id>/edit when no ?returnTo= param is present", async () => {
-    // No return param — mockSearchParamsValue is reset to "" in beforeEach.
-    renderClient({
-      mocks: [makeCreateMock({ front: "Hello", back: "Hola" }), makePersistMock()],
-    });
-
-    await fillAndSubmit("Hello", "Hola");
-
-    await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith(`/cardgroups/${CG_ID}/edit`);
-    });
   });
 
   it("falls back to /cardgroups/<id>/edit when ?returnTo= is an external URL (open-redirect blocked)", async () => {

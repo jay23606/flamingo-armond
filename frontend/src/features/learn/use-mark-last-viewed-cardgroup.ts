@@ -11,8 +11,7 @@ export function useSetLastViewedCardgroup(logScope: string): (cardgroupId: strin
   //
   // No `optimisticResponse`: setLastViewedCardgroup can return typed errors
   // (InputValidationError, UNAUTHENTICATED) which @apollo/client v3.x does not
-  // reliably roll back from optimistic writes — see .claude/rules/pagination.md
-  // § "Drop optimisticResponse for mutations that can fail with typed GraphQL errors".
+  // reliably roll back from optimistic writes — see .claude/rules/pagination.md.
   const client = useApolloClient();
 
   return useCallback(
@@ -53,7 +52,6 @@ export function useSetLastViewedCardgroup(logScope: string): (cardgroupId: strin
         })
         .catch((err) => {
           // err.message is omitted — backend messages may echo user-authored content.
-          // See docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
           console.warn(`${logScope} setLastViewedCardgroup failed`, {
             cardgroupId,
             name: err instanceof Error ? err.name : "unknown",

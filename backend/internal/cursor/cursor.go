@@ -37,12 +37,12 @@ const (
 // signal for the caller to fall back to re-reading the ordering column off the
 // current row.
 //
-// OrderBy and Direction are server-internal tokens (the repository column name
-// and sort direction). They are never interpreted by clients; the serving code
-// compares them verbatim against the ordering the current request resolved to
-// and rejects a mismatch. OrderKey is the serialized ordering-key value of the
-// row the cursor points at — empty when the ordering key IS the id, since the
-// id is already carried.
+// OrderBy and Direction are stable server-internal sort-key and direction
+// tokens independent of repository column names. Clients treat them as opaque.
+// The serving code compares them verbatim against the ordering the current
+// request resolved to and rejects a mismatch. OrderKey is the serialized
+// ordering-key value of the row the cursor points at — empty when the ordering
+// key IS the id, since the id is already carried.
 type Payload struct {
 	ID          string
 	HasOrdering bool

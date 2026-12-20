@@ -188,8 +188,7 @@ renames at most one case-insensitive match to the catalog casing before its exac
 upsert. The preview equals the tally `mergeMasterCardgroup` produces for the same inputs
 over an unchanged destination and master deck: the preview reads outside a transaction
 while the merge writes inside one, so a concurrent edit to either deck can change the
-tally. The catalog side is case-insensitive (`master_cards.front` is `citext`); see
-`docs/backend/ddd-patterns/catalog-user-deck-front-case-asymmetry.md`.
+tally. The catalog side is case-insensitive (`master_cards.front` is `citext`).
 """
 type MergeMasterCardgroupPreview {
   addedCount: Int!

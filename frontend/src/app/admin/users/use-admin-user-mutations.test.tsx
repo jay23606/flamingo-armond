@@ -15,7 +15,7 @@ const USERS_VARS = { first: ADMIN_USERS_PAGE_SIZE, search: null };
 // A user edge: the backend emits an opaque "v1:..." cursor (cursor.Encode(id)),
 // never the raw user id. The fixture mirrors the encoder so a reverted
 // cursor-based delete filter would NOT match the raw id and this test would
-// catch it (.claude/rules/pagination.md "Resolve an edge by node.id").
+// catch it (.claude/rules/pagination.md).
 function userEdge(id: string) {
   return {
     __typename: "UserEdge" as const,

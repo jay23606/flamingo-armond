@@ -260,9 +260,7 @@ function renderClient(
         <CardsClient
           cardgroupId={CG_ID}
           cardgroupName="Test Cardgroup"
-          initialEdges={initialConn.edges}
-          initialPageInfo={initialConn.pageInfo}
-          initialTotalCount={initialConn.totalCount}
+          initialConnection={initialConn}
           sectionHeader={options.sectionHeader}
         />
       </UndoDeleteProvider>
@@ -343,9 +341,7 @@ function Harness({ initialConn }: { initialConn: ReturnType<typeof connection> }
     <CardsClient
       cardgroupId={CG_ID}
       cardgroupName="Test Cardgroup"
-      initialEdges={initialConn.edges}
-      initialPageInfo={initialConn.pageInfo}
-      initialTotalCount={initialConn.totalCount}
+      initialConnection={initialConn}
     />
   );
 }
@@ -1375,8 +1371,7 @@ describe("<CardsClient>", () => {
 
   // T2b: bulk-delete rejection emits a structured console.error and the
   // payload must NOT carry `err.message` (PII redaction).
-  // See .claude/rules/frontend-rsc-error-handling.md
-  // § "Redact `err.message` from structured `console` payloads".
+  // See .claude/rules/frontend-rsc-error-handling.md.
   it("bulk delete rejection logs structured payload without err.message", async () => {
     const user = userEvent.setup();
 
@@ -1465,8 +1460,7 @@ describe("<CardsClient>", () => {
     expect(mutationFired).toBe(false);
 
     // Install the outer spy WITHOUT mockImplementation so the leak spy still
-    // receives all console.warn calls. Per docs/pagination/capture-mockedprovider-warn-leaks.md
-    // § "Spy stacking": do NOT swallow the outer spy's implementation.
+    // receives all console.warn calls.
     const consoleWarnSpy = vi.spyOn(console, "warn");
 
     // Dispatch beforeunload — the handler calls flushPendingDeletes which
@@ -1536,8 +1530,7 @@ describe("<CardsClient>", () => {
     expect(await screen.findByText("Hello")).toBeInTheDocument();
 
     // Install the outer spy WITHOUT mockImplementation so the leak spy still
-    // receives all console.warn calls. Per docs/pagination/capture-mockedprovider-warn-leaks.md
-    // § "Spy stacking": do NOT swallow the outer spy's implementation.
+    // receives all console.warn calls.
     const consoleWarnSpy = vi.spyOn(console, "warn");
 
     // Trigger first fetchMore → fails.
@@ -1549,8 +1542,6 @@ describe("<CardsClient>", () => {
 
     // fetchMore failure emits a structured warn for operator triage.
     // The `endCursor` key discriminates against a bare Error regression.
-    // See docs/frontend/typescript-conventions.md
-    // § "expect.objectContaining({ message }) is not enough".
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       "[cards-client] fetchMore failed",
       expect.objectContaining({
@@ -1559,7 +1550,7 @@ describe("<CardsClient>", () => {
       }),
     );
 
-    // PII redaction contract — docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
+    // PII redaction contract.
     // Forcing assertion: a future contributor that adds `err.message` "for
     // debugging" must trip this check.
     const warnCall = consoleWarnSpy.mock.calls.find(
@@ -1608,9 +1599,7 @@ describe("<CardsClient>", () => {
           <CardsClient
             cardgroupId={CG_ID}
             cardgroupName="Test Cardgroup"
-            initialEdges={page1.edges}
-            initialPageInfo={page1.pageInfo}
-            initialTotalCount={page1.totalCount}
+            initialConnection={page1}
           />
         </UndoDeleteProvider>
       </MockedProvider>,

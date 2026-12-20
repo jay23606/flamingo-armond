@@ -12,9 +12,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 type Props = {
   /**
    * The user's current email address. Required — callers must pass the value
-   * or explicit null; never collapse to "". Per
-   * `docs/frontend/typescript-conventions.md` § "Required `string |
-   * null` over optional".
+   * or explicit null; never collapse to "".
    */
   currentEmail: string | null;
 };

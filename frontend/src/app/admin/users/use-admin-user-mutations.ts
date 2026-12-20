@@ -13,9 +13,8 @@ import { AdminDeleteUserMutation } from "./queries";
  * evicting the normalized entity. On failure it RE-THROWS the raw error:
  * `AdminUserProfileSheet`'s danger zone catches it and renders the reason via
  * `mutationAuthBanner`, so a typed-outcome shape would strip the error the sheet
- * needs. The cache-eviction half mirrors masters/cards/cardgroups — see
- * .claude/rules/pagination.md "Resolve an edge by node.id, never by edge.cursor"
- * and "Connection delete".
+ * needs. The cache-eviction half mirrors masters/cards/cardgroups. Edges are
+ * resolved by `node.id`, never `edge.cursor`. See .claude/rules/pagination.md.
  *
  * No `optimisticResponse`: a delete can fail with FORBIDDEN and Apollo does not
  * reliably roll back optimistic writes for typed GraphQL errors.

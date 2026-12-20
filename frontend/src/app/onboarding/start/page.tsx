@@ -28,7 +28,7 @@ export default async function OnboardingStartPage() {
     redirectIfAuthError(err, "/login");
     // err.message is omitted deliberately — gqlFetch error messages can carry
     // backend-echoed content; err.name is sufficient for triage. Same posture as
-    // catalog/page.tsx. See docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
+    // catalog/page.tsx.
     console.error(
       "[onboarding-start] gqlFetch failed:",
       err instanceof Error ? err.name : "unknown",

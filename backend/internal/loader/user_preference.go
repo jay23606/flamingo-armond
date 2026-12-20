@@ -22,14 +22,14 @@ type userPreferenceReader interface {
 // NewUserPreferenceLoader constructs a batched UserPreferenceLoader backed by
 // the given repository.
 func NewUserPreferenceLoader(repo userPreferenceReader) *UserPreferenceLoader {
-	return dataloader.NewBatchedLoader(userPreferenceBatchFunc(repo))
+	return newBatchedLoader(userPreferenceBatchFunc(repo))
 }
 
 func userPreferenceBatchFunc(repo userPreferenceReader) dataloader.BatchFunc[string, *domain.UserPreference] {
 	return func(ctx context.Context, keys []string) []*dataloader.Result[*domain.UserPreference] {
 		out := make([]*dataloader.Result[*domain.UserPreference], len(keys))
-		// Short-circuit the empty-slice case to avoid the GORM WHERE IN ()
-		// full-table scan bug documented in go-library-gotchas.md.
+		// Short-circuit the empty-slice case to avoid a full-table scan when
+		// GORM omits an empty IN clause.
 		if len(keys) == 0 {
 			return out
 		}

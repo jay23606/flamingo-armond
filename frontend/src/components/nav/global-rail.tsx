@@ -45,8 +45,7 @@ export function GlobalRail({ user, isAdmin }: GlobalRailProps) {
   const logout = useLogout();
 
   // Hover-flyout close timer. Use useRef (not useState) to avoid an async update
-  // dropping a pointerenter that arrives in the same frame as the timeout fires
-  // (same hazard documented in docs/pagination/intersection-observer-in-flight-guard.md).
+  // dropping a pointerenter that arrives in the same frame as the timeout fires.
   const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearHoverTimer = () => {
@@ -88,8 +87,7 @@ export function GlobalRail({ user, isAdmin }: GlobalRailProps) {
 
   // Admin fallback: light up Users when /admin/<unknown> falls through,
   // so the rail always points at a valid admin destination. Encoded with a
-  // literal-string discriminator on `item.href`, not a numeric index — see
-  // `docs/frontend/typescript-conventions.md` § "Positive allowlist".
+  // literal-string discriminator on `item.href`, not a numeric index.
   const matchedAnyAdmin = ADMIN_NAV_ITEMS.some((i) => matchesRoute(pathname, i.href));
   const fallbackToUsers = !matchedAnyAdmin && matchesRoute(pathname, "/admin");
 

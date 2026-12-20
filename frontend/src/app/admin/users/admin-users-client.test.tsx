@@ -97,7 +97,7 @@ const USER_2 = {
 
 // The backend emits opaque "v1:..." cursors (cursor.Encode(id)), never the raw
 // user id — fixtures mirror the encoder so a cursor-based match cannot pass on a
-// raw id (.claude/rules/pagination.md "Resolve an edge by node.id").
+// raw id (.claude/rules/pagination.md).
 function userEdge(user: typeof USER_1) {
   const { version: _version, ...rowUser } = user;
   return {
@@ -432,7 +432,7 @@ describe("<AdminUsersClient> edit-sheet lazy query", () => {
 });
 
 describe("<AdminUsersClient> fetchMore catch", () => {
-  // PII redaction contract — docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
+  // PII redaction contract.
   it("logs structured payload without err.message when fetchMore fails", async () => {
     const cache = new InMemoryCache();
     const page1Conn = makeConnection([USER_1, USER_2], true, 3);
@@ -462,8 +462,7 @@ describe("<AdminUsersClient> fetchMore catch", () => {
       },
     };
 
-    // Forwarding spy: do NOT call mockImplementation here — see
-    // docs/pagination/capture-mockedprovider-warn-leaks.md § "Spy stacking".
+    // Forwarding spy: do NOT call mockImplementation here.
     const consoleWarnSpy = vi.spyOn(console, "warn");
 
     renderWithIntl(

@@ -22,7 +22,6 @@
 -- after STEP 1 if the diagnostic does not match.
 --
 -- See also:
---   docs/backend.md  § "Migrations"
 --   docs/deployment.md  § "Operational gotchas"
 
 
@@ -35,8 +34,8 @@
 --   * `version` column data type is `bigint` so the new value below
 --     fits without overflow (20250101000000 > 2^31).
 -- If `dirty = true`, the failure is a mid-migration crash, not a
--- rename trap: stop and use `migrate force <version>` per
--- docs/backend.md § "Migrations".
+-- rename trap. Stop and follow the recovery procedure in
+-- docs/playbook-patterns.md under "Recovering from a dirty migration".
 
 SELECT * FROM public.schema_migrations;
 

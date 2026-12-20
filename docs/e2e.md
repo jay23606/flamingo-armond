@@ -39,7 +39,7 @@ GoTrue (the Supabase Auth server) stores emails in lowercase internally. Every c
 
 ### Seed helpers: insert, don't upsert, against tables without UNIQUE
 
-`frontend/e2e/_auth.ts` writes seed rows through the Supabase service-role client. `seedUser`, the role upsert, and the `user_roles` upsert all rely on UNIQUE columns that exist in the schema (`users.id` PK, `roles.name`, the `(user_id, role_id)` composite). `seedCardgroup` cannot follow the same template: `cardgroups` has no UNIQUE on `(owner_id, name)` (see `docs/backend-db.md` § "Postgres upsert: prerequisite UNIQUE / EXCLUSION constraint"), so `upsert(..., { onConflict: "owner_id,name" })` aborts every spec's `beforeAll` with `42P10` "no unique or exclusion constraint matching".
+`frontend/e2e/_auth.ts` writes seed rows through the Supabase service-role client. `seedUser`, the role upsert, and the `user_roles` upsert all rely on UNIQUE columns that exist in the schema (`users.id` PK, `roles.name`, the `(user_id, role_id)` composite). `seedCardgroup` cannot follow the same template: `cardgroups` has no UNIQUE on `(owner_id, name)`, so `upsert(..., { onConflict: "owner_id,name" })` aborts every spec's `beforeAll` with `42P10` "no unique or exclusion constraint matching".
 
 Each seed call site already randomises the natural key (e.g. `runId = randomUUID().slice(0, 8)` baked into the cardgroup name and card fronts), so a plain `insert` is enough. A duplicate that surfaces in CI is then a real test bug — leaked fixture data from a previous run, or two specs colliding on a key that ought to be unique per run — not a missing upsert. Before adding `upsert(..., { onConflict: ... })` to a new helper, confirm the conflict target is backed by a UNIQUE in the migrations; if it is not, choose `insert` and trust the randomised key.
 
@@ -76,15 +76,7 @@ To confirm that a swipe advanced to the next card, record the active card's `ari
 
 When a test asserts on side-effects of a fire-and-forget client-side mutation (e.g. `setLastViewedCardgroup` fired from a `useEffect` on `/learn` mount), do **not** rely on `page.waitForLoadState("networkidle")` to catch the request. `networkidle` fires after 500 ms of no network activity, which can elapse before Apollo's async cache write reaches the wire — the test then proceeds and asserts on a state that has not yet been persisted, hiding the regression.
 
-The deterministic alternative is `page.waitForResponse(...)` keyed on the GraphQL `operationName`:
-
-```ts
-await page.waitForResponse(
-  (res) =>
-    res.url().includes("/api/graphql") &&
-    res.request().postDataJSON()?.operationName === "SetLastViewedCardgroup",
-);
-```
+Use `page.waitForResponse` to match `/api/graphql` and the `SetLastViewedCardgroup` operation. Register the wait before triggering the request so a fast response cannot slip past it.
 
 Read `operationName` from the request body (`postDataJSON`) rather than matching on the URL or response headers — every GraphQL operation in this app POSTs to `/api/graphql`, so URL alone is not selective. `operationName` is the tightest cross-spec key and survives APQ-rewriting (the persisted-query wire format keeps `operationName` in the body even when the document is replaced by a hash). Reference: `frontend/e2e/returning-user-learn-redirect.spec.ts`.
 
@@ -94,13 +86,7 @@ Read `operationName` from the request body (`postDataJSON`) rather than matching
 
 ### Pin `toHaveCount(1)` after consolidating duplicate CTAs into a shell
 
-When a refactor unifies multiple CTAs into a single page-shell `primaryActions` slot — e.g. removing a populated-state footer link and a dashed empty-state CTA in favour of one shell-level "+ New cardgroup" link — the visible behaviour for a single test run is identical whether the shell renders one link or, by regression, the old extras come back alongside the new one. A `getByRole("link", { name: /New cardgroup/ }).toBeVisible()` assertion alone passes either way; the assertion that locks the consolidation in place is the count:
-
-```ts
-const newCardgroupLink = page.getByRole("link", { name: /New cardgroup/ });
-await expect(newCardgroupLink).toBeVisible();
-await expect(newCardgroupLink).toHaveCount(1); // exactly one "New cardgroup" CTA on the page
-```
+When a page consolidates duplicate actions into one shell-level `primaryActions` slot, assert that the action is visible and that exactly one matching control exists. This catches regressions that restore a footer link or empty-state CTA alongside the shell action.
 
 Run this assertion in BOTH the populated-state branch and the empty-state branch of the same listing page — the empty-state branch is where the old dashed CTA used to live and is the natural place a regression would resurface. Reference: `frontend/e2e/cardgroups-flow.spec.ts` (`empty state on /cardgroups shows the empty-state copy and primary action`).
 

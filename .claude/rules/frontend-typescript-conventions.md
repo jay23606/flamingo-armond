@@ -5,5 +5,5 @@ paths:
 
 # Frontend TypeScript conventions
 
-Chapter-level rules live in `docs/frontend/typescript-conventions/`. See its
-index at `docs/frontend/typescript-conventions.md`.
+- Use generated GraphQL types. Represent mutually exclusive outcomes with discriminated unions and narrow by explicit allowed values.
+- Use required nullable properties when callers must supply a value or explicitly clear it.

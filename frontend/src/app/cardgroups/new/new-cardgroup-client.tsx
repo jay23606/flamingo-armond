@@ -24,8 +24,7 @@ export function NewCardgroupClient({ showWelcome = false, returnTo }: NewCardgro
   // The hook owns the create mutation, outcome routing, and the structured
   // error state (validation / auth / limit / unexpected). Auth failures are
   // surfaced as a degraded banner with a <Link href="/login"> rather than a
-  // redirect — see .claude/rules/frontend-rsc-error-handling.md § "Mid-session
-  // UNAUTHENTICATED in a client component".
+  // redirect — see .claude/rules/frontend-rsc-error-handling.md.
   const { submit, loading, validationError, authError, limitError, unexpectedError } =
     useCreateCardgroupForm();
 
@@ -33,12 +32,9 @@ export function NewCardgroupClient({ showWelcome = false, returnTo }: NewCardgro
   // knows creation is blocked without a field-level error indicator.
   const formattedLimitError = limitError ? formatCardgroupLimit(t, limitError) : null;
 
-  // Degraded "Something went wrong" banner when the server returns a __typename
-  // the client was not regenerated against, or a null payload from a partial-
-  // response null bubble. A transport rejection ("rejected") stays silent — the
-  // IO hook already warned — to preserve the established full-page behavior.
-  const unexpectedPayloadError =
-    unexpectedError === "unexpected" ? tCommon("somethingWentWrong") : null;
+  // Anything the server did not explain: an unknown or empty payload
+  // ("unexpected") or a transport failure ("rejected").
+  const unexpectedMessage = unexpectedError ? tCommon("somethingWentWrong") : null;
 
   async function handleSubmit(values: { name: string }) {
     const outcome = await submit(values);
@@ -91,9 +87,9 @@ export function NewCardgroupClient({ showWelcome = false, returnTo }: NewCardgro
         </ErrorBanner>
       ) : null}
 
-      {unexpectedPayloadError ? (
+      {unexpectedMessage ? (
         <ErrorBanner className="mb-4" data-testid="cardgroup-new-unexpected-payload-error">
-          {unexpectedPayloadError}
+          {unexpectedMessage}
         </ErrorBanner>
       ) : null}
 
