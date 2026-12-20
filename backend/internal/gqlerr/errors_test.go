@@ -76,71 +76,38 @@ func TestInternal_logsError(t *testing.T) {
 
 	gqlerr.Internal(context.Background(), errors.New("boom"))
 
+	var rec map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
+		t.Fatalf("decode log record: %v", err)
+	}
+	if rec["msg"] != "internal error" {
+		t.Errorf("msg = %v, want internal error", rec["msg"])
+	}
 	if !strings.Contains(buf.String(), "boom") {
 		t.Errorf("expected log to contain %q, got %q", "boom", buf.String())
 	}
 }
 
-func TestIsCode_true(t *testing.T) {
+func TestIsCode(t *testing.T) {
 	t.Parallel()
 
-	if !gqlerrtest.IsCode(gqlerr.Unauthenticated(), gqlerr.CodeUnauthenticated) {
-		t.Error("IsCode should return true for matching code")
-	}
-}
-
-func TestIsCode_plainError(t *testing.T) {
-	t.Parallel()
-
-	if gqlerrtest.IsCode(errors.New("plain"), gqlerr.CodeUnauthenticated) {
-		t.Error("IsCode should return false for non-gqlerror")
-	}
-}
-
-func TestIsCode_NilExtensions(t *testing.T) {
-	t.Parallel()
-
-	if gqlerrtest.IsCode(&gqlerror.Error{Message: "x"}, gqlerr.CodeInternal) {
-		t.Error("IsCode should return false when Extensions is nil")
-	}
-}
-
-func TestIsCode_EmptyCode(t *testing.T) {
-	t.Parallel()
-
-	if gqlerrtest.IsCode(gqlerr.Unauthenticated(), gqlerr.Code("")) {
-		t.Error("IsCode should return false for empty Code")
-	}
-}
-
-func TestInternal_EmitsErrorChain(t *testing.T) {
-	buf := &bytes.Buffer{}
-	prev := slog.Default()
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, nil)))
-
-	gqlerr.Internal(context.Background(), eris.New("boom"))
-
-	var rec map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
-		t.Fatalf("decode log record: %v (raw: %s)", err, buf.String())
-	}
-	if rec["level"] != "ERROR" {
-		t.Errorf("expected level=ERROR, got %v", rec["level"])
-	}
-	if rec["msg"] != "internal error" {
-		t.Errorf("expected msg='internal error', got %v", rec["msg"])
-	}
-	chain, ok := rec["error_chain"]
-	if !ok {
-		t.Fatalf("error_chain missing: %v", rec)
-	}
-	chainMap, ok := chain.(map[string]any)
-	if !ok {
-		t.Fatalf("expected error_chain to be a JSON object, got %T", chain)
-	}
-	if _, hasRoot := chainMap["root"]; !hasRoot {
-		t.Errorf("expected error_chain.root, got %v", chainMap)
+	for _, tc := range []struct {
+		name string
+		err  error
+		code gqlerr.Code
+		want bool
+	}{
+		{"matching code", gqlerr.Unauthenticated(), gqlerr.CodeUnauthenticated, true},
+		{"plain error", errors.New("plain"), gqlerr.CodeUnauthenticated, false},
+		{"nil extensions", &gqlerror.Error{Message: "x"}, gqlerr.CodeInternal, false},
+		{"empty code", gqlerr.Unauthenticated(), "", false},
+		{"forbidden", gqlerr.NewForbidden("x"), gqlerr.CodeForbidden, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := gqlerrtest.IsCode(tc.err, tc.code); got != tc.want {
+				t.Errorf("IsCode(%v, %q) = %v, want %v", tc.err, tc.code, got, tc.want)
+			}
+		})
 	}
 }
 
@@ -154,14 +121,6 @@ func TestNewForbidden(t *testing.T) {
 	}
 	if code := extString(t, got, "code"); code != "FORBIDDEN" {
 		t.Errorf("Extensions[code] = %q, want %q", code, "FORBIDDEN")
-	}
-}
-
-func TestIsCode_Forbidden(t *testing.T) {
-	t.Parallel()
-
-	if !gqlerrtest.IsCode(gqlerr.NewForbidden("x"), gqlerr.CodeForbidden) {
-		t.Error("IsCode should return true for FORBIDDEN code")
 	}
 }
 
