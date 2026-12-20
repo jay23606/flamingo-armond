@@ -25,7 +25,6 @@ const CATALOG_CONNECTION_CONFIG = defineListConnectionConfig({
 export type MasterCatalogConnection = MasterCatalogQuery["masterCatalog"];
 
 export interface UseMasterCatalogConnectionInput extends UseSearchableConnectionInput {
-  /** Identifies the catalog page or the merge-from-catalog sheet in warnings. */
   logScope: string;
 }
 

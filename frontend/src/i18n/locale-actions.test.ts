@@ -2,8 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Locale } from "./config";
 import { setUserLocale } from "./locale-actions";
 
-// Shared cookie-store spy captured by vi.hoisted so the mock factory can
-// reference it (mirrors the pattern in lib/supabase/server.test.ts).
+// The mock factory needs the spy before module imports run.
 const mockCookieStore = vi.hoisted(() => ({
   set: vi.fn(),
 }));
@@ -25,10 +24,7 @@ describe("setUserLocale", () => {
     expect(mockCookieStore.set).toHaveBeenCalledWith(
       "NEXT_LOCALE",
       "ja",
-      // The cookie name, the one-year maxAge, the path, and SameSite=Lax are the
-      // integration contract with next-intl's request config + the persistence
-      // promise; pin them so a regression (e.g. maxAge dropping to one day, or
-      // SameSite drifting to "none") is caught.
+      // These attributes protect next-intl integration and the one-year persistence guarantee.
       expect.objectContaining({
         path: "/",
         maxAge: 60 * 60 * 24 * 365,

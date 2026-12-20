@@ -18,7 +18,6 @@ function flatten(
   return out;
 }
 
-/** Argument name -> the element types it appears as ("argument", "plural", "pound", "tag", ...). */
 function icuArguments(message: string): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   const add = (name: string, kind: string) => out.set(name, (out.get(name) ?? new Set()).add(kind));

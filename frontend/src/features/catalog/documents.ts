@@ -2,30 +2,13 @@ import { graphql } from "@/generated";
 import type { MasterCatalogQueryVariables } from "@/generated/graphql";
 import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 
-// Master catalog queries
-
-/**
- * Default variables for {@link MasterCatalogDocument}. Every read site — RSC
- * seed, client `useQuery`, and cache reads/writes — MUST use this object (or
- * spread from it) so Apollo's cache key is identical across all three.
- * Hard-coding `{ first: 20 }` in one place and `{ first: 20, search: null }` in
- * another silently splits the cache and makes the SSR seed dead code.
- */
+// Apollo uses different cache keys when search is omitted and when it is explicitly null.
 export const CATALOG_DEFAULT_VARS: MasterCatalogQueryVariables = {
   first: LIST_PAGE_SIZE,
   search: null,
 };
 
-/**
- * The `MasterCardgroup` field set shared by the catalog list row
- * ({@link CatalogListItem}), the onboarding chooser tile ({@link OnboardingDeckTile}),
- * and the merge-from-catalog sheet ({@link MergeFromCatalogSheet}).
- * `MasterCatalogQuery` (the /catalog list) and `OnboardingStartQuery` (the
- * /onboarding/start chooser) both spread this fragment. The merge sheet reads
- * the same `MasterCatalogQuery` via {@link useMasterCatalogConnection}, so all
- * three consumers share a single declared contract instead of hand-mirrored
- * node selections that can silently drift. Each consumer unmasks it via `useFragment`.
- */
+// A shared fragment prevents the node selections from drifting apart.
 export const CatalogDeckFieldsFragment = graphql(`
   fragment CatalogDeckFields on MasterCardgroup {
     id
@@ -64,8 +47,6 @@ export const MasterCatalogQuery = graphql(`
     }
   }
 `);
-
-// Master catalog mutations
 
 export const ImportMasterCardgroupMutation = graphql(`
   mutation ImportMasterCardgroup($masterCardgroupId: ID!) {

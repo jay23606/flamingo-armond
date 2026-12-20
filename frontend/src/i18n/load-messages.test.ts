@@ -10,18 +10,15 @@ describe("loadMessages", () => {
   });
 
   it("loads the requested locale catalog", async () => {
-    // Compare against the imported catalog rather than an inline literal, so the
-    // assertion carries no non-English copy (language-policy.md).
+    // language-policy.md restricts translated UI copy to the catalogs.
     expect(await loadMessages("ja")).toEqual(jaMessages);
   });
 
   it("falls back to the default catalog and logs when the requested catalog is missing", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    // A locale with no committed catalog — simulates "added to `locales`, forgot the json".
     const messages = await loadMessages("xx" as Locale);
 
-    // Falls back to the default (en) catalog, which is always present.
     expect(messages).toEqual(enMessages);
     expect(errorSpy).toHaveBeenCalled();
   });

@@ -16,10 +16,7 @@ import {
 } from "@/lib/cards/use-entity-card-add";
 import { CreateCardMutation, cardsDefaultVars, UpdateCardMutation } from "./documents";
 
-/**
- * Static add and overwrite configuration shared with `useCardMutations`. Keeping it at
- * module scope preserves its identity for memoization.
- */
+// Module scope keeps the config identity stable for memoized callbacks.
 export const CARD_ADD_CONFIG = {
   scope: "[useCardMutations]",
   ownerLogKey: "cardgroupId",
@@ -76,10 +73,6 @@ export const CARD_ADD_CONFIG = {
   UpdateCardMutationVariables
 >;
 
-/**
- * Add and overwrite hook for the Learn sheet and standalone add page. Seeds the
- * cardgroup's default-vars connection and omits delete and undo mutations.
- */
 export function useAddCardMutations() {
   return useEntityCardAdd(CARD_ADD_CONFIG, {});
 }

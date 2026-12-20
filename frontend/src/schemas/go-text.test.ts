@@ -38,7 +38,7 @@ describe("trimLikeGo", () => {
     expect(trimLikeGo(" a b ")).toBe("a b");
   });
 
-  // A backtracking edge regex takes tens of seconds here and trips the test timeout.
+  // A backtracking trim regex would time out on this input.
   it("trims a long interior whitespace run in linear time", () => {
     const s = `a${" ".repeat(300_000)}b`;
     expect(trimLikeGo(` ${s} `)).toBe(s);

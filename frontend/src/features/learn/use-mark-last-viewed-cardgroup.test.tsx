@@ -54,7 +54,7 @@ describe("useMarkLastViewedCardgroup", () => {
 
   beforeEach(() => {
     leakSpy = installApolloMockLeakSpy({ operationNames: ["SetLastViewedCardgroup"] });
-    // Forward warnings to the leak spy so unmatched requests still fail the test.
+    // Unmatched requests must still fail the test.
     consoleWarnSpy = vi.spyOn(console, "warn");
   });
 

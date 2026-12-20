@@ -7,10 +7,8 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  // File-level parallelism only: `fullyParallel: false` above keeps each file's
-  // tests sequential, which the `test.describe.serial` files and the
-  // `beforeAll`-seeded fixtures rely on. 2 rather than 4 because the runner also
-  // hosts postgres, the Next server and the Go backend.
+  // Fixtures seeded in beforeAll rely on sequential tests within each file.
+  // The CI runner also hosts PostgreSQL, Next.js and the Go backend.
   workers: process.env.CI ? 2 : undefined,
   reporter: process.env.CI ? [["html"], ["github"], ["list"]] : [["html"], ["list"]],
   use: {
@@ -21,13 +19,8 @@ export default defineConfig({
     screenshot: "only-on-failure",
     video: "retain-on-failure",
   },
-  // webServer serves a production build so tests exercise the same code path as
-  // production. On CI that build is a background workflow step overlapping
-  // `supabase start`, so webServer only starts it; locally webServer builds first.
-  // `reuseExistingServer: !process.env.CI` lets a developer running `next dev` on
-  // :3000 skip both. The `env` block falls back from NEXT_PUBLIC_SUPABASE_* to
-  // E2E_SUPABASE_* so a CI runner exporting only the E2E_* form still satisfies
-  // @t3-oss/env-nextjs build-time validation.
+  // CI builds the app while Supabase starts.
+  // CI may expose only E2E_SUPABASE_* variables, but build validation requires NEXT_PUBLIC_SUPABASE_*.
   webServer: {
     command: process.env.CI
       ? "pnpm --filter frontend start"

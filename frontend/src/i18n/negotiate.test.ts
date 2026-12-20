@@ -18,14 +18,12 @@ describe("negotiateLocale", () => {
 
   it("drops tags explicitly rejected with q=0 (RFC 7231)", () => {
     expect(negotiateLocale("ja;q=0,en;q=0.1")).toBe("en");
-    // ja rejected and no other supported tag -> default.
     expect(negotiateLocale("ja;q=0")).toBe("en");
   });
 
   it("breaks q-ties by source order (stable sort)", () => {
     expect(negotiateLocale("ja;q=0.5,en;q=0.5")).toBe("ja");
     expect(negotiateLocale("en;q=0.5,ja;q=0.5")).toBe("en");
-    // Implicit q=1 on both -> first listed wins.
     expect(negotiateLocale("ja,en")).toBe("ja");
   });
 
@@ -45,7 +43,7 @@ describe("resolveLocale", () => {
   it("falls through to Accept-Language when the cookie is absent or unsupported", () => {
     expect(resolveLocale(undefined, "ja")).toBe("ja");
     expect(resolveLocale(null, "ja")).toBe("ja");
-    expect(resolveLocale("fr", "ja")).toBe("ja"); // unsupported cookie ignored
+    expect(resolveLocale("fr", "ja")).toBe("ja");
     expect(resolveLocale("", "en")).toBe("en");
   });
 

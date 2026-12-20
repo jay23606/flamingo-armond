@@ -3,7 +3,6 @@ import { hasVisibleText, isStorableText, trimLikeGo } from "./go-text";
 import { graphemeCount } from "./grapheme";
 import { CARDGROUP_NAME_MAX } from "./limits";
 
-// Mirrors NewCardgroupInput / UpdateCardgroupInput in schema/schema.graphql.
 const cardgroupNameSchema = z
   .string()
   .overwrite(trimLikeGo)

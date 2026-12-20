@@ -4,9 +4,7 @@ async function loadEnvFresh(): Promise<typeof import("./env")> {
   return import("./env");
 }
 
-// The guard and the Preview backfill read raw process.env, which
-// emptyStringAsUndefined never normalises, so an empty string and an absent key
-// (stubEnv with undefined deletes it) are distinct inputs to pin.
+// emptyStringAsUndefined does not normalize the raw process.env values read by the guard and preview fallback.
 const UNSET_FORMS = [
   ["an empty string", ""],
   ["absent", undefined],

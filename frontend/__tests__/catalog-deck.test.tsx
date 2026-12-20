@@ -1,19 +1,4 @@
 // @vitest-environment happy-dom
-/**
- * Broad page-level integration tests for the public catalog deck-detail page
- * (`/catalog/[id]`).
- *
- * Scope: the RSC `CatalogDeckContent` rendered end-to-end through the real
- * CatalogDeckClient + CatalogDeckHeader + ReadOnlyCardRow stack inside a
- * MockedProvider. The `gqlFetch` boundary (SSR seed) is mocked; the client-side
- * Apollo layer seeds itself from the SSR props during render, so the card list
- * renders immediately.
- *
- * NOT covered here (owned by narrow tests):
- *   - IntersectionObserver pagination / search debounce → catalog-deck-client.test.tsx
- *   - Import success / error / in-flight branches        → catalog-deck-client.test.tsx
- *   - Badge / description rendering                       → catalog-deck-header.test.tsx
- */
 
 import { InMemoryCache } from "@apollo/client";
 import { MockedProvider } from "@apollo/client/testing/react";
@@ -111,8 +96,6 @@ const POPULATED = connectionResponse([
 ]);
 const EMPTY = connectionResponse([]);
 
-// CatalogDeckContent runs Promise.all([deck, cards]) — the deck fetch is issued
-// first, so its mock value is consumed first.
 function mockDeckPageGql(
   deck: typeof DECK_RESPONSE | { masterCardgroup: null },
   cards: ReturnType<typeof connectionResponse>,
@@ -229,16 +212,12 @@ describe("CatalogDeckPage — broad integration (RSC + deck-detail screen)", () 
     const networkErr = new Error("network failure");
     vi.mocked(gqlFetch).mockRejectedValue(networkErr);
 
-    // Neither notFound() nor redirect() — the error propagates unchanged.
     await expect(CatalogDeckContent({ id: DECK_ID })).rejects.toBe(networkErr);
     expect(notFound).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
   });
 
   it("throws (not notFound) when masterCardsConnection is null — partial-response null bubble", async () => {
-    // The deck resolves fine, but the cards connection comes back null (a partial
-    // response delivers the schema-non-null field as null). The guard must throw
-    // to the error boundary, not silently render a blank list or call notFound().
     vi.mocked(gqlFetch)
       .mockResolvedValueOnce(DECK_RESPONSE as never)
       .mockResolvedValueOnce({ masterCardsConnection: null } as never);

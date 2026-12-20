@@ -13,12 +13,6 @@ import {
   installApolloMockLeakSpy,
 } from "./utils/mock-apollo-paginated";
 
-// ---------------------------------------------------------------------------
-// Next.js stubs. usePathname drives the real useSheetSearchParam URL state —
-// the broad test exercises the real sheet hook, unlike the narrow co-located
-// test which mocks useSheetSearchParam entirely.
-// ---------------------------------------------------------------------------
-
 const mockPush = vi.fn();
 
 vi.mock("next/navigation", () => ({
@@ -63,15 +57,7 @@ vi.mock("next/image", () => ({
   ),
 }));
 
-// Toasts are fired by the create/update/delete paths the broad test does not
-// exercise; stub them so the row/list mutations never reach the real sonner.
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-
-// ---------------------------------------------------------------------------
-// Data fixtures — inlined (no fixtures/masters.ts). Master GraphQL typenames:
-// node MasterCardgroup, edge MasterCatalogEdge, connection MasterCatalogConnection.
-// A node selects every field AdminMastersQuery requests.
-// ---------------------------------------------------------------------------
 
 type MasterNode = {
   __typename: "MasterCardgroup";
@@ -146,15 +132,9 @@ function makeNextPage(masters: MasterNode[]) {
   return page;
 }
 
-// The component's useQuery always sends first.
 const BASE_VARS = {
   first: LIST_PAGE_SIZE,
 };
-
-// ---------------------------------------------------------------------------
-// IntersectionObserver mock — captures each callback so the test can fire the
-// most-recently-created observer (the component recreates it on render).
-// ---------------------------------------------------------------------------
 
 let ioCallbacks: IntersectionObserverCallback[] = [];
 
@@ -180,10 +160,6 @@ function fireIntersect() {
   cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
 }
 
-// ---------------------------------------------------------------------------
-// Leak spy + lifecycle.
-// ---------------------------------------------------------------------------
-
 let leak: ApolloMockLeakSpyResult;
 
 beforeEach(() => {
@@ -202,13 +178,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("AdminMastersClient (broad page test)", () => {
-  // T1: Initial list render — several master nodes render and the list container is present.
-  // Each row is now a Link to /admin/masters/<id>/edit (no edit sheet).
   test("renders the master rows and the list container after the initial query", async () => {
     const masters = Array.from({ length: 3 }, (_, i) => makeMaster(i + 1));
     const connection = makeConnection(masters, false);
@@ -236,26 +206,20 @@ describe("AdminMastersClient (broad page test)", () => {
       </MockedProvider>,
     );
 
-    // Rows visible.
     expect(await screen.findByText("Deck m-1")).toBeInTheDocument();
     expect(screen.getByText("Deck m-2")).toBeInTheDocument();
     expect(screen.getByText("Deck m-3")).toBeInTheDocument();
 
-    // List container rendered.
     expect(screen.getByTestId("admin-masters-list")).toBeInTheDocument();
 
-    // totalCount shown as the "N total" pill label.
     expect(screen.getByText("3 total")).toBeInTheDocument();
 
-    // Each row links to the edit page — no edit sheet.
     expect(screen.getByRole("link", { name: /edit deck m-1/i })).toHaveAttribute(
       "href",
       expect.stringMatching(/^\/admin\/masters\/.+\/edit$/),
     );
   });
 
-  // T2: Debounced search — typing into the search input issues a second query
-  // with search:"ali" after the 300ms debounce, and the filtered result renders.
   test('search input debounces 300ms then refetches AdminMasters with search "ali"', async () => {
     const user = userEvent.setup({ delay: null });
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -303,25 +267,19 @@ describe("AdminMastersClient (broad page test)", () => {
 
     const searchInput = screen.getByRole("searchbox", { name: /search masters/i });
 
-    // Three keystrokes; each resets the debounce timer.
     await user.type(searchInput, "ali");
 
-    // Advance past the 300ms debounce window.
     vi.advanceTimersByTime(300);
 
-    // Restore real timers before waiting for DOM updates.
     vi.useRealTimers();
 
     await waitFor(() => {
       expect(screen.getByText("Alpha Deck")).toBeInTheDocument();
     });
 
-    // Exactly one search query — not one per keystroke.
     expect(searchQueryCalls).toBe(1);
   });
 
-  // T3: Infinite-scroll pagination — first page hasNextPage:true; firing the
-  // IntersectionObserver triggers a fetchMore with after:<endCursor>; appended rows render.
   test("IntersectionObserver triggers fetchMore and appends the next page", async () => {
     const firstBatch = Array.from({ length: 20 }, (_, i) => makeMaster(i + 1));
     const secondBatch = Array.from({ length: 20 }, (_, i) => makeMaster(i + 21));
@@ -366,8 +324,6 @@ describe("AdminMastersClient (broad page test)", () => {
 
     expect(await screen.findByText("Deck m-1")).toBeInTheDocument();
 
-    // Fire the observer twice synchronously — the in-flight ref guard collapses
-    // the pair into a single fetchMore.
     fireIntersect();
     fireIntersect();
 
@@ -375,13 +331,10 @@ describe("AdminMastersClient (broad page test)", () => {
       expect(screen.getByText("Deck m-21")).toBeInTheDocument();
     });
 
-    // The first batch is still present (appended, not replaced).
     expect(screen.getByText("Deck m-1")).toBeInTheDocument();
     expect(nextPageCalls).toBe(1);
   });
 
-  // T4: fetchMore error + retry — the first fetchMore errors, the error banner
-  // appears, and clicking Retry re-issues the request and recovers.
   test("fetchMore error shows the banner and Retry re-issues the request", async () => {
     const user = userEvent.setup({ delay: null });
     const firstBatch = Array.from({ length: 20 }, (_, i) => makeMaster(i + 1));
@@ -412,12 +365,10 @@ describe("AdminMastersClient (broad page test)", () => {
         },
         result: { data: { adminMasters: makeConnection(firstBatch, true) } },
       },
-      // First fetchMore fails.
       {
         request: { query: AdminMastersDocument, variables: fetchMoreVars },
         result: failResult,
       },
-      // After Retry, the next fetchMore succeeds.
       {
         request: { query: AdminMastersDocument, variables: fetchMoreVars },
         result: successResult,
@@ -439,21 +390,17 @@ describe("AdminMastersClient (broad page test)", () => {
 
     expect(await screen.findByText("Deck m-1")).toBeInTheDocument();
 
-    // Fire the observer — the first fetchMore fails and the banner appears.
     fireIntersect();
 
     const banner = await screen.findByTestId("admin-masters-fetch-more-error");
     expect(banner).toBeInTheDocument();
     expect(fetchMoreCallCount).toBe(1);
 
-    // While the error banner is present, firing the observer again must NOT
-    // issue a fetchMore (the IO loop is halted).
     fireIntersect();
     fireIntersect();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fetchMoreCallCount).toBe(1);
 
-    // Click Retry — the banner clears and the second (success) request fires.
     await user.click(screen.getByRole("button", { name: /retry/i }));
 
     await waitFor(() => {
@@ -464,7 +411,6 @@ describe("AdminMastersClient (broad page test)", () => {
     expect(fetchMoreCallCount).toBe(2);
   });
 
-  // T5: Empty state — an empty connection renders the empty-state copy and hides the list.
   test("renders empty-state copy when the connection has no edges", async () => {
     const connection = makeConnection([], false);
 
@@ -496,9 +442,6 @@ describe("AdminMastersClient (broad page test)", () => {
     expect(screen.queryByTestId("admin-masters-list")).not.toBeInTheDocument();
   });
 
-  // T6: Empty state reached through the network. AdminMastersPage renders
-  // <AdminMastersClient /> without seed data, so a first visit resolves the
-  // initial AdminMasters query over the network; T5 starts from a warm cache.
   test("renders empty-state copy when the initial network load returns no edges", async () => {
     const connection = makeConnection([], false);
 

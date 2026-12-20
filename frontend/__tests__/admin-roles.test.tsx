@@ -1,49 +1,22 @@
 // @vitest-environment happy-dom
-/**
- * Broad page-level tests for /admin/roles (AdminRolesPage RSC).
- *
- * Scope: SSR-seed rendering, empty-seed path, gqlFetch error branches
- * (auth-code redirect vs. redacted-log-and-rethrow), and system-role presence
- * in the rendered list.
- *
- * NOT covered here (owned by src/app/admin/roles/admin-roles-client.test.tsx):
- *   - Create / update / delete mutation flows.
- *   - System-role Edit/Delete disabled state.
- *   - Mutation error banners and field-level errors.
- *
- * NOT covered here (owned by src/app/admin/layout.test.tsx):
- *   - Admin gate (x-auth-status header check, role check, redirect behaviour).
- */
 
-// ---------------------------------------------------------------------------
-// Module mocks — hoisted by Vitest before imports
-// ---------------------------------------------------------------------------
-
-// redirect() throws with this prefix so RSC tests can assert the target path,
-// mirroring how Next.js's server runtime aborts the render on redirect.
 const REDIRECT_PREFIX = "REDIRECT:";
 
 vi.mock("@/lib/apollo/server", () => ({
   gqlFetch: vi.fn(),
 }));
 
-// AdminRolesClient uses Apollo mutations via useMutation; stub the provider so
-// the client component mounts without a real Apollo client in scope.
 vi.mock("@apollo/client/react", () => ({
   useLazyQuery: vi.fn(() => [vi.fn(), { data: null, error: null, loading: false }]),
   useMutation: vi.fn(() => [vi.fn(), { error: null, loading: false, reset: vi.fn() }]),
 }));
 
-// useUndoDelete requires <UndoDeleteProvider> in the tree; stub the hook so
-// the RSC-rendered tree mounts without a real provider.
 vi.mock("@/lib/undo-delete", () => ({
   useUndoDelete: vi.fn(() => ({ scheduleDelete: vi.fn() })),
   UndoDeleteProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-// redirect throws so the page's catch-block redirect aborts the render like
-// Next.js does. usePathname / useRouter / useSearchParams are consumed by
-// UndoDeleteProvider (flush-on-navigation) in the SSR-seed render tests.
+// Next.js redirects abort rendering by throwing.
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((path: string) => {
     throw new Error(`${REDIRECT_PREFIX}${path}`);
@@ -53,20 +26,12 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(""),
 }));
 
-// ---------------------------------------------------------------------------
-// Imports — after vi.mock declarations
-// ---------------------------------------------------------------------------
-
 import { screen } from "@testing-library/react";
 import { redirect } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminRolesPage from "@/app/admin/roles/page";
 import { gqlFetch } from "@/lib/apollo/server";
 import { renderWithIntl } from "@/test/render-with-intl";
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 type RoleStub = { __typename: "Role"; id: string; name: string };
 
@@ -82,17 +47,9 @@ function mockGqlFetchError(err: Error): void {
   vi.mocked(gqlFetch).mockRejectedValue(err);
 }
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
 const ADMIN_ROLE = makeRole("role-admin", "admin");
 const GENERAL_ROLE = makeRole("role-general", "general");
 const EDITOR_ROLE = makeRole("role-editor", "editor");
-
-// ---------------------------------------------------------------------------
-// Lifecycle
-// ---------------------------------------------------------------------------
 
 let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
 
@@ -106,15 +63,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("AdminRolesPage (page-level SSR seed)", () => {
-  // -------------------------------------------------------------------------
-  // 1. SSR seed: 3 roles → all shown in the rendered list
-  // -------------------------------------------------------------------------
-
   it("renders all three role names seeded via gqlFetch", async () => {
     mockRoles([ADMIN_ROLE, GENERAL_ROLE, EDITOR_ROLE]);
 
@@ -128,15 +77,10 @@ describe("AdminRolesPage (page-level SSR seed)", () => {
     expect(textContent).toContain("general");
     expect(textContent).toContain("editor");
 
-    // Each role gets its own list-item by id
     expect(screen.getByTestId("admin-role-row-role-admin")).toBeInTheDocument();
     expect(screen.getByTestId("admin-role-row-role-general")).toBeInTheDocument();
     expect(screen.getByTestId("admin-role-row-role-editor")).toBeInTheDocument();
   });
-
-  // -------------------------------------------------------------------------
-  // 2. Empty seed: zero roles — no role rows, but the New role CTA exists
-  // -------------------------------------------------------------------------
 
   it("renders no role rows when gqlFetch returns an empty list", async () => {
     mockRoles([]);
@@ -144,20 +88,13 @@ describe("AdminRolesPage (page-level SSR seed)", () => {
     const tree = await AdminRolesPage();
     renderWithIntl(tree as React.ReactElement);
 
-    // No role-name spans
     expect(screen.queryAllByTestId("admin-role-name")).toHaveLength(0);
 
-    // The empty-state container is shown instead of the list.
     expect(screen.getByTestId("admin-roles-empty")).toBeInTheDocument();
     expect(screen.queryByTestId("admin-roles-list")).toBeNull();
 
-    // The top-right "New role" CTA is always present.
     expect(screen.getByTestId("admin-roles-new-btn")).toBeInTheDocument();
   });
-
-  // -------------------------------------------------------------------------
-  // 3. gqlFetch error branches — auth codes redirect, others log + rethrow
-  // -------------------------------------------------------------------------
 
   it("propagates a non-auth gqlFetch error and logs a redacted, scoped error", async () => {
     const networkErr = new Error("network failure");
@@ -166,7 +103,7 @@ describe("AdminRolesPage (page-level SSR seed)", () => {
     await expect(AdminRolesPage()).rejects.toBe(networkErr);
 
     expect(redirect).not.toHaveBeenCalled();
-    // PII redaction: only the error name is logged, never the message/object.
+    // Error messages and objects may contain PII.
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("[admin/roles]"), {
       name: "Error",
     });
@@ -180,7 +117,6 @@ describe("AdminRolesPage (page-level SSR seed)", () => {
     await expect(AdminRolesPage()).rejects.toThrow(`${REDIRECT_PREFIX}/`);
 
     expect(redirect).toHaveBeenCalledWith("/");
-    // The redirect path swallows the error cleanly — no error log.
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 

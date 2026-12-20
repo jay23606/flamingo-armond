@@ -8,7 +8,6 @@ export interface UseBulkSelectionResult<TId extends PropertyKey> {
   count: number;
 }
 
-/** Generic Set-of-IDs selection hook (Set<TId> with toggle/clear/has/count). */
 export function useBulkSelection<TId extends PropertyKey = string>(): UseBulkSelectionResult<TId> {
   const [selectedIds, setSelectedIds] = useState<Set<TId>>(new Set());
 

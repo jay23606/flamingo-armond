@@ -1,9 +1,4 @@
-/**
- * Shared cardgroup and card fixtures for broad page-level tests.
- *
- * All IDs are deterministic strings and all timestamps are fixed ISO strings
- * so snapshot assertions remain stable across runs.
- */
+// Fixed IDs and timestamps keep snapshots stable across runs.
 
 import type { Card, CardConnection, CardEdge, Cardgroup, PageInfo } from "@/generated/base-types";
 
@@ -13,11 +8,6 @@ const userCardState = (due: string) => ({
   state: 0,
 });
 
-// ---------------------------------------------------------------------------
-// Cardgroup fixture
-// ---------------------------------------------------------------------------
-
-/** A single baseline cardgroup. */
 const cardgroupFixture: Cardgroup = {
   __typename: "Cardgroup",
   id: "cardgroup-001",
@@ -25,14 +15,7 @@ const cardgroupFixture: Cardgroup = {
   updatedAt: "2026-01-15T00:00:00Z",
 };
 
-// ---------------------------------------------------------------------------
-// Card fixtures
-// ---------------------------------------------------------------------------
-
-/**
- * A list of 5 cards that belong to `cardgroupFixture`.
- * IDs are zero-padded to three digits so lexicographic and numeric order match.
- */
+// Zero padding keeps lexicographic and numeric ID order aligned.
 export const cardsFixture: Card[] = [
   {
     __typename: "Card",
@@ -86,21 +69,7 @@ export const cardsFixture: Card[] = [
   },
 ];
 
-// ---------------------------------------------------------------------------
-// Connection builder
-// ---------------------------------------------------------------------------
-
-/**
- * Constructs a CardConnection in the Relay Connection shape consumed by the
- * `CardsByCardgroupConnection` query.
- *
- * The `cursor` for each edge equals the card ID (matching the server
- * implementation documented in the pagination rules).
- *
- * @param cards      Cards to include as edges.
- * @param hasNextPage Whether the server has more rows after this page.
- * @param totalCount  Total card count in the cardgroup (independent of the page window).
- */
+// The server uses card IDs as edge cursors.
 export function cardsConnectionFixture(
   cards: Card[],
   hasNextPage: boolean,

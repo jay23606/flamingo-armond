@@ -10,10 +10,6 @@ import { AdminRolesDocument, AdminUsersDocument } from "@/generated/graphql";
 import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-// ---------------------------------------------------------------------------
-// Next.js stubs
-// ---------------------------------------------------------------------------
-
 const mockPush = vi.fn();
 
 vi.mock("next/navigation", () => ({
@@ -57,10 +53,6 @@ vi.mock("next/image", () => ({
     <img src={src} alt={alt} width={width} height={height} {...rest} />
   ),
 }));
-
-// ---------------------------------------------------------------------------
-// Data fixtures
-// ---------------------------------------------------------------------------
 
 type UserNode = {
   __typename: "User";
@@ -141,10 +133,6 @@ function makeNextPage(users: UserNode[]) {
   return page;
 }
 
-// ---------------------------------------------------------------------------
-// IntersectionObserver mock (mirrors cards-pagination.test.tsx verbatim)
-// ---------------------------------------------------------------------------
-
 let ioCallbacks: IntersectionObserverCallback[] = [];
 
 class FakeIntersectionObserver {
@@ -169,10 +157,6 @@ function fireIntersect() {
   cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
 }
 
-// ---------------------------------------------------------------------------
-// console spy helpers
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   ioCallbacks = [];
   mockPush.mockReset();
@@ -187,12 +171,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("AdminUsersClient", () => {
-  // T1: Initial render — edges, display names, edit affordances, and totalCount shown.
   test("renders edges with display name and edit affordances and shows totalCount", async () => {
     const users = Array.from({ length: 3 }, (_, i) => makeUser(i + 1));
     const connection = makeConnection(users, false);
@@ -221,20 +200,16 @@ describe("AdminUsersClient", () => {
       </MockedProvider>,
     );
 
-    // Display names visible.
     expect(await screen.findByText("User 1")).toBeInTheDocument();
     expect(screen.getByText("User 2")).toBeInTheDocument();
     expect(screen.getByText("User 3")).toBeInTheDocument();
 
-    // Inline role toggles moved into the edit sheet.
     expect(screen.queryByRole("checkbox", { name: "general" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /edit user/i })).toHaveLength(3);
 
-    // totalCount shown as the "N total" pill label.
     expect(screen.getByText("3 total")).toBeInTheDocument();
   });
 
-  // T2: Debounced search — typing "ali" issues ONE query with search:"ali" after 300ms.
   test('debounced search issues AdminUsersDocument exactly once with search "ali" after 300ms', async () => {
     const user = userEvent.setup({ delay: null });
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -289,29 +264,23 @@ describe("AdminUsersClient", () => {
       </MockedProvider>,
     );
 
-    // Initial render present.
     expect(await screen.findByText("User 1")).toBeInTheDocument();
 
     const searchInput = screen.getByRole("searchbox", { name: /search users/i });
 
-    // Type "ali" — three keystrokes, each resets the debounce timer.
     await user.type(searchInput, "ali");
 
-    // Advance past the debounce window.
     vi.advanceTimersByTime(300);
 
-    // Restore real timers before waiting for DOM updates.
     vi.useRealTimers();
 
     await waitFor(() => {
       expect(screen.getByText("Alice")).toBeInTheDocument();
     });
 
-    // The query must have fired exactly once — not once per keystroke.
     expect(searchQueryCalls).toBe(1);
   });
 
-  // T4: fetchMoreError halts the IO loop; Retry clears the banner and re-issues.
   test("fetchMoreError stops the IO loop and Retry re-issues the request", async () => {
     const user = userEvent.setup({ delay: null });
     const firstBatch = Array.from({ length: 20 }, (_, i) => makeUser(i + 1));
@@ -348,7 +317,6 @@ describe("AdminUsersClient", () => {
         },
         result: { data: { users: makeConnection(firstBatch, true) } },
       },
-      // First fetchMore fails.
       {
         request: {
           query: AdminUsersDocument,
@@ -356,7 +324,6 @@ describe("AdminUsersClient", () => {
         },
         result: failResult,
       },
-      // After Retry, the next fetchMore succeeds.
       {
         request: {
           query: AdminUsersDocument,
@@ -381,20 +348,17 @@ describe("AdminUsersClient", () => {
 
     expect(await screen.findByText("User 1")).toBeInTheDocument();
 
-    // Trigger the observer — first fetchMore fails.
     fireIntersect();
 
     const banner = await screen.findByTestId("admin-users-fetch-more-error");
     expect(banner).toBeInTheDocument();
     expect(fetchMoreCallCount).toBe(1);
 
-    // While the error banner is present, firing the observer again must NOT issue fetchMore.
     fireIntersect();
     fireIntersect();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fetchMoreCallCount).toBe(1);
 
-    // Click Retry — the banner clears and the second request (success) fires.
     await user.click(screen.getByRole("button", { name: /retry/i }));
 
     await waitFor(() => {
@@ -402,19 +366,14 @@ describe("AdminUsersClient", () => {
     });
 
     expect(screen.queryByTestId("admin-users-fetch-more-error")).not.toBeInTheDocument();
-    // fetchMoreCallCount is now 2 (1 fail + 1 success via Retry).
     expect(fetchMoreCallCount).toBe(2);
   });
 
-  // T6: NetworkStatus.fetchMore indicator — "Loading more" shown while in-flight, cleared on resolve.
-  // Uses the named NetworkStatus.fetchMore enum (value 3) rather than a magic number.
   test("shows loading-more indicator while fetchMore is in flight using named NetworkStatus.fetchMore", async () => {
     const firstBatch = Array.from({ length: 20 }, (_, i) => makeUser(i + 1));
     const secondBatch = Array.from({ length: 20 }, (_, i) => makeUser(i + 21));
     const endCursor = `user-${firstBatch.length}`;
 
-    // Explicit assertion that the named enum matches the expected value —
-    // guards against magic-number drift without coupling to the number itself.
     expect(NetworkStatus.fetchMore).toBe(3);
 
     const mocks = [
@@ -426,7 +385,7 @@ describe("AdminUsersClient", () => {
         },
         result: { data: { users: makeConnection(firstBatch, true) } },
       },
-      // A 200ms delay keeps the fetchMore in-flight long enough for the indicator check.
+      // Keep the request pending long enough to check the loading indicator.
       {
         request: {
           query: AdminUsersDocument,
@@ -457,14 +416,11 @@ describe("AdminUsersClient", () => {
 
     expect(await screen.findByText("User 1")).toBeInTheDocument();
 
-    // Trigger the observer — fetchMore is now in-flight (delayed 200ms).
     fireIntersect();
 
-    // The "Loading more users..." indicator must appear while the request is in-flight.
     const indicator = await screen.findByTestId("admin-users-loading-more");
     expect(indicator).toBeInTheDocument();
 
-    // After the delay resolves, the indicator must disappear and the second batch renders.
     await waitFor(
       () => {
         expect(screen.queryByTestId("admin-users-loading-more")).not.toBeInTheDocument();
@@ -475,7 +431,6 @@ describe("AdminUsersClient", () => {
     expect(screen.getByText("User 21")).toBeInTheDocument();
   });
 
-  // T7: FORBIDDEN query error — non-retry permission banner; no Retry button.
   test("renders permission-denied banner without Retry when AdminUsers returns FORBIDDEN", async () => {
     const mocks = [
       ADMIN_ROLES_MOCK,
@@ -500,16 +455,14 @@ describe("AdminUsersClient", () => {
       </MockedProvider>,
     );
 
-    // The permission-denied banner must appear.
     const banner = await screen.findByTestId("admin-users-query-error");
     expect(banner).toBeInTheDocument();
     expect(banner).toHaveTextContent("You do not have permission to view this page.");
 
-    // No Retry button — re-issuing the same query would fail again.
+    // Retrying the same request would fail again.
     expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
   });
 
-  // T9: An empty connection (edges = []) renders the "No users found." empty-state copy and hides the user list container.
   test("renders empty-state copy when the connection has no edges", async () => {
     const connection = makeConnection([], false);
     const cache = new InMemoryCache();

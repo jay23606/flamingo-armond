@@ -5,7 +5,6 @@ import { useHeaderTakeoverSearch } from "./use-header-takeover-search";
 
 type SearchStateDetail = { active: boolean; visible: boolean };
 
-// Capture every flamingo:search-state detail the hook dispatches.
 function listenSearchState() {
   const calls: SearchStateDetail[] = [];
   function onState(e: Event) {

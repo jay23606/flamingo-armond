@@ -1,11 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Table test for the (feAuth, beAuth) redirect chain across HomePage, LoginPage
-// and /auth/verify-session: every combination must terminate within MAX_HOPS,
-// including a locally-valid token the backend rejects (deleted account) and
-// non-auth backend failures, which must end in HomePage's throw (error.tsx).
-
 const state = vi.hoisted(() => ({
   feAuth: "anonymous" as "authenticated" | "anonymous",
   beAuth: "ok" as "ok" | "UNAUTHENTICATED" | "FORBIDDEN" | "HTTP_401",
@@ -52,7 +47,7 @@ vi.mock("next-intl/server", () => ({
   getLocale: vi.fn(async () => "en"),
 }));
 
-// Client components are irrelevant to routing; keep the Supabase browser client out.
+// Keep the Supabase browser client out of routing tests.
 vi.mock("@/app/login/login-button", () => ({ LoginButton: () => null }));
 vi.mock("@/app/login/in-app-browser-guard", () => ({ InAppBrowserGuard: () => null }));
 
@@ -73,7 +68,6 @@ type Termination = "login-rendered" | "app-surface" | "thrown" | "no-termination
 
 class UnexpectedRender extends Error {}
 
-/** Visits one path and returns the next path, RENDERED when the page draws, or THROWN when HomePage throws into error.tsx. */
 async function visit(path: string): Promise<string | typeof RENDERED | typeof THROWN> {
   const url = new URL(path, ORIGIN);
   try {
