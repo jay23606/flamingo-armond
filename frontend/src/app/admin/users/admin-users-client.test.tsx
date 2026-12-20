@@ -15,13 +15,13 @@ import {
   AdminUserDocument,
   AdminUsersDocument,
 } from "@/generated/graphql";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
   type ApolloMockLeakSpyResult,
   installApolloMockLeakSpy,
 } from "../../../../__tests__/utils/mock-apollo-paginated";
 import { AdminUsersClient } from "./admin-users-client";
-import { ADMIN_USERS_PAGE_SIZE } from "./queries";
 
 const mockPush = vi.fn();
 const mockReplace = vi.fn();
@@ -125,7 +125,7 @@ function makeConnection(items: (typeof USER_1)[], hasNextPage = false, totalCoun
 }
 
 function makeUsersMock(items = [USER_1], hasNextPage = false) {
-  const variables = { first: ADMIN_USERS_PAGE_SIZE, search: null };
+  const variables = { first: LIST_PAGE_SIZE, search: null };
   return {
     request: { query: AdminUsersDocument, variables },
     result: { data: { users: makeConnection(items, hasNextPage) } },
@@ -436,7 +436,7 @@ describe("<AdminUsersClient> fetchMore catch", () => {
   it("logs structured payload without err.message when fetchMore fails", async () => {
     const cache = new InMemoryCache();
     const page1Conn = makeConnection([USER_1, USER_2], true, 3);
-    const initialVars = { first: ADMIN_USERS_PAGE_SIZE, search: null };
+    const initialVars = { first: LIST_PAGE_SIZE, search: null };
     cache.writeQuery({
       query: AdminUsersDocument,
       variables: initialVars,
@@ -449,7 +449,7 @@ describe("<AdminUsersClient> fetchMore catch", () => {
     };
 
     const fetchMoreVars = {
-      first: ADMIN_USERS_PAGE_SIZE,
+      first: LIST_PAGE_SIZE,
       // The client echoes the opaque endCursor (encoded) back as `after`.
       after: `v1:${btoa(USER_2.id)}`,
       search: null,
@@ -505,7 +505,7 @@ describe("<AdminUsersClient> delete", () => {
     });
 
     const cache = new InMemoryCache();
-    const initialVars = { first: ADMIN_USERS_PAGE_SIZE, search: null };
+    const initialVars = { first: LIST_PAGE_SIZE, search: null };
     const conn = makeConnection([USER_1, USER_2], false, 2);
     cache.writeQuery({
       query: AdminUsersDocument,

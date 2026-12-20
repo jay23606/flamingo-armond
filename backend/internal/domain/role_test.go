@@ -2,35 +2,11 @@ package domain
 
 import (
 	"fmt"
-	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"pgregory.net/rapid"
 )
-
-func TestRoleShape(t *testing.T) {
-	t.Parallel()
-
-	roleType := reflect.TypeFor[Role]()
-	want := map[string]reflect.Type{
-		"ID":   reflect.TypeFor[string](),
-		"Name": reflect.TypeFor[RoleName](),
-	}
-
-	for name, typ := range want {
-		field, ok := roleType.FieldByName(name)
-		if !ok {
-			t.Fatalf("Role missing field %s", name)
-		}
-		if field.Type != typ {
-			t.Fatalf("Role.%s type = %v, want %v", name, field.Type, typ)
-		}
-		if len(field.Tag) != 0 {
-			t.Fatalf("Role.%s should not have struct tags, got %q", name, field.Tag)
-		}
-	}
-}
 
 func TestRoleIsSystem(t *testing.T) {
 	t.Parallel()

@@ -141,13 +141,8 @@ export interface CardListScreenProps {
   addCardEvent: { name: FlamingoEventName; matches: (detail: unknown) => boolean };
   /** Bulk-delete rejection log shape: scope tag + the owner-id key name. */
   bulkDeleteLog: { scope: string; ownerKey: string };
-  /** Optional section header (render-prop receiving live totalCount, or a node). */
-  sectionHeader?: ReactNode | ((args: SectionHeaderArgs) => ReactNode);
-  /**
-   * Header rendered when `sectionHeader === undefined` (cards: the count h2;
-   * master: omitted, so an undefined header renders nothing).
-   */
-  defaultHeader?: (args: SectionHeaderArgs) => ReactNode;
+  /** Renders the section header with the live totalCount and sheet openers. */
+  sectionHeader: (args: SectionHeaderArgs) => ReactNode;
   /** Batch-import sheet title (cards: ellipsis span; master: plain deck name). */
   importSheetTitle: ReactNode;
   /** Batch-import form slot; receives the shared close handlers. */
@@ -160,8 +155,8 @@ export interface CardListScreenProps {
  * (sheets, editing row, row refs, bulk selection), the add/update/bulk-delete
  * handlers, and the full render (search bar, error banners, list, three
  * FormSheets, and the ConnectionListFooter). The two per-entity wrappers supply
- * the connection + mutation hook results and the three behavioral divergences
- * (default header, add-card event, batch-import sheet) as props.
+ * the connection + mutation hook results, section header, add-card event,
+ * and batch-import sheet as props.
  */
 export function CardListScreen({
   search,
@@ -171,7 +166,6 @@ export function CardListScreen({
   addCardEvent,
   bulkDeleteLog,
   sectionHeader,
-  defaultHeader,
   importSheetTitle,
   renderImportForm,
 }: CardListScreenProps) {
@@ -293,20 +287,11 @@ export function CardListScreen({
     }
   }
 
-  const headerNode =
-    sectionHeader === undefined
-      ? defaultHeader?.({
-          totalCount,
-          onAddCard: sheet.openAddSheet,
-          onBatchImport: openBatchImport,
-        })
-      : typeof sectionHeader === "function"
-        ? sectionHeader({
-            totalCount,
-            onAddCard: sheet.openAddSheet,
-            onBatchImport: openBatchImport,
-          })
-        : sectionHeader;
+  const headerNode = sectionHeader({
+    totalCount,
+    onAddCard: sheet.openAddSheet,
+    onBatchImport: openBatchImport,
+  });
 
   return (
     <>

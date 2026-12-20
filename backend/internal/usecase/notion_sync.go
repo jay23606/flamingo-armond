@@ -402,9 +402,9 @@ func (u *MasterNotionSyncUsecase) warnSkippedMasterRow(
 // other error (e.g. an ID-generation failure) is attributed to "id".
 func masterRowErrorField(err error) string {
 	switch {
-	case errors.Is(err, domain.ErrCardFrontRequired), errors.Is(err, domain.ErrCardFrontTooLong):
+	case errors.Is(err, domain.ErrCardFrontRequired), errors.Is(err, domain.ErrCardFrontTooLong), errors.Is(err, domain.ErrCardFrontInvalidCharacter):
 		return "front"
-	case errors.Is(err, domain.ErrCardBackRequired), errors.Is(err, domain.ErrCardBackTooLong):
+	case errors.Is(err, domain.ErrCardBackRequired), errors.Is(err, domain.ErrCardBackTooLong), errors.Is(err, domain.ErrCardBackInvalidCharacter):
 		return "back"
 	default:
 		return "id"

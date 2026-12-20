@@ -16,6 +16,7 @@ import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MyCardgroupsConnectionDocument } from "@/generated/graphql";
+import { PICKER_PAGE_SIZE } from "@/lib/pagination/page-size";
 import {
   type ApolloMockLeakSpyResult,
   installApolloMockLeakSpy,
@@ -80,7 +81,7 @@ function makeConnectionData(cardgroups: (typeof CG_1)[]) {
 function baseMocks(cardgroups: (typeof CG_1)[]): MockedResponse[] {
   return [
     {
-      request: { query: MyCardgroupsConnectionDocument, variables: { first: 100 } },
+      request: { query: MyCardgroupsConnectionDocument, variables: { first: PICKER_PAGE_SIZE } },
       result: { data: makeConnectionData(cardgroups) },
     },
   ];
@@ -156,7 +157,10 @@ describe("<CardgroupPickerSheet>", () => {
     renderSheet({
       mocks: [
         {
-          request: { query: MyCardgroupsConnectionDocument, variables: { first: 100 } },
+          request: {
+            query: MyCardgroupsConnectionDocument,
+            variables: { first: PICKER_PAGE_SIZE },
+          },
           delay: Infinity,
           result: { data: makeConnectionData([]) },
         },
@@ -172,7 +176,7 @@ describe("<CardgroupPickerSheet>", () => {
   // S3: error state shows a message and a Retry button.
   it("shows error message and Retry button when the query fails", async () => {
     const errorMock: MockedResponse = {
-      request: { query: MyCardgroupsConnectionDocument, variables: { first: 100 } },
+      request: { query: MyCardgroupsConnectionDocument, variables: { first: PICKER_PAGE_SIZE } },
       error: new Error("network failure"),
     };
 
@@ -190,11 +194,11 @@ describe("<CardgroupPickerSheet>", () => {
     // MockedProvider consumes entries in order; the refetch consumes the second.
     const retryMocks: MockedResponse[] = [
       {
-        request: { query: MyCardgroupsConnectionDocument, variables: { first: 100 } },
+        request: { query: MyCardgroupsConnectionDocument, variables: { first: PICKER_PAGE_SIZE } },
         error: new Error("network failure"),
       },
       {
-        request: { query: MyCardgroupsConnectionDocument, variables: { first: 100 } },
+        request: { query: MyCardgroupsConnectionDocument, variables: { first: PICKER_PAGE_SIZE } },
         result: { data: makeConnectionData([CG_1, CG_2]) },
       },
     ];
@@ -221,11 +225,11 @@ describe("<CardgroupPickerSheet>", () => {
     // Two mock entries that both error: initial load fails, refetch also fails.
     const doubleErrorMocks: MockedResponse[] = [
       {
-        request: { query: MyCardgroupsConnectionDocument, variables: { first: 100 } },
+        request: { query: MyCardgroupsConnectionDocument, variables: { first: PICKER_PAGE_SIZE } },
         error: new Error("network failure"),
       },
       {
-        request: { query: MyCardgroupsConnectionDocument, variables: { first: 100 } },
+        request: { query: MyCardgroupsConnectionDocument, variables: { first: PICKER_PAGE_SIZE } },
         error: new Error("still down"),
       },
     ];
@@ -349,7 +353,7 @@ describe("<CardgroupPickerSheet>", () => {
   // S14: Null myCardgroupsConnection in the server response emits a console.warn
   it("warns when myCardgroupsConnection arrives null from the server", async () => {
     const nullConnectionMock: MockedResponse = {
-      request: { query: MyCardgroupsConnectionDocument, variables: { first: 100 } },
+      request: { query: MyCardgroupsConnectionDocument, variables: { first: PICKER_PAGE_SIZE } },
       result: {
         data: {
           myCardgroupsConnection: null,

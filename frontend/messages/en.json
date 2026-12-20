@@ -181,7 +181,6 @@
     "deleteError": "Could not delete card. Please try again.",
     "addFailed": "Add failed. Please try again.",
     "saveFailed": "Save failed. Please try again.",
-    "cardsCount": "Cards ({count})",
     "searchPlaceholder": "Search front or back...",
     "searchAriaLabel": "Search cards",
     "deleteCardAriaLabel": "Delete card",

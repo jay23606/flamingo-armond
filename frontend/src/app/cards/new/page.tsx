@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import type { CardsNewBootstrapQuery as CardsNewBootstrapQueryType } from "@/generated/graphql";
 import { redirectIfAuthError } from "@/lib/apollo/graphql-errors";
 import { gqlFetch } from "@/lib/apollo/server";
+import { PICKER_PAGE_SIZE } from "@/lib/pagination/page-size";
 import { newCardgroupPath } from "@/lib/routes";
 import { requireAuthenticated } from "@/lib/supabase/auth-status";
 import { CardsNewSkeleton } from "./_components/cards-new-skeleton";
@@ -50,7 +51,10 @@ export default async function CardsNewPage({ searchParams }: CardsNewPageProps) 
 export async function CardsNewContent({ cardgroupParam }: { cardgroupParam: string | undefined }) {
   let bootstrapData: CardsNewBootstrapQueryType;
   try {
-    bootstrapData = await gqlFetch(CardsNewBootstrapQuery, { revalidate: 0 });
+    bootstrapData = await gqlFetch(CardsNewBootstrapQuery, {
+      variables: { first: PICKER_PAGE_SIZE },
+      revalidate: 0,
+    });
   } catch (err) {
     redirectIfAuthError(err, "/login");
     console.error("[cards-new] gqlFetch failed:", {

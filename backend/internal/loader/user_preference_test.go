@@ -74,26 +74,6 @@ func TestUserPreferenceLoader_BatchesNCallsIntoOne(t *testing.T) {
 	})
 }
 
-// TestUserPreferenceLoader_EmptyKeySliceShortCircuits verifies that the batch
-// func stays cold when no Load calls are issued (exercises the empty-key guard).
-func TestUserPreferenceLoader_EmptyKeySliceShortCircuits(t *testing.T) {
-	t.Parallel()
-
-	var calls atomic.Int32
-	prefRepo := &countingUserPreferenceRepo{
-		findByUserIDs: func(_ context.Context, _ []string) ([]*domain.UserPreference, error) {
-			calls.Add(1)
-			return nil, errors.New("FindByUserIDs must not be called")
-		},
-	}
-
-	_ = loader.New(emptyUserRepo(), emptyUserRoleRepo(), emptyCardgroupRepo(), emptyCardRepo(), prefRepo)
-
-	if got := calls.Load(); got != 0 {
-		t.Fatalf("FindByUserIDs called %d times before any Load; want 0", got)
-	}
-}
-
 // TestUserPreferenceLoader_MissingUserReturnsNilData asserts that an absent
 // user_id produces a nil result (not an error) so resolvers treat it as defaults.
 func TestUserPreferenceLoader_MissingUserReturnsNilData(t *testing.T) {

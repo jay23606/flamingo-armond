@@ -13,10 +13,12 @@ const CardTextMax = 500
 // bound-carrying reasons stay on eris.Errorf so the exported CardTextMax and the
 // message cannot drift apart.
 var (
-	ErrCardFrontRequired = errors.New("card: front is required")
-	ErrCardFrontTooLong  = eris.Errorf("card: front exceeds %d characters", CardTextMax)
-	ErrCardBackRequired  = errors.New("card: back is required")
-	ErrCardBackTooLong   = eris.Errorf("card: back exceeds %d characters", CardTextMax)
+	ErrCardFrontRequired         = errors.New("card: front is required")
+	ErrCardFrontTooLong          = eris.Errorf("card: front exceeds %d characters", CardTextMax)
+	ErrCardFrontInvalidCharacter = errors.New("card: front contains a character that cannot be saved")
+	ErrCardBackRequired          = errors.New("card: back is required")
+	ErrCardBackTooLong           = eris.Errorf("card: back exceeds %d characters", CardTextMax)
+	ErrCardBackInvalidCharacter  = errors.New("card: back contains a character that cannot be saved")
 )
 
 // CardFace is a pure value that holds front and back text and has no ID or

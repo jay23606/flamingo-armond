@@ -2,7 +2,6 @@
 
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 
 export type HoverRevealDeleteButtonProps = {
   /** Fired when the trailing Delete control is activated. */
@@ -11,11 +10,6 @@ export type HoverRevealDeleteButtonProps = {
   ariaLabel: string;
   /** Disables the control (e.g. while a sibling mutation is in flight). */
   disabled?: boolean;
-  /**
-   * Additive row-specific layout overrides. The reveal + pointer-events
-   * guard is wholly base-owned — callers must not re-pass guard tokens.
-   */
-  className?: string;
   /** Forwarded to the rendered `<button>` (e.g. `card-delete-${id}`). */
   "data-testid"?: string;
 };
@@ -44,7 +38,6 @@ export function HoverRevealDeleteButton({
   onDelete,
   ariaLabel,
   disabled,
-  className,
   "data-testid": dataTestid,
 }: HoverRevealDeleteButtonProps) {
   return (
@@ -56,10 +49,7 @@ export function HoverRevealDeleteButton({
       disabled={disabled}
       aria-label={ariaLabel}
       data-testid={dataTestid}
-      className={cn(
-        "pointer-events-none opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100 motion-reduce:pointer-events-auto motion-reduce:opacity-100 transition-opacity",
-        className,
-      )}
+      className="pointer-events-none opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100 motion-reduce:pointer-events-auto motion-reduce:opacity-100 transition-opacity"
     >
       <Trash2 aria-hidden="true" className="h-4 w-4" />
     </Button>
