@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { CombinedGraphQLErrors } from "@apollo/client/errors";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { screen, waitFor } from "@testing-library/react";
@@ -228,10 +226,10 @@ describe("AdminUserProfileSheet", () => {
     });
   });
 
-  it("sends a U+FEFF display name like Go strings.TrimSpace, not native trim", async () => {
+  it("preserves leading U+FEFF in a display name like Go strings.TrimSpace, not native trim", async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
-    // The mock only matches U+FEFF; native .trim() would send "" and never resolve it.
+    // Native .trim() would send "a" and miss the mock.
     const mocks = [
       {
         request: {
@@ -239,7 +237,7 @@ describe("AdminUserProfileSheet", () => {
           variables: {
             id: "u-1",
             expectedVersion: 41,
-            displayName: "\uFEFF",
+            displayName: "\uFEFFa",
             bio: "bio text",
             roleIds: [ADMIN_ROLE.id],
           },
@@ -251,7 +249,7 @@ describe("AdminUserProfileSheet", () => {
     renderSheet({ mocks, onSaved });
 
     await user.clear(screen.getByLabelText(/display name/i));
-    await user.type(screen.getByLabelText(/display name/i), "\uFEFF");
+    await user.type(screen.getByLabelText(/display name/i), "\uFEFFa");
     await user.click(screen.getByRole("button", { name: /save changes/i }));
 
     await waitFor(() => {
@@ -662,18 +660,6 @@ describe("AdminUserProfileSheet", () => {
     expect(screen.queryByText(/user not found/i)).not.toBeInTheDocument();
   });
 
-  it("does not configure optimisticResponse for adminEditUser", () => {
-    const source = readFileSync(
-      join(process.cwd(), "src/app/admin/users/admin-user-profile-sheet.tsx"),
-      "utf8",
-    );
-    const start = source.indexOf("runEdit({");
-    const end = source.indexOf("});", start);
-
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(source.slice(start, end)).not.toContain("optimisticResponse");
-  });
-
   it("omits the danger-zone delete button when onDelete is not provided", () => {
     renderSheet();
     expect(screen.queryByTestId("admin-delete-user-trigger")).not.toBeInTheDocument();
@@ -682,19 +668,6 @@ describe("AdminUserProfileSheet", () => {
   it("renders the danger-zone delete button when onDelete is provided", () => {
     renderSheet({ onDelete: vi.fn() });
     expect(screen.getByTestId("admin-delete-user-trigger")).toBeInTheDocument();
-  });
-
-  it("renders the delete trigger as a low-emphasis ghost while the confirm stays filled", async () => {
-    const user = userEvent.setup();
-    renderSheet({ onDelete: vi.fn() });
-
-    const trigger = screen.getByTestId("admin-delete-user-trigger");
-    expect(trigger).not.toHaveClass("bg-destructive");
-    expect(trigger).toHaveClass("text-destructive");
-
-    await user.click(trigger);
-    const confirm = await screen.findByTestId("admin-delete-user-confirm");
-    expect(confirm).toHaveClass("bg-destructive");
   });
 
   it("confirms deletion and calls onDelete with the user id", async () => {

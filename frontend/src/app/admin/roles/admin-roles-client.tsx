@@ -11,7 +11,11 @@ import { Button } from "@/components/ui/button";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { FormSheet, useFormSheetClose } from "@/components/ui/form-sheet";
 import { useFragment } from "@/generated/fragment-masking";
-import { classifyMutationAuthError, getBackendErrorBanner } from "@/lib/apollo/errors";
+import {
+  classifyMutationAuthError,
+  getBackendErrorBanner,
+  type MutationAuthKind,
+} from "@/lib/apollo/errors";
 import { liftGraphQLCodes } from "@/lib/apollo/graphql-errors";
 import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import { isSystemRoleName } from "@/lib/auth/roles";
@@ -20,18 +24,19 @@ import { useSheetEditTarget } from "@/lib/url/use-sheet-edit-target";
 import { useSheetSearchParam } from "@/lib/url/use-sheet-search-param";
 import { AdminRoleFieldsFragment } from "../users/queries";
 import { AdminRoleQuery, type AdminRoleView } from "./queries";
-import { type AuthKind, useRoleMutations } from "./use-role-mutations";
+import { useRoleMutations } from "./use-role-mutations";
 
 /** Collapsed create-sheet banner state — one of the typed outcomes the hook returns. */
 type CreateError =
-  | { kind: "validation"; field: string; message: string }
-  | { kind: "auth"; authError: AuthKind }
+  | ({ kind: "validation" } & ValidationError)
+  | { kind: "auth"; authError: MutationAuthKind }
   | { kind: "unexpected" };
 
 /** Collapsed edit-sheet banner state — one of the typed outcomes the hook returns. */
 type EditError =
+  | ({ kind: "validation" } & ValidationError)
   | { kind: "systemRole"; message: string }
-  | { kind: "auth"; authError: AuthKind }
+  | { kind: "auth"; authError: MutationAuthKind }
   | { kind: "unexpected" };
 
 type Props = { initialRoles: AdminRoleView[] };
@@ -94,20 +99,24 @@ function EditRoleSheetBody({
   loading,
   submitting,
   mutationError,
+  validationError,
   authError,
   systemRoleError,
   unexpectedPayloadError,
   queryErrorBanner,
+  onEdit,
   submit,
 }: {
   role: AdminRoleView | null;
   loading: boolean;
   submitting: boolean;
   mutationError: unknown;
+  validationError: ValidationError | null;
   authError: "unauthenticated" | "forbidden" | null;
   systemRoleError: string | null;
   unexpectedPayloadError: string | null;
   queryErrorBanner: string | undefined;
+  onEdit: () => void;
   submit: (values: { name: string }) => Promise<void>;
 }) {
   const t = useTranslations("Admin");
@@ -149,6 +158,11 @@ function EditRoleSheetBody({
           signInLabel={t("signInAgain")}
         />
       ) : null}
+      {validationError ? (
+        <ErrorBanner data-testid="admin-role-edit-validation-error">
+          {validationError.message}
+        </ErrorBanner>
+      ) : null}
       {systemRoleError ? (
         <ErrorBanner data-testid="admin-role-edit-system-role-error">{systemRoleError}</ErrorBanner>
       ) : null}
@@ -166,6 +180,7 @@ function EditRoleSheetBody({
         error={mutationError}
         readOnly={readOnly}
         onCancel={close}
+        onEdit={onEdit}
       />
     </div>
   );
@@ -309,9 +324,11 @@ export function AdminRolesClient({ initialRoles }: Props) {
       case "unexpected":
         setCreateError({ kind: "unexpected" });
         return;
-      default:
-        // "rejected" — classifyAndLogAuthOutcome already emitted a scoped warn.
+      case "rejected":
+        // classifyAndLogAuthOutcome already emitted a scoped warn.
         return;
+      default:
+        outcome satisfies never;
     }
   }
 
@@ -326,6 +343,9 @@ export function AdminRolesClient({ initialRoles }: Props) {
         resetEditSheetState();
         close({ refresh: true });
         return;
+      case "validation":
+        setEditError({ kind: "validation", field: outcome.field, message: outcome.message });
+        return;
       case "systemRole":
         setEditError({ kind: "systemRole", message: outcome.message });
         return;
@@ -335,9 +355,11 @@ export function AdminRolesClient({ initialRoles }: Props) {
       case "unexpected":
         setEditError({ kind: "unexpected" });
         return;
-      default:
-        // "rejected" — classifyAndLogAuthOutcome already emitted a scoped warn.
+      case "rejected":
+        // classifyAndLogAuthOutcome already emitted a scoped warn.
         return;
+      default:
+        outcome satisfies never;
     }
   }
 
@@ -444,12 +466,14 @@ export function AdminRolesClient({ initialRoles }: Props) {
             loading={editTarget.loading}
             submitting={updating}
             mutationError={updateMutationError}
+            validationError={editError?.kind === "validation" ? editError : null}
             authError={editError?.kind === "auth" ? editError.authError : null}
             systemRoleError={editError?.kind === "systemRole" ? editError.message : null}
             unexpectedPayloadError={
               editError?.kind === "unexpected" ? tCommon("somethingWentWrong") : null
             }
             queryErrorBanner={editQueryErrorBanner}
+            onEdit={() => setEditError((prev) => (prev?.kind === "auth" ? prev : null))}
             submit={handleEditSubmit}
           />
         ) : null}

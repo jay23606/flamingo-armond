@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CefrBadge } from "@/components/learn/cefr-badge";
 import { CardContent, type SwipeCardData } from "@/components/learn/swipe-card";
 import type { SwipeCardStackHandle } from "@/components/learn/swipe-card-stack";
-import type { LearnDisplayMode } from "@/components/learn/types";
+import type { LearnDisplayMode, NonEmptyCards } from "@/components/learn/types";
 import {
   HandleSwipeDocument,
   type HandleSwipeMutationVariables,
@@ -53,40 +53,25 @@ const capturedDisplayModes: Array<LearnDisplayMode | undefined> = [];
 
 vi.mock("@/components/learn/swipe-card-stack", () => ({
   SwipeCardStack: (props: {
-    cards: SwipeCardData[];
+    cards: NonEmptyCards<SwipeCardData>;
     displayMode: LearnDisplayMode;
     onCardSwiped: SwipeCardStackOnCardSwiped;
-    completedCount?: number;
     ref?: RefObject<SwipeCardStackHandle | null>;
   }) => {
     capturedOnCardSwiped.push(props.onCardSwiped);
     capturedCardSnapshots.push([...props.cards]);
     capturedDisplayModes.push(props.displayMode);
 
-    const activeCardRef = useRef(props.cards[0] ?? null);
-    activeCardRef.current = props.cards[0] ?? null;
+    const activeCardRef = useRef(props.cards[0]);
+    activeCardRef.current = props.cards[0];
 
     useImperativeHandle(props.ref, () => ({
       triggerSwipe: (direction: "left" | "right" | "down") => {
-        const card = activeCardRef.current;
-        if (card) props.onCardSwiped(card, direction);
+        props.onCardSwiped(activeCardRef.current, direction);
       },
     }));
 
     const activeCard = props.cards[0];
-    if (!activeCard) {
-      return (
-        <div>
-          <p>Session complete</p>
-          {props.completedCount != null && props.completedCount > 0 && (
-            <p>
-              You reviewed {props.completedCount} {props.completedCount === 1 ? "card" : "cards"} in
-              this batch.
-            </p>
-          )}
-        </div>
-      );
-    }
     // Render the real presentational layer so badge-render integration tests can
     // assert the full LearnClient → SwipeCardStack → card pipeline without the
     // next/dynamic AnimatedCard chunk. The real AnimatedCard overlays the
@@ -103,25 +88,19 @@ vi.mock("@/components/learn/swipe-card-stack", () => ({
 }));
 
 // ---------------------------------------------------------------------------
-// LearnActionBar mock — exposes the onRate callback and disabled state for testing.
+// LearnActionBar mock — exposes the onRate callback for testing.
 // ---------------------------------------------------------------------------
 vi.mock("@/components/learn/learn-action-bar", () => ({
-  LearnActionBar: (props: {
-    onRate: (d: "left" | "down" | "right") => void;
-    disabled: boolean;
-  }) => {
-    // Mirror the real bar: rating buttons are inert only when the caller's
-    // `disabled` flag is set (e.g. the queue has emptied); reveal does not gate.
-    const ratingDisabled = props.disabled;
+  LearnActionBar: (props: { onRate: (d: "left" | "down" | "right") => void }) => {
     return (
-      <div data-testid="learn-action-bar" data-disabled={String(ratingDisabled)}>
-        <button type="button" onClick={() => props.onRate("left")} disabled={ratingDisabled}>
+      <div data-testid="learn-action-bar">
+        <button type="button" onClick={() => props.onRate("left")}>
           Rate as Again
         </button>
-        <button type="button" onClick={() => props.onRate("down")} disabled={ratingDisabled}>
+        <button type="button" onClick={() => props.onRate("down")}>
           Rate as Hard
         </button>
-        <button type="button" onClick={() => props.onRate("right")} disabled={ratingDisabled}>
+        <button type="button" onClick={() => props.onRate("right")}>
           Rate as Easy
         </button>
       </div>
@@ -910,7 +889,7 @@ describe("<LearnClient> LearnActionBar integration", () => {
     const swipe = makeSwipeMock(4);
     renderLearnClient([swipe.mock]);
 
-    expect(screen.getByTestId("learn-action-bar")).toHaveAttribute("data-disabled", "false");
+    expect(screen.getByTestId("learn-action-bar")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
 
@@ -932,26 +911,6 @@ describe("<LearnClient> LearnActionBar integration", () => {
       ).toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: "Rate as Easy" })).not.toBeInTheDocument();
-  });
-
-  it("enables the rating buttons from the start in FLIP_TO_REVEAL mode (reveal is optional)", () => {
-    renderLearnClient([], [CARD_1], { displayMode: "FLIP_TO_REVEAL" });
-
-    // Front-only no longer gates rating: the buttons are enabled immediately so
-    // the learner can swipe / rate without first revealing the answer.
-    expect(screen.getByRole("button", { name: "Rate as Again" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Rate as Hard" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Rate as Easy" })).toBeEnabled();
-    expect(screen.getByTestId("learn-action-bar")).toHaveAttribute("data-disabled", "false");
-  });
-
-  it("enables the rating buttons from the start in ALWAYS_VISIBLE mode", () => {
-    renderLearnClient([], [CARD_1], { displayMode: "ALWAYS_VISIBLE" });
-
-    expect(screen.getByRole("button", { name: "Rate as Again" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Rate as Hard" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Rate as Easy" })).toBeEnabled();
-    expect(screen.getByTestId("learn-action-bar")).toHaveAttribute("data-disabled", "false");
   });
 });
 
@@ -1784,11 +1743,11 @@ describe("<LearnClient> queue prefetch", () => {
   });
 
   it("clears the swiped-id set and the exhaustion verdict when the JST learn day rolls over", async () => {
-    // A learner studying at 23:55 JST keeps the tab open past midnight. The
-    // server's learn day advances at 15:00 UTC and legitimately re-serves cards
-    // swiped on the previous day, so both session guards must be dropped: the
-    // swiped-id set (or every re-served card is filtered out of the merge) and
-    // the exhaustion verdict (or the effect never dispatches the refill query).
+    // The mock returns a previously swiped card to prove that both session guards
+    // reset at JST midnight: the swiped-id set (or every re-served card is filtered
+    // out of the merge) and the exhaustion verdict (or the effect never dispatches
+    // the refill query). On the real server a card reviewed at 23:55 JST stays out
+    // of the queue until 09:00 JST.
     const user = userEvent.setup();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     // 2026-07-20T14:55:00Z is 23:55 JST — five minutes before the rollover.

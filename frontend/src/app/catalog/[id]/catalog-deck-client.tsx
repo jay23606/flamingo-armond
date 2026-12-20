@@ -13,16 +13,11 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { QueryErrorBanner } from "@/components/ui/query-error-banner";
 import { useImportMasterAction } from "@/features/catalog/use-import-master-action";
-import {
-  CatalogMasterCardsConnectionDocument,
-  type CatalogMasterCardsConnectionQuery,
-} from "@/generated/graphql";
+import type { CatalogMasterCardsConnectionQuery } from "@/generated/graphql";
 import { useHeaderTakeoverSearch } from "@/hooks/use-header-takeover-search";
 import { classifyQueryError } from "@/lib/apollo/errors";
-import { useSeedConnectionCache } from "@/lib/pagination/use-seed-connection-cache";
 import type { CatalogDeck } from "./catalog-deck-header";
 import { CatalogDeckHeader } from "./catalog-deck-header";
-import { catalogCardsDefaultVars } from "./queries";
 import { useCatalogCardsConnection } from "./use-catalog-cards-connection";
 
 type Connection = CatalogMasterCardsConnectionQuery["masterCardsConnection"];
@@ -37,13 +32,6 @@ interface CatalogDeckClientProps {
  * Client orchestrator for the public catalog deck-detail view (`/catalog/[id]`).
  * A read-only mirror of the cardgroup edit screen minus all edit chrome:
  *
- *  - SSR seed: writes the initial master-cards connection into the cache once
- *    synchronously during render (before useQuery runs) via apollo.writeQuery so
- *    the cache-first useQuery renders immediately without a network round-trip.
- *    catalogCardsDefaultVars keeps the cache key identical to the SSR seed and
- *    the client useQuery (a mismatch silently splits the cache). The deck
- *    metadata is static for the page lifetime, so it is consumed directly from
- *    the `initialDeck` prop rather than seeded + re-read.
  *  - Debounced header-takeover search (mobile) + desktop CardSearchInput, both
  *    feeding the `search` variable on the connection query.
  *  - Infinite scroll via the shared useConnectionPagination hook (IntersectionObserver
@@ -61,16 +49,6 @@ export default function CatalogDeckClient({
   const tCommon = useTranslations("Common");
 
   const search = useHeaderTakeoverSearch();
-
-  // Seed the SSR master-cards connection into the cache synchronously before
-  // useQuery runs. catalogCardsDefaultVars(id) keeps the cache key identical to
-  // the SSR seed and the client useQuery — any mismatch silently splits the
-  // cache. The server-fetched connection already includes __typename.
-  useSeedConnectionCache({
-    document: CatalogMasterCardsConnectionDocument,
-    variables: catalogCardsDefaultVars(id),
-    data: { masterCardsConnection: initialConnection },
-  });
 
   const {
     edges,

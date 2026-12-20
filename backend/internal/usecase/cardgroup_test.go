@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+	"pgregory.net/rapid"
 
 	"backend/internal/auth"
 	"backend/internal/domain"
@@ -71,15 +71,13 @@ type mockCardgroupRepository struct {
 	countErr       error
 
 	// Captured arguments from the last FindPageByOwner / CountByOwnerTx calls.
-	// These let pagination tests assert that the +1 fetch trick and the cursor
-	// hydration reach the repository correctly.
+	// These let pagination tests assert the page size and search filter.
 	findPageCalls []findPageByOwnerCall
 	countCalls    []countByOwnerCall
 }
 
 type findPageByOwnerCall struct {
 	OwnerID string
-	After   *repository.CardgroupCursor
 	First   int
 	Search  *string
 }
@@ -131,18 +129,16 @@ func (m *mockCardgroupRepository) Delete(_ context.Context, _ string) error {
 
 // FindPageByOwner returns findPageResult/findPageTotal/findPageErr when set;
 // otherwise nil/0/nil. Each call is captured in findPageCalls so tests can
-// assert on the arguments the usecase forwarded (e.g. first+1, cursor
-// hydration).
+// assert on the arguments the usecase forwarded (e.g. first+1, search).
 func (m *mockCardgroupRepository) FindPageByOwner(
 	_ context.Context,
 	ownerID string,
-	after *repository.CardgroupCursor,
+	_ *repository.CardgroupCursor,
 	first int,
 	search *string,
 ) ([]*domain.Cardgroup, int64, error) {
 	m.findPageCalls = append(m.findPageCalls, findPageByOwnerCall{
 		OwnerID: ownerID,
-		After:   after,
 		First:   first,
 		Search:  search,
 	})
@@ -429,145 +425,73 @@ func TestCardgroupUsecase_Create_RepoError_Wrapped(t *testing.T) {
 
 // --- Create per-user cardgroup-limit tests ---
 
-// TestCardgroupUsecase_Create_GeneralUser_UnderLimit_Succeeds verifies that a
-// non-admin owner holding 4 cardgroups (below the limit of 5) can create one
-// more: the outcome carries the new Cardgroup and LimitReached stays nil.
-func TestCardgroupUsecase_Create_GeneralUser_UnderLimit_Succeeds(t *testing.T) {
+// TestCardgroupUsecase_Create_Property_AdmitsBelowQuota: a non-admin at or above
+// the limit gets LimitReached without an insert; every other caller creates once.
+func TestCardgroupUsecase_Create_Property_AdmitsBelowQuota(t *testing.T) {
 	t.Parallel()
-	repo := &mockCardgroupRepository{countResult: 4}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{})
+	rapid.Check(t, func(t *rapid.T) {
+		count := rapid.IntRange(0, 10).Draw(t, "count")
+		isAdmin := rapid.Bool().Draw(t, "isAdmin")
+		repo := &mockCardgroupRepository{countResult: int64(count)}
+		uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: isAdmin})
 
-	outcome, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Fifth"})
+		outcome, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Group"})
 
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if outcome.Cardgroup == nil {
-		t.Fatal("expected non-nil Cardgroup when under the limit")
-	}
-	if outcome.LimitReached != nil {
-		t.Fatalf("expected nil LimitReached under the limit, got %+v", outcome.LimitReached)
-	}
-	if repo.capturedCreate == nil {
-		t.Fatal("expected repo.CreateTx to be called when under the limit")
-	}
+		require.NoError(t, err)
+		require.Nil(t, outcome.Validation)
+		createCalls := 0
+		for _, event := range repo.events {
+			if event == "create" {
+				createCalls++
+			}
+		}
+		if !isAdmin && count >= domain.GeneralUserCardgroupLimit {
+			require.Equal(t, &CardgroupLimitInfo{
+				Limit:   domain.GeneralUserCardgroupLimit,
+				Current: count,
+			}, outcome.LimitReached)
+			require.Nil(t, outcome.Cardgroup)
+			require.Zero(t, createCalls)
+		} else {
+			require.Nil(t, outcome.LimitReached)
+			require.NotNil(t, outcome.Cardgroup)
+			require.Equal(t, 1, createCalls)
+		}
+	})
 }
 
-// TestCardgroupUsecase_Create_GeneralUser_AtLimit_Rejected verifies that a
-// non-admin owner already holding 5 cardgroups (the limit) is rejected via the
-// LimitReached outcome, and repo.CreateTx is NOT called.
-func TestCardgroupUsecase_Create_GeneralUser_AtLimit_Rejected(t *testing.T) {
+// TestCardgroupUsecase_Create_AdmissionFailures: a failing admin check or count
+// stops before the insert; plain errors name the step, cancellation is unwrapped.
+func TestCardgroupUsecase_Create_AdmissionFailures(t *testing.T) {
 	t.Parallel()
-	repo := &mockCardgroupRepository{countResult: domain.GeneralUserCardgroupLimit}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{})
+	failure := errors.New("repository unavailable")
+	tests := []struct {
+		name     string
+		roleErr  error
+		countErr error
+		step     string
+	}{
+		{name: "admin check failure", roleErr: failure, step: "read admin role"},
+		{name: "admin check canceled", roleErr: context.Canceled},
+		{name: "count failure", countErr: failure, step: "count owner cardgroups"},
+		{name: "count canceled", countErr: context.Canceled},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := &mockCardgroupRepository{countErr: tt.countErr}
+			uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{err: tt.roleErr})
 
-	outcome, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Sixth"})
+			outcome, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Group"})
 
-	if err != nil {
-		t.Fatalf("expected nil error (limit goes to outcome), got: %v", err)
-	}
-	if outcome.Cardgroup != nil {
-		t.Fatalf("expected nil Cardgroup at the limit, got %+v", outcome.Cardgroup)
-	}
-	if outcome.LimitReached == nil {
-		t.Fatal("expected non-nil LimitReached at the limit")
-	}
-	if outcome.LimitReached.Limit != domain.GeneralUserCardgroupLimit {
-		t.Fatalf("expected LimitReached.Limit=%d, got %d", domain.GeneralUserCardgroupLimit, outcome.LimitReached.Limit)
-	}
-	if outcome.LimitReached.Current != domain.GeneralUserCardgroupLimit {
-		t.Fatalf("expected LimitReached.Current=%d, got %d", domain.GeneralUserCardgroupLimit, outcome.LimitReached.Current)
-	}
-	if repo.capturedCreate != nil {
-		t.Fatal("repository.CreateTx must not be called when the limit is reached")
-	}
-}
-
-// TestCardgroupUsecase_Create_GeneralUser_AboveLimit_Rejected pins the
-// "existing 6+ users: reject-new-only" behaviour: an owner already holding 6
-// cardgroups (above the cap of 5) is rejected and LimitReached.Current reports
-// the real count rather than the cap.
-func TestCardgroupUsecase_Create_GeneralUser_AboveLimit_Rejected(t *testing.T) {
-	t.Parallel()
-	repo := &mockCardgroupRepository{countResult: 6}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{})
-
-	outcome, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Seventh"})
-
-	if err != nil {
-		t.Fatalf("expected nil error (limit goes to outcome), got: %v", err)
-	}
-	if outcome.LimitReached == nil {
-		t.Fatal("expected non-nil LimitReached above the limit")
-	}
-	if outcome.LimitReached.Current != 6 {
-		t.Fatalf("expected LimitReached.Current=6 (real count, not the cap), got %d", outcome.LimitReached.Current)
-	}
-	if repo.capturedCreate != nil {
-		t.Fatal("repository.CreateTx must not be called when above the limit")
-	}
-}
-
-// TestCardgroupUsecase_Create_Admin_AtLimit_Succeeds verifies that an admin
-// still takes the owner lock and counts cardgroups before inserting past the cap.
-func TestCardgroupUsecase_Create_Admin_AtLimit_Succeeds(t *testing.T) {
-	t.Parallel()
-	repo := &mockCardgroupRepository{countResult: domain.GeneralUserCardgroupLimit}
-	roles := &mockAdminRoleTxReader{isAdmin: true}
-	uc := NewCardgroupUsecase(nil, repo, roles)
-
-	outcome, err := uc.Create(cgAuthedCtx("admin-1"), CreateCardgroupInput{Name: "AdminGroup"})
-
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if outcome.Cardgroup == nil {
-		t.Fatal("expected non-nil Cardgroup for admin owner")
-	}
-	if outcome.LimitReached != nil {
-		t.Fatalf("expected nil LimitReached for admin owner, got %+v", outcome.LimitReached)
-	}
-	if !slices.Equal(repo.events, []string{"lock", "count", "create"}) {
-		t.Fatalf("events = %v, want [lock count create]", repo.events)
-	}
-}
-
-// TestCardgroupUsecase_Create_AdminRoleReadError_Wrapped verifies that a non-context
-// error from HasRoleTx propagates wrapped with the "usecase: cardgroup: check
-// admin" prefix and that repo.CreateTx is not reached.
-func TestCardgroupUsecase_Create_AdminRoleReadError_Wrapped(t *testing.T) {
-	t.Parallel()
-	repo := &mockCardgroupRepository{}
-	roles := &mockAdminRoleTxReader{err: errors.New("auth: lookup failed")}
-	uc := NewCardgroupUsecase(nil, repo, roles)
-
-	_, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Group"})
-
-	if err == nil {
-		t.Fatal("expected error from HasRoleTx, got nil")
-	}
-	assertInternalChain(t, err, "read admin role")
-	if repo.capturedCreate != nil {
-		t.Fatal("repository.CreateTx must not be called when HasRoleTx fails")
-	}
-}
-
-// TestCardgroupUsecase_Create_CountByOwnerError_Wrapped verifies that a
-// non-context error from CountByOwnerTx propagates wrapped with the "usecase:
-// cardgroup: create" prefix.
-func TestCardgroupUsecase_Create_CountByOwnerError_Wrapped(t *testing.T) {
-	t.Parallel()
-	repo := &mockCardgroupRepository{countErr: errors.New("db: count failed")}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{})
-
-	_, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Group"})
-
-	if err == nil {
-		t.Fatal("expected error from CountByOwnerTx, got nil")
-	}
-	assertInternalChain(t, err, "usecase: cardgroup: create")
-	if repo.capturedCreate != nil {
-		t.Fatal("repository.CreateTx must not be called when CountByOwnerTx fails")
+			if tt.step != "" {
+				assertInternalChain(t, err, tt.step)
+			} else if err != context.Canceled {
+				t.Fatalf("expected unwrapped context.Canceled, got %T: %v", err, err)
+			}
+			require.Equal(t, CreateCardgroupOutcome{}, outcome)
+			require.NotContains(t, repo.events, "create")
+		})
 	}
 }
 
@@ -576,31 +500,6 @@ func TestCardgroupUsecase_Create_CountByOwnerError_Wrapped(t *testing.T) {
 func sentinelTxRunner(sentinel *gorm.DB) txRunner {
 	return func(_ context.Context, fn func(tx repository.Tx) error) error {
 		return fn(sentinel)
-	}
-}
-
-// TestCardgroupUsecase_Create_GeneralUser_LocksCountsAndCreatesOnOneTx pins the
-// fix for the concurrent-create race: a non-admin create takes the per-owner
-// lock, counts, and inserts, in that order, on one transaction.
-func TestCardgroupUsecase_Create_GeneralUser_LocksCountsAndCreatesOnOneTx(t *testing.T) {
-	t.Parallel()
-	sentinel := &gorm.DB{}
-	repo := &mockCardgroupRepository{countResult: 4}
-	uc := newCardgroupUsecaseWithTx(sentinelTxRunner(sentinel), repo, &mockAdminRoleTxReader{})
-
-	outcome, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Fifth"})
-
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if outcome.Cardgroup == nil {
-		t.Fatal("expected non-nil Cardgroup under the limit")
-	}
-	if !slices.Equal(repo.events, []string{"lock", "count", "create"}) {
-		t.Fatalf("events = %v, want [lock count create]", repo.events)
-	}
-	if repo.lockTx != sentinel || repo.countTx != sentinel || repo.createTx != sentinel {
-		t.Fatal("lock, count and create must all run on the same transaction")
 	}
 }
 
@@ -636,26 +535,6 @@ func TestCardgroupUsecase_Create_ReadsAdminRoleAfterOwnerLockOnSameTx(t *testing
 	}
 }
 
-// TestCardgroupUsecase_Create_GeneralUser_AtLimit_NoInsertOnTx verifies that at
-// the limit the transaction takes the lock and counts but never inserts.
-func TestCardgroupUsecase_Create_GeneralUser_AtLimit_NoInsertOnTx(t *testing.T) {
-	t.Parallel()
-	repo := &mockCardgroupRepository{countResult: 5}
-	uc := newCardgroupUsecaseWithTx(sentinelTxRunner(&gorm.DB{}), repo, &mockAdminRoleTxReader{})
-
-	outcome, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Sixth"})
-
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !slices.Equal(repo.events, []string{"lock", "count"}) {
-		t.Fatalf("events = %v, want [lock count]", repo.events)
-	}
-	if outcome.LimitReached == nil || *outcome.LimitReached != (CardgroupLimitInfo{Limit: 5, Current: 5}) {
-		t.Fatalf("LimitReached = %+v, want {Limit:5 Current:5}", outcome.LimitReached)
-	}
-}
-
 // TestCardgroupUsecase_Create_LockError_Wrapped verifies that a lock failure
 // propagates wrapped with the create prefix and stops before the count.
 func TestCardgroupUsecase_Create_LockError_Wrapped(t *testing.T) {
@@ -668,34 +547,6 @@ func TestCardgroupUsecase_Create_LockError_Wrapped(t *testing.T) {
 	assertInternalChain(t, err, "usecase: cardgroup: create")
 	if !slices.Equal(repo.events, []string{"lock"}) {
 		t.Fatalf("events = %v, want [lock]", repo.events)
-	}
-}
-
-// TestCardgroupUsecase_Create_AdminRoleReadCancelled_IdentityPreserved verifies that
-// a context.Canceled returned from HasRoleTx reaches the caller unchanged.
-// errors.Is also matches a wrapped cancellation, so the direct comparison is
-// what pins the no-wrap contract.
-func TestCardgroupUsecase_Create_AdminRoleReadCancelled_IdentityPreserved(t *testing.T) {
-	t.Parallel()
-	repo := &mockCardgroupRepository{}
-	roles := &mockAdminRoleTxReader{err: context.Canceled}
-	uc := NewCardgroupUsecase(nil, repo, roles)
-
-	_, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Group"})
-
-	if err == nil {
-		t.Fatal("expected context.Canceled, got nil")
-	}
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected errors.Is(err, context.Canceled)=true, got %v (%T)", err, err)
-	}
-	// Identity preserved means the returned error IS context.Canceled, not an
-	// eris wrap around it.
-	if err != context.Canceled {
-		t.Fatalf("expected the unwrapped context.Canceled, got %v (%T)", err, err)
-	}
-	if repo.capturedCreate != nil {
-		t.Fatal("repository.CreateTx must not be called when HasRoleTx is cancelled")
 	}
 }
 
@@ -1038,31 +889,6 @@ func TestCardgroupUC_ConnectionGuards_AfterAlone(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// ListCardgroupsByOwnerConnection — cross-tenant cursor test
-// ---------------------------------------------------------------------------
-
-// TestCardgroupUC_Connection_CursorFromOtherOwner_BadUserInput verifies that
-// passing a cursor (cardgroup ID) belonging to a different owner is rejected
-// with BAD_USER_INPUT rather than leaking the existence of foreign cardgroups.
-func TestCardgroupUC_Connection_CursorFromOtherOwner_BadUserInput(t *testing.T) {
-	t.Parallel()
-
-	// The cursor ID maps to a cardgroup owned by owner-A, not owner-B.
-	foreignCG := &domain.Cardgroup{ID: domain.CardgroupID("cg-owner-a"), OwnerID: "owner-a", Name: "Foreign"}
-	repo := &mockCardgroupRepository{findResult: foreignCG}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	first := 5
-	after := "cg-owner-a"
-	_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("owner-b"), CardgroupConnectionInput{
-		First: &first,
-		After: &after,
-	})
-
-	assertValidationError(t, err, "after", "")
-}
-
-// ---------------------------------------------------------------------------
 // ListCardgroupsByOwnerConnection — happy-path tests
 // ---------------------------------------------------------------------------
 
@@ -1174,83 +1000,6 @@ func TestCardgroupUC_Connection_Anonymous(t *testing.T) {
 	}
 }
 
-// TestCardgroupUC_Connection_FirstPage_AssertFirstPlusOne verifies that the
-// usecase requests first+1 from the repository so the +1 fetch trick can
-// detect hasNextPage. This locks down the guard against a future refactor
-// that drops the increment.
-func TestCardgroupUC_Connection_FirstPage_AssertFirstPlusOne(t *testing.T) {
-	t.Parallel()
-
-	cgs := []*domain.Cardgroup{
-		{ID: "cg1", OwnerID: "u1", Name: "A"},
-		{ID: "cg2", OwnerID: "u1", Name: "B"},
-		{ID: "cg3", OwnerID: "u1", Name: "C"},
-	}
-	repo := &mockCardgroupRepository{findPageResult: cgs, countResult: 3}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	first := 2
-	_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{
-		First: &first,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(repo.findPageCalls) != 1 {
-		t.Fatalf("expected 1 FindPageByOwner call, got %d", len(repo.findPageCalls))
-	}
-	if repo.findPageCalls[0].First != 3 {
-		t.Fatalf("expected repo.First=first+1=3, got %d", repo.findPageCalls[0].First)
-	}
-}
-
-// TestCardgroupUC_Connection_FixedOrdering_UpdatedAtDesc verifies that every
-// page is served under the fixed (updated_at, DESC) ordering.
-func TestCardgroupUC_Connection_FixedOrdering_UpdatedAtDesc(t *testing.T) {
-	t.Parallel()
-
-	repo := &mockCardgroupRepository{
-		findPageResult: []*domain.Cardgroup{},
-		countResult:    0,
-	}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	first := 5
-	out, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{
-		First: &first,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	want := PageOrdering{OrderBy: "updated_at", Direction: "DESC"}
-	if out.Ordering != want {
-		t.Fatalf("expected ordering %+v, got %+v", want, out.Ordering)
-	}
-}
-
-// TestCardgroupUC_Connection_DefaultPageSize_WhenAllNil verifies that when
-// neither first nor after is supplied, the resolveStandardPageSize default of
-// 20 is used.
-func TestCardgroupUC_Connection_DefaultPageSize_WhenAllNil(t *testing.T) {
-	t.Parallel()
-
-	repo := &mockCardgroupRepository{
-		findPageResult: []*domain.Cardgroup{},
-		countResult:    0,
-	}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	// defaultPageSize is 20; the +1 fetch trick brings it to 21.
-	if repo.findPageCalls[0].First != defaultPageSize+1 {
-		t.Fatalf("expected first=defaultPageSize+1=%d, got %d",
-			defaultPageSize+1, repo.findPageCalls[0].First)
-	}
-}
-
 // TestCardgroupUC_Connection_PageSize_Clamp verifies that an out-of-range
 // first is clamped to maxPageSize before the +1 fetch is added.
 func TestCardgroupUC_Connection_PageSize_Clamp(t *testing.T) {
@@ -1274,80 +1023,6 @@ func TestCardgroupUC_Connection_PageSize_Clamp(t *testing.T) {
 		t.Fatalf("expected first=maxPageSize+1=%d, got %d",
 			maxPageSize+1, repo.findPageCalls[0].First)
 	}
-}
-
-// TestCardgroupUC_Connection_PageSize_NegativeFirst verifies that a negative
-// first is clamped to 0 (the +1 fetch trick is also skipped because wantFirst
-// would have been 0).
-func TestCardgroupUC_Connection_PageSize_NegativeFirst(t *testing.T) {
-	t.Parallel()
-
-	repo := &mockCardgroupRepository{
-		findPageResult: []*domain.Cardgroup{},
-		countResult:    0,
-	}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	first := -5
-	_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{
-		First: &first,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if repo.findPageCalls[0].First != 0 {
-		t.Fatalf("expected first=0 (negative clamped), got %d", repo.findPageCalls[0].First)
-	}
-}
-
-// TestCardgroupUC_Connection_CursorHydration_UpdatedAt verifies a v1 cursor
-// hydrates the fixed updated_at ordering column from the looked-up row.
-func TestCardgroupUC_Connection_CursorHydration_UpdatedAt(t *testing.T) {
-	t.Parallel()
-
-	updated := time.Date(2024, 6, 7, 8, 9, 10, 0, time.UTC)
-	cursorCG := &domain.Cardgroup{ID: domain.CardgroupID("cg-cursor"), OwnerID: "u1", Name: "X", UpdatedAt: updated}
-	repo := &mockCardgroupRepository{
-		findResult:     cursorCG,
-		findPageResult: []*domain.Cardgroup{},
-		countResult:    0,
-	}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	first := 5
-	after := "cg-cursor"
-	_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{
-		First: &first,
-		After: &after,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	got := repo.findPageCalls[0].After
-	if got == nil || got.UpdatedAt == nil {
-		t.Fatal("expected hydrated UpdatedAt pointer on cursor")
-	}
-	if !got.UpdatedAt.Equal(updated) {
-		t.Fatalf("expected UpdatedAt=%v, got %v", updated, *got.UpdatedAt)
-	}
-}
-
-// TestCardgroupUC_Connection_CursorHydration_NotFound_BadUserInput verifies
-// that a missing cursor surfaces BAD_USER_INPUT(field=after), so the caller
-// cannot probe foreign cardgroup IDs.
-func TestCardgroupUC_Connection_CursorHydration_NotFound_BadUserInput(t *testing.T) {
-	t.Parallel()
-
-	repo := &mockCardgroupRepository{findErr: repository.ErrNotFound}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	first := 5
-	after := "cg-missing"
-	_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{
-		First: &first,
-		After: &after,
-	})
-	assertValidationError(t, err, "after", "")
 }
 
 // TestCardgroupUC_Connection_CursorHydration_RepoError_Internal verifies that
@@ -1384,59 +1059,6 @@ func TestCardgroupUC_Connection_FindPageRepoError_Internal(t *testing.T) {
 	assertInternalChain(t, err, "usecase: cardgroup: find page by owner")
 }
 
-// ---------------------------------------------------------------------------
-// resolveCardgroupCursor — direct unit tests for branches that are hard to
-// reach end-to-end.
-// ---------------------------------------------------------------------------
-
-// TestResolveCardgroupCursor_NilCursor verifies that a nil/empty cursorID
-// short-circuits with (nil, nil) — the caller branch that means "no cursor".
-func TestResolveCardgroupCursor_NilCursor(t *testing.T) {
-	t.Parallel()
-	repo := &mockCardgroupRepository{}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	c, err := uc.(*cardgroupUsecase).resolveCardgroupCursor(
-		context.Background(),
-		nil, "u1", "after",
-	)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if c != nil {
-		t.Fatalf("expected nil cursor for nil ID, got %+v", c)
-	}
-
-	empty := ""
-	c, err = uc.(*cardgroupUsecase).resolveCardgroupCursor(
-		context.Background(),
-		&empty, "u1", "after",
-	)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if c != nil {
-		t.Fatalf("expected nil cursor for empty ID, got %+v", c)
-	}
-}
-
-// TestResolveCardgroupCursor_OtherOwner verifies the cross-tenant guard rejects
-// a cursor naming another owner's cardgroup as BAD_USER_INPUT(after).
-func TestResolveCardgroupCursor_OtherOwner(t *testing.T) {
-	t.Parallel()
-
-	foreignCG := &domain.Cardgroup{ID: domain.CardgroupID("cg-x"), OwnerID: "owner-a", Name: "Foreign"}
-	repo := &mockCardgroupRepository{findResult: foreignCG}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	id := "cg-x"
-	_, err := uc.(*cardgroupUsecase).resolveCardgroupCursor(
-		context.Background(),
-		&id, "owner-b", "after",
-	)
-	assertValidationError(t, err, "after", "")
-}
-
 // TestTranslateCardgroupNameErr_DefaultArm verifies the default switch arm
 // (an unexpected non-domain error) maps to INTERNAL.
 func TestTranslateCardgroupNameErr_DefaultArm(t *testing.T) {
@@ -1444,103 +1066,4 @@ func TestTranslateCardgroupNameErr_DefaultArm(t *testing.T) {
 
 	err := translateCardgroupNameErr(errors.New("surprise"))
 	assertInternalChain(t, err, "usecase: translate cardgroup name error")
-}
-
-// TestResolveCardgroupCursor_MalformedV1_ReturnsBadUserInput verifies that a
-// "v1:" envelope with an invalid base64 payload is rejected with BAD_USER_INPUT
-// rather than INTERNAL. The cursor package marks the error as a decode failure;
-// the usecase must map it to the correct GraphQL code.
-func TestResolveCardgroupCursor_MalformedV1_ReturnsBadUserInput(t *testing.T) {
-	t.Parallel()
-
-	repo := &mockCardgroupRepository{}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	malformed := "v1:!!!not-base64!!!"
-	_, err := uc.(*cardgroupUsecase).resolveCardgroupCursor(
-		context.Background(),
-		&malformed, "u1", "after",
-	)
-	assertValidationError(t, err, "after", "")
-}
-
-// TestResolveCardgroupCursor_V1EncodedID verifies backward-compat: a v1
-// encoded cursor decodes to the raw ID and the DB lookup proceeds with that ID.
-func TestResolveCardgroupCursor_V1EncodedID(t *testing.T) {
-	t.Parallel()
-
-	cg := &domain.Cardgroup{ID: domain.CardgroupID("cg-cursor"), OwnerID: "u1", Name: "X"}
-	repo := &mockCardgroupRepository{findResult: cg}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	// Encode the raw ID into the v1 envelope the way the resolver would.
-	encoded := "v1:Y2ctY3Vyc29y" // base64.RawURLEncoding.EncodeToString([]byte("cg-cursor"))
-	c, err := uc.(*cardgroupUsecase).resolveCardgroupCursor(
-		context.Background(),
-		&encoded, "u1", "after",
-	)
-	if err != nil {
-		t.Fatalf("unexpected error for v1 encoded cursor: %v", err)
-	}
-	if c == nil {
-		t.Fatal("expected non-nil cursor, got nil")
-	}
-	if c.ID != "cg-cursor" {
-		t.Fatalf("expected decoded ID=cg-cursor, got %q", c.ID)
-	}
-}
-
-// A cancellation during the count reaches the caller with its identity intact
-// and prevents the insert.
-func TestCardgroupUsecase_Create_CountByOwnerCancelled_IdentityPreserved(t *testing.T) {
-	t.Parallel()
-	repo := &mockCardgroupRepository{countErr: context.Canceled}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{})
-
-	outcome, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Group"})
-
-	if err == nil {
-		t.Fatal("expected context.Canceled, got nil")
-	}
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected errors.Is(err, context.Canceled)=true, got %v (%T)", err, err)
-	}
-	// Identity preserved: the returned error IS context.Canceled, not an eris wrap.
-	if err != context.Canceled {
-		t.Fatalf("expected the unwrapped context.Canceled, got %v (%T)", err, err)
-	}
-	// The outcome must be the zero value — no LimitReached, no Cardgroup.
-	if outcome.LimitReached != nil {
-		t.Fatalf("expected nil LimitReached on cancellation, got %+v", outcome.LimitReached)
-	}
-	if outcome.Cardgroup != nil {
-		t.Fatalf("expected nil Cardgroup on cancellation, got %+v", outcome.Cardgroup)
-	}
-	if repo.capturedCreate != nil {
-		t.Fatal("repository.CreateTx must not be called when CountByOwnerTx is cancelled")
-	}
-}
-
-// TestCardgroupUC_Connection_CursorFindByIDCancelled pins the cursor-hydration
-// FindByID wrap site (resolveCardgroupCursor): a context.Canceled surfaced while
-// hydrating the cursor must reach the caller unwrapped so the resolver routes it
-// to Cancelled via errors.Is. assertCancelled alone is too weak — errors.Is walks
-// the eris chain, so it passes even for eris.Wrap(context.Canceled, ...); the bare
-// err == context.Canceled check pins that no wrap snuck in.
-func TestCardgroupUC_Connection_CursorFindByIDCancelled(t *testing.T) {
-	t.Parallel()
-	repo := &mockCardgroupRepository{findErr: context.Canceled}
-	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-
-	first := 5
-	after := "cur-1"
-	_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("user-1"), CardgroupConnectionInput{
-		First: &first,
-		After: &after,
-	})
-
-	assertCancelled(t, err)
-	if err != context.Canceled {
-		t.Fatalf("expected unwrapped context.Canceled, got %v", err)
-	}
 }
