@@ -294,7 +294,12 @@ describe("<MasterCardsClient>", () => {
     const fetchMoreErrorMock = {
       request: {
         query: AdminMasterCardsConnectionDocument,
-        variables: { ...masterCardsDefaultVars(MASTER_ID), after: "c-1", search: null },
+        variables: {
+          ...masterCardsDefaultVars(MASTER_ID),
+          after: "c-1",
+          search: null,
+          withTotalCount: false,
+        },
       },
       error: fieldOnlyError,
     };

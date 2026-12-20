@@ -450,6 +450,7 @@ describe("<AdminUsersClient> fetchMore catch", () => {
       first: LIST_PAGE_SIZE,
       // The client echoes the opaque endCursor (encoded) back as `after`.
       after: `v1:${btoa(USER_2.id)}`,
+      withTotalCount: false,
       search: null,
     };
 

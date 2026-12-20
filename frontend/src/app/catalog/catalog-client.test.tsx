@@ -84,6 +84,11 @@ function makeConnection(items: MasterNode[], hasNextPage = false, totalCount?: n
   };
 }
 
+function makeNextPage(items: MasterNode[]) {
+  const { totalCount: _, ...page } = makeConnection(items, false);
+  return page;
+}
+
 // ---------------------------------------------------------------------------
 // IntersectionObserver stub
 // ---------------------------------------------------------------------------
@@ -173,9 +178,9 @@ describe("<CatalogClient>", () => {
     const fetchMoreMock = {
       request: {
         query: MasterCatalogDocument,
-        variables: { ...CATALOG_DEFAULT_VARS, after: "m-1", search: null },
+        variables: { ...CATALOG_DEFAULT_VARS, after: "m-1", search: null, withTotalCount: false },
       },
-      result: { data: { masterCatalog: makeConnection([M2], false, 2) } },
+      result: { data: { masterCatalog: makeNextPage([M2]) } },
     };
 
     renderClient([fetchMoreMock], makeConnection([M1], true, 2), cache);
@@ -194,16 +199,16 @@ describe("<CatalogClient>", () => {
     const fetchMoreErrorMock = {
       request: {
         query: MasterCatalogDocument,
-        variables: { ...CATALOG_DEFAULT_VARS, after: "m-1", search: null },
+        variables: { ...CATALOG_DEFAULT_VARS, after: "m-1", search: null, withTotalCount: false },
       },
       error: new Error("network down"),
     };
     const fetchMoreRetryMock = {
       request: {
         query: MasterCatalogDocument,
-        variables: { ...CATALOG_DEFAULT_VARS, after: "m-1", search: null },
+        variables: { ...CATALOG_DEFAULT_VARS, after: "m-1", search: null, withTotalCount: false },
       },
-      result: { data: { masterCatalog: makeConnection([M2], false, 2) } },
+      result: { data: { masterCatalog: makeNextPage([M2]) } },
     };
 
     renderClient([fetchMoreErrorMock, fetchMoreRetryMock], makeConnection([M1], true, 2), cache);

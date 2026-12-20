@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { InMemoryCache, NetworkStatus } from "@apollo/client";
+import { MockLink } from "@apollo/client/testing";
 import { MockedProvider } from "@apollo/client/testing/react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CardsByCardgroupConnectionDocument,
   type CardsByCardgroupConnectionQuery,
@@ -114,6 +115,47 @@ describe("useEntityCardsConnection", () => {
     expect(result.current.networkStatus).toBe(NetworkStatus.loading);
     await waitFor(() => expect(result.current.networkStatus).toBe(NetworkStatus.ready));
     expect(result.current.edges).toEqual(serverPage.edges);
+  });
+
+  it("requests the next page without totalCount", async () => {
+    const initialConnection = {
+      ...serverPage,
+      pageInfo: { ...seedPageInfo, hasNextPage: true },
+      totalCount: 2,
+    };
+    const variables = {
+      ...cardsDefaultVars(CARDGROUP_ID),
+      after: "c-1",
+      withTotalCount: false,
+    };
+    const link = new MockLink([
+      {
+        request: { query: CONFIG.document, variables },
+        delay: 0,
+        result: {
+          data: {
+            cardsByCardgroupConnection: {
+              __typename: "CardConnection",
+              edges: [edge("c-2")],
+              pageInfo: { ...seedPageInfo, startCursor: "c-2", endCursor: "c-2" },
+            },
+          },
+        },
+      },
+    ]);
+    const request = vi.spyOn(link, "request");
+    const { result } = renderHook(
+      () => useEntityCardsConnection(CONFIG, { ...input, initialConnection }),
+      {
+        wrapper: ({ children }) => <MockedProvider link={link}>{children}</MockedProvider>,
+      },
+    );
+    expect(result.current.totalCount).toBe(2);
+    act(() => result.current.retryFetchMore());
+    await waitFor(() => expect(result.current.edges).toEqual([edge("c-1"), edge("c-2")]));
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]?.[0].variables).toEqual(variables);
+    expect(result.current.totalCount).toBe(2);
   });
 
   it("seeds the unfiltered list even when mounted with a search query", () => {

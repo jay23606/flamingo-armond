@@ -1492,7 +1492,7 @@ describe("<CardsClient>", () => {
     const errorMock = {
       request: {
         query: CardsByCardgroupConnectionDocument,
-        variables: { ...DEFAULT_VARS, after: CARD_2.id },
+        variables: { ...DEFAULT_VARS, after: CARD_2.id, withTotalCount: false },
       },
       error: new Error("network failure"),
     };
@@ -1559,7 +1559,7 @@ describe("<CardsClient>", () => {
     const fetchMoreErrorMock = {
       request: {
         query: CardsByCardgroupConnectionDocument,
-        variables: { ...DEFAULT_VARS, after: CARD_2.id },
+        variables: { ...DEFAULT_VARS, after: CARD_2.id, withTotalCount: false },
       },
       error: fieldOnlyError,
     };

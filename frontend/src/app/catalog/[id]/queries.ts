@@ -15,6 +15,7 @@ export const CatalogMasterCardsConnectionQuery = graphql(`
     $first: Int
     $after: ID
     $search: String
+    $withTotalCount: Boolean! = true
   ) {
     masterCardsConnection(
       masterCardgroupId: $masterCardgroupId
@@ -36,7 +37,7 @@ export const CatalogMasterCardsConnectionQuery = graphql(`
         startCursor
         endCursor
       }
-      totalCount
+      totalCount @include(if: $withTotalCount)
     }
   }
 `);

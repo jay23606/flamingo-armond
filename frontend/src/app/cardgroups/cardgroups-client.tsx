@@ -181,7 +181,7 @@ export default function CardgroupsClient({ initialConnection }: CardgroupsClient
     return {
       ...initialConnection,
       edges,
-      totalCount: Math.max(0, initialConnection.totalCount - removedCount),
+      totalCount: Math.max(0, (initialConnection.totalCount ?? 0) - removedCount),
     };
   });
 

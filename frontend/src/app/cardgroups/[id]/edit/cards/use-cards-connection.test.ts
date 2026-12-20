@@ -266,13 +266,14 @@ describe("useCardsConnection", () => {
     };
     // A long delay keeps the in-flight state observable; the wait-loop below
     // races the resolution and asserts the intermediate NetworkStatus.fetchMore.
+    const { totalCount: _, ...page2 } = connection([CARD_3]);
     const page2Mock = {
       request: {
         query: CardsByCardgroupConnectionDocument,
-        variables: { ...DEFAULT_VARS, after: CARD_2.id },
+        variables: { ...DEFAULT_VARS, after: CARD_2.id, withTotalCount: false },
       },
       delay: 200,
-      result: { data: { cardsByCardgroupConnection: connection([CARD_3]) } },
+      result: { data: { cardsByCardgroupConnection: page2 } },
     };
 
     const { result } = renderUseCardsConnection({
