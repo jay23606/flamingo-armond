@@ -15,52 +15,34 @@ import (
 	"backend/internal/repository"
 )
 
-// mockCardgroupRepository is a manual test double for CardgroupRepository.
 type mockCardgroupRepository struct {
-	// FindByID
 	findResult *domain.Cardgroup
 	findErr    error
 
-	// findByIDFn, when non-nil, takes precedence over (findResult, findErr)
-	// and lets a test return different rows for different cursor IDs (used
-	// by the cross-orderBy cursor-hydration tests).
 	findByIDFn func(id string) (*domain.Cardgroup, error)
 
-	// lastFoundCardgroup is set to the aggregate returned by the most recent
-	// successful FindByID call. Update tests use this to verify that the
-	// aggregate's Name was mutated by Rename before repo.Update is called.
 	lastFoundCardgroup *domain.Cardgroup
 
-	// nameAtUpdateCall snapshots lastFoundCardgroup.Name at the moment Update is
-	// invoked. Rename mutates the aggregate referenced by lastFoundCardgroup, so a
-	// post-hoc read always sees the post-Rename value; capturing here proves the
-	// mutation preceded the repository call.
+	// Rename mutates the same aggregate, so a later read cannot prove it ran before Update.
 	nameAtUpdateCall domain.CardgroupName
 
-	// CreateTx
 	createErr      error
 	capturedCreate *domain.Cardgroup
 
-	// events records the quota-transaction calls in order ("lock", "count",
-	// "create"); lockTx/countTx/createTx capture the handle each one received.
 	events   []string
 	lockTx   repository.Tx
 	countTx  repository.Tx
 	createTx repository.Tx
 	lockErr  error
 
-	// Update
 	updateResult  *domain.Cardgroup
 	updateErr     error
 	capturedPatch repository.CardgroupUpdate
 	updateCalled  bool
 
-	// Delete
 	deleteErr    error
 	deleteCalled bool
 
-	// findPageTotal backs CountByOwnerMatching for listing tests.
-	// countResult/countErr back CountByOwnerTx (the quota check on Create).
 	findPageResult []*domain.Cardgroup
 	findPageTotal  int64
 	countFn        func(context.Context, string, *string) (int64, error)
@@ -68,8 +50,6 @@ type mockCardgroupRepository struct {
 	countResult    int64
 	countErr       error
 
-	// Captured arguments from the last FindPageByOwner / CountByOwnerTx calls.
-	// These let pagination tests assert the page size and search filter.
 	findPageCalls []findPageByOwnerCall
 	countCalls    []countByOwnerCall
 }
@@ -125,7 +105,6 @@ func (m *mockCardgroupRepository) Delete(_ context.Context, _ string) error {
 	return m.deleteErr
 }
 
-// FindPageByOwner records the page size and filter forwarded by the usecase.
 func (m *mockCardgroupRepository) FindPageByOwner(
 	_ context.Context,
 	ownerID string,
@@ -148,7 +127,6 @@ func (m *mockCardgroupRepository) CountByOwnerMatching(ctx context.Context, owne
 	return m.findPageTotal, nil
 }
 
-// CountByOwnerTx returns countResult/countErr when set; otherwise 0, nil.
 func (m *mockCardgroupRepository) CountByOwnerTx(_ context.Context, tx repository.Tx, ownerID string) (int64, error) {
 	m.events = append(m.events, "count")
 	m.countTx = tx
@@ -156,18 +134,10 @@ func (m *mockCardgroupRepository) CountByOwnerTx(_ context.Context, tx repositor
 	return m.countResult, m.countErr
 }
 
-// --- helpers (authedCtx, anonCtx, ptr) are defined in user_test.go;
-// assertion helpers (assertUnauthenticated, assertValidationError,
-// assertForbidden, assertCancelled, assertInternalChain) live in
-// helpers_test.go. ---
-
-// cgAuthedCtx is a convenience wrapper for cardgroup tests.
 func cgAuthedCtx(sub string) context.Context {
 	return auth.ContextWithUser(context.Background(), &auth.AuthUser{Sub: sub})
 }
 
-// mockAdminRoleTxReader counts calls, records the transaction from the latest
-// call, and runs onCall if set before returning.
 type mockAdminRoleTxReader struct {
 	isAdmin bool
 	err     error
@@ -188,8 +158,6 @@ func (m *mockAdminRoleTxReader) HasRoleTx(_ context.Context, tx repository.Tx, u
 	}
 	return m.isAdmin, m.err
 }
-
-// --- Cardgroup tests ---
 
 func TestNewCardgroupUsecase_PanicsOnNilAdminRoleReader(t *testing.T) {
 	t.Parallel()
@@ -264,11 +232,7 @@ func TestCardgroupUsecase_Cardgroup_FindByID_PropagatesCancelled(t *testing.T) {
 	}
 }
 
-// TestCardgroupUsecase_Cardgroup_NonOwner_ReturnsNilNoError pins the
-// non-disclosure collapse: a foreign-owned cardgroup returns the same (nil, nil)
-// shape as a missing row (TestCardgroupUsecase_Cardgroup_NotFound_ReturnsNilNoError),
-// so an authenticated caller cannot tell "exists but owned by someone else" from
-// "does not exist" and the query is not an existence oracle.
+// Callers must not be able to infer whether another user's cardgroup exists.
 func TestCardgroupUsecase_Cardgroup_NonOwner_ReturnsNilNoError(t *testing.T) {
 	t.Parallel()
 	cg := &domain.Cardgroup{ID: domain.CardgroupID("cg1"), OwnerID: "user-1", Name: "Mine"}
@@ -284,8 +248,6 @@ func TestCardgroupUsecase_Cardgroup_NonOwner_ReturnsNilNoError(t *testing.T) {
 		t.Fatalf("expected nil cardgroup for a non-owner, got: %+v", got)
 	}
 }
-
-// --- Create tests ---
 
 func TestCardgroupUsecase_Create_Anonymous(t *testing.T) {
 	t.Parallel()
@@ -399,11 +361,7 @@ func TestCardgroupUsecase_Create_Success_AssignsOwnerToCaller(t *testing.T) {
 	}
 }
 
-// TestCardgroupUsecase_Create_DeletedOwner_ReturnsUnauthenticated pins the
-// deleted-account path: the repository classifies the owner-FK violation as
-// ErrCardgroupOwnerNotFound and the usecase must translate it to
-// ucerr.ErrUnauthenticated so the caller is signed out instead of seeing an
-// operator-paging INTERNAL error.
+// A deleted account should trigger sign-out without paging an operator.
 func TestCardgroupUsecase_Create_DeletedOwner_ReturnsUnauthenticated(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{createErr: repository.ErrCardgroupOwnerNotFound}
@@ -414,8 +372,6 @@ func TestCardgroupUsecase_Create_DeletedOwner_ReturnsUnauthenticated(t *testing.
 	assertUnauthenticated(t, err)
 }
 
-// TestCardgroupUsecase_Create_RepoError_Wrapped keeps the generic failure path
-// distinct from the deleted-owner classification above.
 func TestCardgroupUsecase_Create_RepoError_Wrapped(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{createErr: errors.New("db died")}
@@ -426,10 +382,6 @@ func TestCardgroupUsecase_Create_RepoError_Wrapped(t *testing.T) {
 	assertInternalChain(t, err, "usecase: cardgroup: create")
 }
 
-// --- Create per-user cardgroup-limit tests ---
-
-// TestCardgroupUsecase_Create_Property_AdmitsBelowQuota: a non-admin at or above
-// the limit gets LimitReached without an insert; every other caller creates once.
 func TestCardgroupUsecase_Create_Property_AdmitsBelowQuota(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -463,8 +415,6 @@ func TestCardgroupUsecase_Create_Property_AdmitsBelowQuota(t *testing.T) {
 	})
 }
 
-// TestCardgroupUsecase_Create_AdmissionFailures: a failing admin check or count
-// stops before the insert; plain errors name the step, cancellation is unwrapped.
 func TestCardgroupUsecase_Create_AdmissionFailures(t *testing.T) {
 	t.Parallel()
 	failure := errors.New("repository unavailable")
@@ -498,16 +448,13 @@ func TestCardgroupUsecase_Create_AdmissionFailures(t *testing.T) {
 	}
 }
 
-// sentinelTxRunner hands fn one fixed non-nil handle so tests can assert every
-// quota-transaction call received the same transaction.
 func sentinelTxRunner(sentinel repository.Tx) repository.TxRunner {
 	return func(_ context.Context, fn func(tx repository.Tx) error) error {
 		return fn(sentinel)
 	}
 }
 
-// The admin role read follows the owner lock on the same transaction as the
-// write. It can see a demotion committed while waiting for the lock.
+// The role check must see any demotion committed while waiting for the owner lock.
 func TestCardgroupUsecase_Create_ReadsAdminRoleAfterOwnerLockOnSameTx(t *testing.T) {
 	t.Parallel()
 
@@ -538,8 +485,6 @@ func TestCardgroupUsecase_Create_ReadsAdminRoleAfterOwnerLockOnSameTx(t *testing
 	}
 }
 
-// TestCardgroupUsecase_Create_LockError_Wrapped verifies that a lock failure
-// propagates wrapped with the create prefix and stops before the count.
 func TestCardgroupUsecase_Create_LockError_Wrapped(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{lockErr: errors.New("db: lock failed")}
@@ -553,11 +498,6 @@ func TestCardgroupUsecase_Create_LockError_Wrapped(t *testing.T) {
 	}
 }
 
-// TestCardgroupUsecase_Create_LimitAndInvalidName_NameValidationFirst pins the
-// ordering: name validation runs BEFORE the limit check. With an invalid name
-// and a count that would otherwise trip the limit, the outcome carries
-// Validation (not LimitReached), and neither HasRoleTx nor CountByOwnerTx is
-// consulted.
 func TestCardgroupUsecase_Create_LimitAndInvalidName_NameValidationFirst(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{countResult: domain.GeneralUserCardgroupLimit}
@@ -591,8 +531,6 @@ func TestCardgroupUsecase_Create_LimitAndInvalidName_NameValidationFirst(t *test
 		t.Fatal("repository.CreateTx must not be called on validation failure")
 	}
 }
-
-// --- Update tests ---
 
 func TestCardgroupUsecase_Update_Anonymous(t *testing.T) {
 	t.Parallel()
@@ -661,10 +599,6 @@ func TestCardgroupUsecase_Update_NameChange_Success(t *testing.T) {
 	if repo.capturedPatch.Name == nil || *repo.capturedPatch.Name != "New" {
 		t.Fatalf("expected patch.Name=%q, got %v", "New", repo.capturedPatch.Name)
 	}
-	// nameAtUpdateCall snapshots aggregate.Name inside the mock's Update method
-	// at call time. If Rename had been moved after repo.Update, this snapshot
-	// would still hold the original name, so the assertion below catches both
-	// "Rename removed" and "Rename after repo.Update" regressions.
 	if repo.lastFoundCardgroup == nil {
 		t.Fatal("expected FindByID to have been called and captured the aggregate")
 	}
@@ -763,12 +697,7 @@ func TestCardgroupUsecase_Update_RepoError_InfraChannel(t *testing.T) {
 	assertInternalChain(t, err, "usecase: cardgroup: update")
 }
 
-// TestCardgroupUsecase_Update_FindByIDCancelled_IdentityPreserved pins the
-// context-cancellation contract for the Update ownership lookup now that it
-// routes through the shared findOwnedCardgroup seam. assertCancelled proves the
-// chain still matches; the bare-identity check (err == context.Canceled) proves
-// the seam does not eris.Wrap the sentinel, so the resolver's Cancelled routing
-// and any == comparison downstream keep working.
+// Wrapping context.Canceled breaks downstream equality checks.
 func TestCardgroupUsecase_Update_FindByIDCancelled_IdentityPreserved(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{findErr: context.Canceled}
@@ -784,8 +713,6 @@ func TestCardgroupUsecase_Update_FindByIDCancelled_IdentityPreserved(t *testing.
 		t.Fatal("expected repo.Update NOT to be called when FindByID is cancelled")
 	}
 }
-
-// --- Delete tests ---
 
 func TestCardgroupUsecase_Delete_Anonymous(t *testing.T) {
 	t.Parallel()
@@ -846,12 +773,6 @@ func TestCardgroupUsecase_Delete_Success(t *testing.T) {
 	}
 }
 
-// TestCardgroupUsecase_Delete_FindByIDCancelled_IdentityPreserved pins the
-// context-cancellation contract for the Delete ownership lookup now that it
-// routes through authorizeCardgroupOrUnauthenticated (ownership.go). The inline
-// gate this replaced eris.Wrapped a cancelled FindByID; the shared helper passes
-// it through unwrapped, so assertCancelled plus the bare-identity check keep the
-// resolver's Cancelled routing intact.
 func TestCardgroupUsecase_Delete_FindByIDCancelled_IdentityPreserved(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{findErr: context.Canceled}
@@ -868,13 +789,6 @@ func TestCardgroupUsecase_Delete_FindByIDCancelled_IdentityPreserved(t *testing.
 	}
 }
 
-// ---------------------------------------------------------------------------
-// ListCardgroupsByOwnerConnection — after-requires-first guard
-// ---------------------------------------------------------------------------
-
-// TestCardgroupUC_ConnectionGuards_AfterAlone verifies that an after cursor
-// without a positive first is rejected with BAD_USER_INPUT on "after" before any
-// repository call.
 func TestCardgroupUC_ConnectionGuards_AfterAlone(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{}
@@ -891,20 +805,12 @@ func TestCardgroupUC_ConnectionGuards_AfterAlone(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// ListCardgroupsByOwnerConnection — happy-path tests
-// ---------------------------------------------------------------------------
-
-// TestCardgroupUC_Connection_FirstPage verifies the basic forward page-1
-// scenario: 3 cardgroups in the repo, first=2 → 2 edges returned, hasNextPage
-// true, totalCount 3.
 func TestCardgroupUC_Connection_FirstPage(t *testing.T) {
 	t.Parallel()
 
 	cgs := []*domain.Cardgroup{
 		{ID: "cg1", OwnerID: "user-1", Name: "Alpha"},
 		{ID: "cg2", OwnerID: "user-1", Name: "Beta"},
-		// The third row is the "+1" the usecase requests to detect hasNextPage.
 		{ID: "cg3", OwnerID: "user-1", Name: "Gamma"},
 	}
 	repo := &mockCardgroupRepository{
@@ -975,12 +881,9 @@ func TestCardgroupUC_Connection_CountError(t *testing.T) {
 	}
 }
 
-// TestCardgroupUC_Connection_Search verifies that a search filter is forwarded
-// to the repository and the totalCount reflects the filtered count.
 func TestCardgroupUC_Connection_Search(t *testing.T) {
 	t.Parallel()
 
-	// Only "apple" matches the search; "banana" is absent from the page result.
 	matched := []*domain.Cardgroup{
 		{ID: "cg1", OwnerID: "user-1", Name: "apple"},
 	}
@@ -1014,12 +917,6 @@ func TestCardgroupUC_Connection_Search(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// ListCardgroupsByOwnerConnection — additional coverage tests
-// ---------------------------------------------------------------------------
-
-// TestCardgroupUC_Connection_Anonymous verifies that an unauthenticated context
-// short-circuits with UNAUTHENTICATED before any repository call.
 func TestCardgroupUC_Connection_Anonymous(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{}
@@ -1033,8 +930,6 @@ func TestCardgroupUC_Connection_Anonymous(t *testing.T) {
 	}
 }
 
-// TestCardgroupUC_Connection_PageSize_Clamp verifies that an out-of-range
-// first is clamped to maxPageSize before the +1 fetch is added.
 func TestCardgroupUC_Connection_PageSize_Clamp(t *testing.T) {
 	t.Parallel()
 
@@ -1044,22 +939,19 @@ func TestCardgroupUC_Connection_PageSize_Clamp(t *testing.T) {
 	}
 	uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
 
-	first := 200 // above maxPageSize=100
+	first := 200
 	_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{
 		First: &first,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// 200 -> clamped to 100 -> repo sees 100+1=101 (= pageCap).
 	if repo.findPageCalls[0].First != maxPageSize+1 {
 		t.Fatalf("expected first=maxPageSize+1=%d, got %d",
 			maxPageSize+1, repo.findPageCalls[0].First)
 	}
 }
 
-// TestCardgroupUC_Connection_CursorHydration_RepoError_Internal verifies that
-// a non-NotFound repo error during cursor hydration surfaces INTERNAL.
 func TestCardgroupUC_Connection_CursorHydration_RepoError_Internal(t *testing.T) {
 	t.Parallel()
 
@@ -1075,8 +967,6 @@ func TestCardgroupUC_Connection_CursorHydration_RepoError_Internal(t *testing.T)
 	assertInternalChain(t, err, "usecase: cardgroup: hydrate cursor")
 }
 
-// TestCardgroupUC_Connection_FindPageRepoError_Internal verifies that an
-// unexpected repository error from FindPageByOwner surfaces INTERNAL.
 func TestCardgroupUC_Connection_FindPageRepoError_Internal(t *testing.T) {
 	t.Parallel()
 
@@ -1092,8 +982,6 @@ func TestCardgroupUC_Connection_FindPageRepoError_Internal(t *testing.T) {
 	assertInternalChain(t, err, "usecase: cardgroup: find page by owner")
 }
 
-// TestTranslateCardgroupNameErr_DefaultArm verifies the default switch arm
-// (an unexpected non-domain error) maps to INTERNAL.
 func TestTranslateCardgroupNameErr_DefaultArm(t *testing.T) {
 	t.Parallel()
 

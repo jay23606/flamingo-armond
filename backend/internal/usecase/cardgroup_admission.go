@@ -12,7 +12,6 @@ type cardgroupAdmissionRepo interface {
 	CountByOwnerTx(ctx context.Context, tx repository.Tx, ownerID string) (int64, error)
 }
 
-// AdminRoleTxReader reads role membership on the caller's transaction.
 type AdminRoleTxReader interface {
 	HasRoleTx(ctx context.Context, tx repository.Tx, userID string, roleName domain.RoleName) (bool, error)
 }
@@ -26,8 +25,6 @@ func countOwnerCardgroupsTx(ctx context.Context, tx repository.Tx, repo cardgrou
 	return count, wrapInfraErr(err, "count owner cardgroups")
 }
 
-// lockAndCountOwnerCardgroupsTx reads the owner's count under the advisory lock
-// for starter seeding, which applies the same cap to every owner.
 func lockAndCountOwnerCardgroupsTx(ctx context.Context, tx repository.Tx, repo cardgroupAdmissionRepo, owner domain.UserID) (int, error) {
 	if err := lockOwnerCardgroupsTx(ctx, tx, repo, owner); err != nil {
 		return 0, err
@@ -36,7 +33,6 @@ func lockAndCountOwnerCardgroupsTx(ctx context.Context, tx repository.Tx, repo c
 	return int(count), err
 }
 
-// admitNewCardgroupTx checks the quota before creating or importing a cardgroup.
 func admitNewCardgroupTx(ctx context.Context, tx repository.Tx, repo cardgroupAdmissionRepo, roles AdminRoleTxReader, owner domain.UserID) (domain.CardgroupQuota, error) {
 	if err := lockOwnerCardgroupsTx(ctx, tx, repo, owner); err != nil {
 		return domain.CardgroupQuota{}, err

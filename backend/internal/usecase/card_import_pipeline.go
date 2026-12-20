@@ -14,58 +14,26 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// cardImportResult is the shared import pipeline's return shape.
-// ImportCardsOutput and ImportMasterCardsOutput are field-identical to it, so
-// each path converts with a direct struct conversion; a divergence in either
-// public type breaks the build instead of silently dropping a field.
+// Direct struct conversions catch output field mismatches at compile time.
 type cardImportResult struct {
 	Inserted int64
 	Updated  int64
 	Errors   []CardImportError
 }
 
-// cardImportPipeline parameterises the three differences between the user-deck
-// and the master-deck import paths — the in-payload conflict key, the row
-// constructor, and the path-specific transaction-error translation. Every step
-// from the payload down lives in runCardImport, so the two paths cannot drift
-// apart again. R is the persistence row type (*domain.Card for a user deck,
-// *domain.MasterCard for a master deck).
-//
-// Authorization is deliberately NOT a pipeline parameter: each caller runs its
-// own actor gate and target-deck checks before delegating, so a reader of either
-// public method sees the whole authorization story without following a callback
-// into shared code.
+// Keeping authorization outside the pipeline makes all access checks visible at each entry point.
 type cardImportPipeline[R any] struct {
-	now time.Time
-	// wrap is this path's two-segment error prefix. Every eris wrap the
-	// pipeline emits extends it (": parse", ": repo", ": tx").
-	wrap string
-	// process is the textdic entrypoint. nil falls back to textdic.Process;
-	// tests inject a stub.
-	process func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error)
-	// dedupeKey adapts the in-payload conflict key to the target column:
-	// identityKey for plain-text cards.front, CardText.MatchKey for citext
-	// master_cards.front.
+	now       time.Time
+	wrap      string
+	process   func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error)
 	dedupeKey func(string) string
-	// newRow builds one persistence row from the CardText VOs
-	// validateImportRows already parsed, stamping the batch-wide created_at.
-	newRow func(front, back domain.CardText, now time.Time) (R, error)
-	// tx is the transaction runner. Tests that inject repository fakes may
-	// pass a nil runner, in which case runInTx calls the closure with a nil
-	// handle. Production must wire a real runner because a nil handle causes
-	// GORM to panic during the upsert.
-	tx repository.TxRunner
-	// upsert performs the batch write inside the transaction.
-	upsert func(ctx context.Context, tx repository.Tx, rows []R) (repository.UpsertManyTxResult, error)
-	// translateTxErr is the path-specific transaction-error translation, applied
-	// before the shared classifiers. It returns nil for an error it does not
-	// recognise. nil when the path has no extra translation.
+	newRow    func(front, back domain.CardText, now time.Time) (R, error)
+	// GORM panics on upsert if a nil runner supplies a nil transaction handle.
+	tx             repository.TxRunner
+	upsert         func(ctx context.Context, tx repository.Tx, rows []R) (repository.UpsertManyTxResult, error)
 	translateTxErr func(error) error
 }
 
-// decodeAndParseImportPayload is the shared front half of the import preview and
-// commit paths. A non-nil sizeViolation means the decoded payload exceeds the byte
-// cap. In that case the parser is skipped and words and parseErrs are nil.
 func decodeAndParseImportPayload(
 	payload string,
 	process func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error),
@@ -78,7 +46,6 @@ func decodeAndParseImportPayload(
 	if err != nil {
 		return nil, nil, nil, ucerr.NewValidationError("payload", "payload must be standard base64-encoded text")
 	}
-	// The byte cap is the only cap that can be enforced before parsing.
 	if v := validateImportPayloadSize(len(decoded)); v != nil {
 		return nil, nil, v, nil
 	}
@@ -92,15 +59,6 @@ func decodeAndParseImportPayload(
 	return words, parseErrs, nil, nil
 }
 
-// runCardImport is the single implementation of the card-import recipe shared by
-// the user-deck and master-deck paths: decode and size-check the payload, parse
-// it, enforce the row and per-side caps, dedupe by the target column's conflict
-// key, build rows from the already-parsed VOs, and upsert them in one
-// transaction. Callers authorize the write first and convert the returned
-// cardImportResult into their public output type.
-//
-// An empty (but well-formed) parse persists nothing and returns the parser
-// diagnostics; every whole-payload cap violation is a top-level validation error.
 func runCardImport[R any](ctx context.Context, payload string, p cardImportPipeline[R]) (cardImportResult, error) {
 	words, parseErrs, v, err := decodeAndParseImportPayload(payload, p.process, p.wrap)
 	if err != nil {
@@ -110,13 +68,7 @@ func runCardImport[R any](ctx context.Context, payload string, p cardImportPipel
 		return cardImportResult{}, ucerr.NewValidationError(v.Field, v.Message)
 	}
 
-	// Enforce the caps the Validate preview reports, via the shared checker, so
-	// preview and commit cannot diverge. Checked on the raw parsed words (before
-	// dedup) so both consumers see identical input; the first violation aborts
-	// the whole batch (all-or-nothing) and the row cap short-circuits ahead of
-	// any per-row length error inside the helper. On the pass path the checker
-	// hands back the already-parsed CardText VOs so the build loop below reuses
-	// them instead of grapheme-scanning every row a second time.
+	// Validate before deduplication so preview and import check the same rows.
 	validated, caps := validateImportRows(words)
 	if len(caps) > 0 {
 		return cardImportResult{}, ucerr.NewValidationError(caps[0].Field, caps[0].Message)
@@ -127,9 +79,7 @@ func runCardImport[R any](ctx context.Context, payload string, p cardImportPipel
 		return cardImportResult{}, err
 	}
 
-	// validated is parallel to the raw words; key each row's VOs by the dedup key
-	// (last occurrence wins, matching the dedupe survivor) so the post-dedup build
-	// loop can look up the already-parsed VOs for the surviving rows.
+	// The last write must match the survivor chosen by dedupeByKey.
 	voByKey := make(map[string]validatedCard, len(words))
 	for i, w := range words {
 		voByKey[p.dedupeKey(w.Front)] = validated[i]
@@ -139,19 +89,12 @@ func runCardImport[R any](ctx context.Context, payload string, p cardImportPipel
 	words = deduped
 	mappedErrs = append(mappedErrs, dupErrs...)
 
-	// Empty (but well-formed) parse: nothing to persist; surface the parser's
-	// per-line diagnostics so the caller can act on them.
 	if len(words) == 0 {
 		return cardImportResult{Errors: mappedErrs}, nil
 	}
 
 	rows := make([]R, 0, len(words))
 	for _, w := range words {
-		// Build from the VOs validateImportRows already parsed for this row
-		// (single grapheme scan per row). The per-side length cap was enforced
-		// upstream, so the realistic remaining failure is ID generation; surface
-		// it as a typed validation error rather than letting a bad value reach
-		// the repository and the DB CHECK as an opaque constraint violation.
 		vc := voByKey[p.dedupeKey(w.Front)]
 		row, err := p.newRow(vc.front, vc.back, p.now)
 		if err != nil {
@@ -186,14 +129,8 @@ func runCardImport[R any](ctx context.Context, payload string, p cardImportPipel
 	return cardImportResult{Inserted: result.Inserted, Updated: result.Updated, Errors: mappedErrs}, nil
 }
 
-// identityKey is the in-payload conflict key for plain-text cards.front: the
-// front verbatim. Its citext counterpart is CardText.MatchKey, which lowercases so
-// master_cards.front variants collapse to one row.
 func identityKey(front string) string { return front }
 
-// duplicateFrontDiagnostic reports a parsed row dropped by the in-payload dedupe.
-// survivor is the row that kept the conflict key, so its Back is the value that
-// overrode the dropped row's.
 func duplicateFrontDiagnostic(dropped, survivor textdic.ParsedWord) CardImportError {
 	return CardImportError{
 		Line:    dropped.Line,
@@ -204,16 +141,8 @@ func duplicateFrontDiagnostic(dropped, survivor textdic.ParsedWord) CardImportEr
 	}
 }
 
-// dedupeByKey drops earlier duplicates by key(item) — last occurrence wins — and
-// reports each dropped item through the caller-supplied diagnostic builder, which
-// receives both the dropped item and the survivor that displaced it.
-//
-// Postgres error 21000 ("ON CONFLICT DO UPDATE command cannot affect row a second
-// time") fires when the same conflict key appears more than once in a single
-// INSERT statement, so this dedupe must run before any multi-row upsert. The key
-// function adapts the conflict-key semantics to the target column: identityKey for
-// plain-text cards.front, CardText.MatchKey for citext master_cards.front
-// so case variants collapse to one row.
+// PostgreSQL rejects repeated conflict keys in a single ON CONFLICT DO UPDATE statement (SQLSTATE 21000).
+// Conflict keys must match the column type: text for cards.front and citext for master_cards.front.
 func dedupeByKey[T any](items []T, key func(T) string, diagnostic func(dropped, survivor T) CardImportError) ([]T, []CardImportError) {
 	lastIndex := make(map[string]int, len(items))
 	for i, item := range items {
