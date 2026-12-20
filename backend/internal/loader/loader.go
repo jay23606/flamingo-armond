@@ -74,8 +74,7 @@ func newMapKeyedBatch[V any](load func(context.Context, []string) (map[string]*V
 }
 
 // userCardFSRSReader is the narrow interface the loader needs from the
-// UserCardFSRS repository. The loader only calls FindByUserAndCardIDs; it
-// never calls UpsertTx, so only that method is listed here.
+// UserCardFSRS repository.
 type userCardFSRSReader interface {
 	FindByUserAndCardIDs(ctx context.Context, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
 }

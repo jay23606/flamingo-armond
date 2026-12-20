@@ -32,14 +32,11 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-	"gorm.io/gorm"
 
 	"backend/graph/resolver"
 	"backend/internal/auth"
 	"backend/internal/database"
 	"backend/internal/database/testsupport"
-	"backend/internal/domain"
-	"backend/internal/domain/service"
 	"backend/internal/handler/notionsync"
 	"backend/internal/handler/ping"
 	"backend/internal/logging"
@@ -1476,59 +1473,6 @@ func TestGraphQL_HandleSwipe_HappyPath(t *testing.T) {
 	}
 	if stateRows[firstID] == nil || stateRows[firstID].State.Reps != 1 {
 		t.Fatalf("user_card_fsrs reps=%v, want 1", stateRows[firstID])
-	}
-}
-
-type failingSwipeRepo struct{ err error }
-
-func (f failingSwipeRepo) CreateTx(context.Context, *gorm.DB, *domain.SwipeRecord) error {
-	return f.err
-}
-
-func TestHandleSwipe_RollsBackWhenSwipeRecordInsertFails(t *testing.T) {
-	f := newJWTFixture(t)
-	ts, db := newGraphQLTestServer(t, f)
-	ctx := context.Background()
-	sub := insertAuthUser(t, ctx)
-	tok := f.sign(t, sub)
-	cgID := createTestCardgroup(t, ts.URL, tok, "Rollback")
-	cardID := createTestCard(t, ts.URL, tok, cgID, "front", "back")
-
-	cardRepo := repository.NewCardRepository(db.GORM)
-	cardgroupRepo := repository.NewCardgroupRepository(db.GORM)
-	userCardFSRSRepo := repository.NewUserCardFSRSRepository(db.GORM)
-	logger := slog.New(slog.DiscardHandler)
-	uc := usecase.NewSwipeUsecase(
-		db.GORM,
-		cardRepo,
-		cardgroupRepo,
-		failingSwipeRepo{err: errors.New("forced swipe insert failure")},
-		service.NewFSRSScheduler(),
-		userCardFSRSRepo,
-		logger,
-	)
-
-	_, err := uc.HandleSwipe(auth.ContextWithUser(ctx, &auth.AuthUser{Sub: sub}), usecase.HandleSwipeInput{
-		CardID:      cardID,
-		CardgroupID: domain.CardgroupID(cgID),
-		Rating:      4,
-	})
-	if err == nil {
-		t.Fatal("expected forced error, got nil")
-	}
-	stateRows, err := userCardFSRSRepo.FindByUserAndCardIDs(ctx, sub, []string{cardID})
-	if err != nil {
-		t.Fatalf("find user_card_fsrs after: %v", err)
-	}
-	if len(stateRows) != 0 {
-		t.Fatalf("user_card_fsrs row created despite rollback: %+v", stateRows)
-	}
-	var swipeCount int64
-	if err := db.GORM.WithContext(ctx).Table("swipe_records").Where("card_id = ?", cardID).Count(&swipeCount).Error; err != nil {
-		t.Fatalf("count swipe_records: %v", err)
-	}
-	if swipeCount != 0 {
-		t.Fatalf("swipe_records count=%d, want 0", swipeCount)
 	}
 }
 

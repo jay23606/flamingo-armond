@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"time"
@@ -71,9 +72,17 @@ type CardUpdate struct {
 	Back  *string
 }
 
+// SwipeTarget identifies a locked card by its stored ids.
+type SwipeTarget struct {
+	CardID      string
+	CardgroupID domain.CardgroupID
+}
+
 type CardReadRepository interface {
 	FindByID(ctx context.Context, id string) (*domain.Card, error)
-	FindByIDForUpdateTx(ctx context.Context, tx *gorm.DB, id string) (*domain.Card, error)
+	// LockSwipeTargetTx locks the card when it belongs to cardgroupID and ownerID owns that
+	// cardgroup. Any other case is ErrNotFound and locks nothing.
+	LockSwipeTargetTx(ctx context.Context, tx Tx, cardID string, cardgroupID domain.CardgroupID, ownerID domain.UserID) (SwipeTarget, error)
 	FindByIDs(ctx context.Context, ids []string) (map[string]*domain.Card, error)
 	// FindByCardgroupAndFront returns the card identified by the (cardgroup_id,
 	// front) unique key, or ErrNotFound when no such row exists. The front value
@@ -158,8 +167,24 @@ func (r *cardRepo) FindByID(ctx context.Context, id string) (*domain.Card, error
 	return findCardByID(ctx, r.db, id)
 }
 
-func (r *cardRepo) FindByIDForUpdateTx(ctx context.Context, tx *gorm.DB, id string) (*domain.Card, error) {
-	return findCardByID(ctx, tx.Clauses(clause.Locking{Strength: "UPDATE"}), id)
+func (r *cardRepo) LockSwipeTargetTx(ctx context.Context, tx Tx, cardID string, cardgroupID domain.CardgroupID, ownerID domain.UserID) (SwipeTarget, error) {
+	const query = `
+SELECT c.id, c.cardgroup_id
+FROM cards c JOIN cardgroups cg ON cg.id = c.cardgroup_id
+WHERE c.id = ? AND cg.id = ? AND cg.owner_id = ?
+FOR UPDATE OF c`
+	var target SwipeTarget
+	err := tx.WithContext(ctx).Raw(query, cardID, cardgroupID, ownerID).Row().Scan(&target.CardID, &target.CardgroupID)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return SwipeTarget{}, err
+	}
+	if errors.Is(err, sql.ErrNoRows) || pgInvalidTextRepresentation(err) {
+		return SwipeTarget{}, ErrNotFound
+	}
+	if err != nil {
+		return SwipeTarget{}, eris.Wrap(err, "repository: card: lock swipe target")
+	}
+	return target, nil
 }
 
 func findCardByID(ctx context.Context, db *gorm.DB, id string) (*domain.Card, error) {

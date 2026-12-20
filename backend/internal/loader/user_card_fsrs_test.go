@@ -11,15 +11,10 @@ import (
 
 	"backend/internal/domain"
 	"backend/internal/loader"
-	"gorm.io/gorm"
 )
 
 type countingUserCardFSRSRepo struct {
 	findByUserAndCardIDs func(ctx context.Context, userID string, ids []string) (map[string]*domain.UserCardFSRS, error)
-}
-
-func (r *countingUserCardFSRSRepo) UpsertTx(_ context.Context, _ *gorm.DB, _ *domain.UserCardFSRS) error {
-	panic("countingUserCardFSRSRepo.UpsertTx not configured")
 }
 
 func (r *countingUserCardFSRSRepo) FindByUserAndCardIDs(ctx context.Context, userID string, ids []string) (map[string]*domain.UserCardFSRS, error) {
