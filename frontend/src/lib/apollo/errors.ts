@@ -77,9 +77,7 @@ export function getBackendErrorBanner(err: unknown): string | undefined {
  * - `banner`:          Any other error; `message` carries the user-facing string.
  */
 export type QueryErrorKind =
-  | { kind: "forbidden" }
-  | { kind: "unauthenticated" }
-  | { kind: "banner"; message: string };
+  { kind: "forbidden" } | { kind: "unauthenticated" } | { kind: "banner"; message: string };
 
 /**
  * Classify a query-level Apollo error for callers that need to branch on
@@ -151,8 +149,7 @@ export type MutationAuthKind = Exclude<MutationAuthErrorKind, "other">;
  * `classifyAndLogAuthOutcome` is sound.
  */
 export type MutationCatchOutcome<Kind extends MutationAuthKind = MutationAuthKind> =
-  | { status: "auth"; kind: Kind }
-  | { status: "rejected" };
+  { status: "auth"; kind: Kind } | { status: "rejected" };
 
 /**
  * Fold a caught mutation-level error into the discriminated `auth` / `rejected`

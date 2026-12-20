@@ -74,8 +74,7 @@ export function boundedTextExamples(max: number): [PaddedText][] {
 }
 
 type SafeParse =
-  | { success: true; data: unknown }
-  | { success: false; error: { issues: { message: string }[] } };
+  { success: true; data: unknown } | { success: false; error: { issues: { message: string }[] } };
 
 /**
  * Law for a trimmed, bounded text field: accepted iff the Go-trimmed text has

@@ -24,8 +24,7 @@ export type CardMutationOutcome =
 
 /** Outcome of a create attempt, including an existing card that can be overwritten. */
 export type CreateCardOutcome =
-  | CardMutationOutcome
-  | { status: "duplicate"; existingCardId: string; existingBack: string };
+  CardMutationOutcome | { status: "duplicate"; existingCardId: string; existingBack: string };
 
 export type DuplicateCardFront = {
   existingCardId: string;
