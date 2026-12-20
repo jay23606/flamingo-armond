@@ -11,13 +11,7 @@ import (
 	"backend/internal/database"
 )
 
-// TestLearnDisplayModeDownUpRoundtrip proves that the down migration for
-// 20260615000000_add_learn_display_mode_to_user_preferences correctly drops
-// the column and that the up migration re-adds it, while leaving existing
-// user_preferences data intact.
-//
-// t.Parallel() is intentionally absent: the test runs a global migration
-// down/up that would race other tests in the package.
+// Global down/up migrations would race other tests if run in parallel.
 func TestLearnDisplayModeDownUpRoundtrip(t *testing.T) {
 	const (
 		beforeLearnDisplayMode uint = 20260614000000
@@ -38,10 +32,8 @@ func TestLearnDisplayModeDownUpRoundtrip(t *testing.T) {
 
 	userID := insertLearnDisplayModeUser(t, ctx, sqlDB)
 
-	// Assert the column default is 'flip_to_reveal'.
 	assertLearnDisplayMode(t, ctx, sqlDB, userID, "flip_to_reveal")
 
-	// Update to 'always_visible' and assert it persists.
 	if _, err := sqlDB.ExecContext(ctx,
 		`UPDATE public.user_preferences SET learn_display_mode = 'always_visible' WHERE user_id = $1`,
 		userID); err != nil {
@@ -59,14 +51,12 @@ func TestLearnDisplayModeDownUpRoundtrip(t *testing.T) {
 		}
 	}()
 
-	// Reapply only learn_display_mode below; t.Cleanup restores the rest.
 	if err := m.Migrate(beforeLearnDisplayMode); err != nil {
 		t.Fatalf("migrate to version %d: %v", beforeLearnDisplayMode, err)
 	}
 
 	requireColumnMissing(t, ctx, sqlDB, "user_preferences", "learn_display_mode")
 
-	// The row itself must still be present after the column is dropped.
 	var count int
 	if err := sqlDB.QueryRowContext(ctx,
 		`SELECT count(*) FROM public.user_preferences WHERE user_id = $1`, userID,
@@ -77,22 +67,15 @@ func TestLearnDisplayModeDownUpRoundtrip(t *testing.T) {
 		t.Fatalf("user_preferences row gone after down migration: got %d rows", count)
 	}
 
-	// Re-apply the up migration.
 	if err := m.Migrate(afterLearnDisplayMode); err != nil {
 		t.Fatalf("migrate to version %d: %v", afterLearnDisplayMode, err)
 	}
 
 	requireColumnExists(t, ctx, sqlDB, "user_preferences", "learn_display_mode")
 
-	// After re-applying up, the column must be back and default to 'flip_to_reveal'
-	// for the surviving row (the previously set 'always_visible' value is gone
-	// because the column was dropped and re-added with a NOT NULL DEFAULT).
 	assertLearnDisplayMode(t, ctx, sqlDB, userID, "flip_to_reveal")
 }
 
-// insertLearnDisplayModeUser inserts rows in auth.users, public.users (via
-// trigger), and public.user_preferences to satisfy FK constraints, then
-// returns the user ID.
 func insertLearnDisplayModeUser(t *testing.T, ctx context.Context, sqlDB *sql.DB) string {
 	t.Helper()
 

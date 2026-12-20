@@ -8,10 +8,7 @@ import (
 	"testing"
 )
 
-// TestUserCardFSRSCardIDIndex_Exists asserts the migration created a btree index
-// backing the user_card_fsrs.card_id foreign key. The composite PK
-// (user_id, card_id) cannot serve a card_id-only lookup, so cascade deletes of a
-// card rely on this dedicated index.
+// Cascade deletes need a dedicated index because the composite PK (user_id, card_id) cannot serve card_id-only lookups.
 func TestUserCardFSRSCardIDIndex_Exists(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)
@@ -32,9 +29,6 @@ func TestUserCardFSRSCardIDIndex_Exists(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query pg_indexes for %q: %v", indexName, err)
 	}
-	// Assert the shape (btree keyed on card_id), not merely that the substring
-	// "card_id" appears — that rules out a future regression to a different
-	// method or a composite that no longer serves the card_id-only cascade lookup.
 	if !strings.Contains(indexdef, "btree (card_id)") {
 		t.Fatalf("index %q is not a btree keyed on card_id: %q", indexName, indexdef)
 	}

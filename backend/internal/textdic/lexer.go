@@ -1,11 +1,3 @@
-// Package textdic parses plain-text dictionary payloads of the form
-// "<front-word> <back-definition>" pairs separated by newlines into
-// structured ParsedWord records and per-line ValidationErrors.
-//
-// This file holds the hand-written rune scanner that feeds the
-// goyacc-generated parser. It distinguishes ASCII front-word runs from
-// Japanese-script definition runs and emits NEWLINE tokens so the grammar
-// can anchor entries.
 package textdic
 
 import (
@@ -15,16 +7,9 @@ import (
 	"unicode"
 )
 
-// ideographicSpace is U+3000, the fullwidth space that Japanese text
-// commonly uses between front and back. unicode.IsSpace covers it today,
-// but we test it explicitly so the predicate stays robust if a future Go
-// release reclassifies the rune.
+// Explicitly recognize U+3000 in case a future Go release reclassifies it.
 const ideographicSpace rune = 0x3000
 
-// lexer holds the input reader and tracks two distinct line numbers:
-// lineNo points at the line the next rune will be read from, while
-// tokenLine records the line at which the most recently emitted token
-// began (used to attribute parser errors back to the offending source).
 type lexer struct {
 	input     *strings.Reader
 	lineNo    int
@@ -36,9 +21,7 @@ func newLexer(input string) *lexer {
 	return &lexer{input: strings.NewReader(input), lineNo: 1, tokenLine: 1}
 }
 
-// Peek returns the next rune without consuming any input. Restoration is
-// offset-based (Seek to the saved position), so Peek does not depend on
-// the underlying reader's UnreadRune semantics.
+// Seek avoids depending on the reader's UnreadRune semantics.
 func (l *lexer) Peek() rune {
 	offset, err := l.input.Seek(0, io.SeekCurrent)
 	if err != nil {
@@ -56,19 +39,12 @@ func (l *lexer) isNewLine(r rune) bool {
 	return r == '\n' || r == '\r'
 }
 
-// IsWhitespace reports whether r is regular Unicode whitespace or the
-// fullwidth ideographic space (U+3000) commonly used in Japanese text.
 func (l *lexer) IsWhitespace(r rune) bool {
 	return unicode.IsSpace(r) || r == ideographicSpace
 }
 
-// isEnglishAndWhitespace recognises runes valid inside the front-word
-// token. Hyphen, colon, semicolon, and backslash are allowed because
-// existing dictionary payloads embed them in headwords (so-called,
-// alternates, escape-prefixed forms); widening or narrowing this set
-// should be a deliberate, separately reviewed change. Numbers matched by
-// isJapanese (including fullwidth digits and U+3007) cannot start a front
-// word: lexWord would stop without consuming them, so Lex could never advance.
+// Existing dictionary headwords use hyphens, colons, semicolons, and backslashes.
+// Numbers matched by isJapanese would stall lexWord because it stops without consuming them.
 func (l *lexer) isEnglishAndWhitespace(r rune) bool {
 	return unicode.IsLetter(r) && r < unicode.MaxASCII || l.IsWhitespace(r) || (unicode.IsNumber(r) && !l.isJapanese(r)) || strings.ContainsRune("-;:\\", r)
 }
@@ -77,21 +53,11 @@ func (l *lexer) isJapanese(r rune) bool {
 	return unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Han, r) || (r >= 0x3000 && r <= 0x303F) || (r >= 0xFF00 && r <= 0xFFEF)
 }
 
-// canStartDefinition reports whether a rune can open a DEFINITION token:
-// any Japanese-script rune or the ASCII openers `(` and `[`, which
-// dictionaries use to prefix or bracket Japanese definitions. Once
-// lexDefinition starts, it consumes every non-newline rune.
+// Dictionaries use '(' and '[' to prefix or bracket Japanese definitions.
 func (l *lexer) canStartDefinition(r rune) bool {
 	return l.isJapanese(r) || r == '(' || r == '['
 }
 
-// Lex implements the yyLexer interface. It returns 0 on EOF, NEWLINE on a
-// line terminator (including after recovering from an unrecognised rune,
-// even when the malformed line ended at EOF — see recoverLineForUnrecognized),
-// WORD on an ASCII headword run, and DEFINITION on a Japanese-script or
-// ASCII-bracket-opener (`(`/`[`) run. Read failures other than io.EOF and
-// unrecognised runes are recorded via l.Error so they surface as validation
-// errors.
 func (l *lexer) Lex(lval *yySymType) int {
 	r, err := l.skipWhiteSpace()
 	if err == io.EOF {
@@ -103,10 +69,6 @@ func (l *lexer) Lex(lval *yySymType) int {
 	}
 
 	if l.isNewLine(r) {
-		// Record the line that this NEWLINE terminates so a syntax error
-		// attributed to it points at the correct source line, then advance.
-		// Consume the LF of a CRLF pair so the pair counts as one line break,
-		// as recoverLineForUnrecognized does. A lone CR also ends a line.
 		if r == '\r' && l.Peek() == '\n' {
 			l.input.ReadRune() //nolint:errcheck
 		}
@@ -121,8 +83,6 @@ func (l *lexer) Lex(lval *yySymType) int {
 	if l.canStartDefinition(r) {
 		return l.lexDefinition(lval)
 	}
-	// Capture the unrecognized rune plus the rest of the malformed line so
-	// callers can surface a meaningful snippet in the ValidationError.
 	snippet, tok := l.recoverLineForUnrecognized(r)
 	l.errors = append(l.errors, parseError{
 		Line:    l.tokenLine,
@@ -130,12 +90,9 @@ func (l *lexer) Lex(lval *yySymType) int {
 		Kind:    SkipKindUnrecognized,
 		Snippet: snippet,
 	})
-	return tok // always NEWLINE (recovery always emits NEWLINE; EOF case is handled by the next Lex call)
+	return tok
 }
 
-// lexRun reads runes until stop returns true (or EOF) and returns the
-// trimmed accumulated string. The terminating rune is left unread so the
-// caller can re-emit it (e.g. as a NEWLINE).
 func (l *lexer) lexRun(stop func(rune) bool) string {
 	var b strings.Builder
 	l.input.UnreadRune()
@@ -143,8 +100,7 @@ func (l *lexer) lexRun(stop func(rune) bool) string {
 		r, _, err := l.input.ReadRune()
 		if err != nil {
 			if err != io.EOF {
-				// UnreadRune is only valid after a successful ReadRune,
-				// so we cannot push the failure back; record and stop.
+				// UnreadRune is only valid after a successful ReadRune.
 				l.Error("read: " + err.Error())
 			}
 			break
@@ -188,14 +144,7 @@ func (l *lexer) lexDefinition(lval *yySymType) int {
 	return DEFINITION
 }
 
-// recoverLineForUnrecognized captures first plus every subsequent rune on the
-// malformed line (up to but not including the terminating newline or EOF) and
-// returns the snippet text together with the token to emit: NEWLINE on both
-// exits, so the grammar's blank-line production `entry: NEWLINE` shifts it and
-// the parser never enters error mode — the malformed line is recovered here in
-// the lexer; the grammar has no `error` production. At EOF the next Lex call
-// returns 0 on its own. The returned snippet does NOT include the trailing
-// newline character.
+// The grammar has no error production, so emitting NEWLINE lets its blank-line production recover malformed lines.
 func (l *lexer) recoverLineForUnrecognized(first rune) (string, int) {
 	var b strings.Builder
 	b.WriteRune(first)
@@ -205,14 +154,10 @@ func (l *lexer) recoverLineForUnrecognized(first rune) (string, int) {
 			if err != io.EOF {
 				l.Error("read: " + err.Error())
 			}
-			// EOF: do not advance lineNo — there is no subsequent token to attribute and
-			// the next Lex returns 0 cleanly. If a future diagnostic is emitted between
-			// recovery and EOF detection, revisit this invariant.
 			return b.String(), NEWLINE
 		}
 		if l.isNewLine(r) {
 			if r == '\r' && l.Peek() == '\n' {
-				// Consume the LF of a CRLF pair as part of the same line break.
 				l.input.ReadRune() //nolint:errcheck
 			}
 			l.tokenLine = l.lineNo
@@ -223,8 +168,6 @@ func (l *lexer) recoverLineForUnrecognized(first rune) (string, int) {
 	}
 }
 
-// skipWhiteSpace advances past intra-line whitespace, leaving newline
-// runes in place so they can be emitted as NEWLINE tokens.
 func (l *lexer) skipWhiteSpace() (rune, error) {
 	for {
 		r, _, err := l.input.ReadRune()
@@ -234,10 +177,7 @@ func (l *lexer) skipWhiteSpace() (rune, error) {
 	}
 }
 
-// Error records a structured error from the lexer. tokenLine reflects the
-// start of the most recently emitted token, which is the right line to
-// blame; lineNo may have advanced past any line terminator already.
-// The signature is unchanged (required by the yyLexer interface).
+// lineNo may have advanced past the offending line terminator.
 func (l *lexer) Error(e string) {
 	line := l.tokenLine
 	if line < 1 {

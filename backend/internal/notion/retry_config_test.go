@@ -9,11 +9,11 @@ import (
 func TestRetryConfigFromEnv(t *testing.T) {
 	tests := []struct {
 		name           string
-		maxAttempts    string // value for NOTION_MAX_ATTEMPTS; "" means unset
-		maxElapsed     string // value for NOTION_MAX_ELAPSED;  "" means unset
+		maxAttempts    string
+		maxElapsed     string
 		wantAttempts   int
 		wantElapsed    time.Duration
-		wantErrContain string // non-empty → expect an error whose message contains this
+		wantErrContain string
 	}{
 		{
 			name:         "defaults when no env set",
@@ -27,7 +27,6 @@ func TestRetryConfigFromEnv(t *testing.T) {
 			wantAttempts: 10,
 			wantElapsed:  5 * time.Minute,
 		},
-		// --- NOTION_MAX_ATTEMPTS invalid values ---
 		{
 			name:           "NOTION_MAX_ATTEMPTS: non-numeric",
 			maxAttempts:    "abc",
@@ -43,7 +42,6 @@ func TestRetryConfigFromEnv(t *testing.T) {
 			maxAttempts:    "-1",
 			wantErrContain: "NOTION_MAX_ATTEMPTS",
 		},
-		// --- NOTION_MAX_ELAPSED invalid values ---
 		{
 			name:           "NOTION_MAX_ELAPSED: non-duration",
 			maxElapsed:     "abc",
@@ -59,7 +57,6 @@ func TestRetryConfigFromEnv(t *testing.T) {
 			maxElapsed:     "-1s",
 			wantErrContain: "NOTION_MAX_ELAPSED",
 		},
-		// --- whitespace-only values treated as unset ---
 		{
 			name:         "whitespace-only NOTION_MAX_ATTEMPTS treated as unset",
 			maxAttempts:  "   ",
@@ -77,14 +74,8 @@ func TestRetryConfigFromEnv(t *testing.T) {
 	for _, tc := range tests {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			// t.Setenv requires sequential subtests — no t.Parallel() here.
-
-			// Set both vars unconditionally (to "" for the "unset" cases) so an
-			// ambient NOTION_MAX_* — e.g. exported from a local .env by mise —
-			// cannot leak into cases that assert the built-in defaults. An empty
-			// or whitespace-only value is treated as unset by RetryConfigFromEnv
-			// (TrimSpace == ""), and t.Setenv still restores the prior value on
-			// cleanup.
+			// t.Setenv requires sequential subtests.
+			// Ambient NOTION_MAX_* values from the local environment must not leak into default-value cases.
 			t.Setenv("NOTION_MAX_ATTEMPTS", tc.maxAttempts)
 			t.Setenv("NOTION_MAX_ELAPSED", tc.maxElapsed)
 
@@ -109,7 +100,6 @@ func TestRetryConfigFromEnv(t *testing.T) {
 			if cfg.MaxElapsed != tc.wantElapsed {
 				t.Errorf("MaxElapsed: want %v, got %v", tc.wantElapsed, cfg.MaxElapsed)
 			}
-			// Caller-supplied fields must remain zero.
 			if cfg.Transport != nil {
 				t.Errorf("Transport: want nil, got %v", cfg.Transport)
 			}

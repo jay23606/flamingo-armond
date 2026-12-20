@@ -1,7 +1,3 @@
-// Package testsupport provides shared helpers for integration tests that run
-// against a real Postgres (via testcontainers). It deliberately holds no test
-// files itself so it can be imported as a normal package from any *_test.go in
-// the backend.
 package testsupport
 
 import (
@@ -11,11 +7,7 @@ import (
 	"github.com/rotisserie/eris"
 )
 
-// BootstrapAuthSchema mimics the Supabase-managed auth schema and roles just
-// enough for FK, trigger, and RLS policy references in migrations to resolve.
-// It creates the `authenticated` and `anon` roles, `auth.users`, and `auth.uid()`,
-// and grants Supabase-shaped default privileges (TRUNCATE included) for future
-// tables/sequences. Run it before database.Migrate against a throwaway test DB.
+// Supabase normally provides the auth schema and roles required by the migrations.
 func BootstrapAuthSchema(ctx context.Context, dsn string) error {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
