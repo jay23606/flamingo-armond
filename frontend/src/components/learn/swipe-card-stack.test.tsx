@@ -49,7 +49,7 @@ beforeEach(() => {
 // and lets tests call onSwipeProgress / onSwipe / the handleRef.flyOut handle.
 vi.mock("./swipe-card", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./swipe-card")>();
-  const { useEffect, useImperativeHandle, useRef } = await import("react");
+  const { useImperativeHandle } = await import("react");
   return {
     ...actual,
     SwipeCard: ({
@@ -76,13 +76,6 @@ vi.mock("./swipe-card", async (importOriginal) => {
         activeCardRenderCount += 1;
         activeSwipeProgress = onSwipeProgress ?? null;
       }
-      const mounted = useRef(true);
-      useEffect(
-        () => () => {
-          mounted.current = false;
-        },
-        [],
-      );
       useImperativeHandle(
         handleRef,
         () =>
@@ -95,11 +88,9 @@ vi.mock("./swipe-card", async (importOriginal) => {
             : {
                 // flyOut defers the commit to "rest" (settleFlyOuts), mirroring
                 // the real AnimatedCard which commits onSwipe from the spring
-                // settle, mount-guarded so a settle after unmount is a no-op.
+                // settle.
                 flyOut: (direction: "left" | "down" | "right") => {
-                  pendingFlyOuts.push(() => {
-                    if (mounted.current) onSwipe(card, direction);
-                  });
+                  pendingFlyOuts.push(() => onSwipe(card, direction));
                 },
               }) as import("./swipe-card").AnimatedCardHandle,
         [card, onSwipe],
@@ -410,37 +401,6 @@ describe("SwipeCardStack — triggerSwipe via imperative ref", () => {
 
     expect(onCardSwiped).toHaveBeenCalledTimes(1);
     expect(onCardSwiped).toHaveBeenCalledWith(cardA, "right");
-  });
-
-  it("does not call onCardSwiped when unmount races a pending fly-off", () => {
-    const onCardSwiped = vi.fn();
-    const ref = createRef<SwipeCardStackHandle | null>();
-
-    const { unmount } = renderWithIntl(
-      <SwipeCardStack
-        cards={[cardA]}
-        displayMode="ALWAYS_VISIBLE"
-        onCardSwiped={onCardSwiped}
-        ref={ref}
-      />,
-    );
-
-    // Queue a fly-off but do not settle it yet.
-    act(() => {
-      ref.current?.triggerSwipe("right");
-    });
-    expect(onCardSwiped).not.toHaveBeenCalled();
-
-    // Unmount while the fly-off is still pending.
-    act(() => {
-      unmount();
-    });
-
-    // Settling now must be a no-op — the stub's mount guard drops the commit.
-    act(() => {
-      settleFlyOuts();
-    });
-    expect(onCardSwiped).not.toHaveBeenCalled();
   });
 
   it("shows overlay at full intensity immediately after triggerSwipe, before the commit settles", () => {

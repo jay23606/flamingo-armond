@@ -63,11 +63,15 @@ function getSwipeTarget() {
   return screen.getByTestId("swipeable-row");
 }
 
+function offsetX() {
+  return Number(getSwipeTarget().style.transform.match(/translate3d\(([^,]+)px/)?.[1] ?? 0);
+}
+
 /**
- * Simulate a pointer drag gesture.
+ * Simulate a pointer drag gesture without releasing the pointer.
  * deltaX < 0 = leftward; deltaY non-zero used to test vertical pass-through.
  */
-function simulateSwipe(element: Element, deltaX: number, deltaY = 0) {
+function dragWithoutRelease(element: Element, deltaX: number, deltaY = 0) {
   const startX = 250;
   const startY = 100;
   const endX = startX + deltaX;
@@ -97,6 +101,11 @@ function simulateSwipe(element: Element, deltaX: number, deltaY = 0) {
     bubbles: true,
   });
 
+  return { endX, endY };
+}
+
+function simulateSwipe(element: Element, deltaX: number, deltaY = 0) {
+  const { endX, endY } = dragWithoutRelease(element, deltaX, deltaY);
   fireEvent.pointerUp(window, {
     pointerId: 1,
     clientX: endX,
@@ -147,10 +156,18 @@ describe("<SwipeableRow>", () => {
     );
 
     // Swipe below the commit threshold so the row snaps back without firing onDelete.
-    await act(async () => {
-      simulateSwipe(getSwipeTarget(), -100);
+    const { endX, endY } = dragWithoutRelease(getSwipeTarget(), -100);
+    await waitFor(() => {
+      expect(offsetX()).toBeLessThan(0);
     });
 
+    await act(async () => {
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: endX, clientY: endY, bubbles: true });
+    });
+
+    await waitFor(() => {
+      expect(offsetX()).toBe(0);
+    });
     expect(onDelete).not.toHaveBeenCalled();
   });
 
@@ -256,8 +273,9 @@ describe("<SwipeableRow>", () => {
     );
 
     // Partially drag the row without reaching the commit threshold.
-    await act(async () => {
-      simulateSwipe(getSwipeTarget(), -100);
+    const { endX, endY } = dragWithoutRelease(getSwipeTarget(), -100);
+    await waitFor(() => {
+      expect(offsetX()).toBeLessThan(0);
     });
 
     expect(onDelete).not.toHaveBeenCalled();
@@ -267,9 +285,13 @@ describe("<SwipeableRow>", () => {
       ref.current?.close();
     });
 
-    // The handle must exist and not throw.
+    await waitFor(() => {
+      expect(offsetX()).toBe(0);
+    });
     expect(ref.current).not.toBeNull();
     expect(onDelete).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: endX, clientY: endY, bubbles: true });
   });
 });
 

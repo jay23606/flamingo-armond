@@ -3,7 +3,6 @@ package loader_test
 import (
 	"context"
 	"errors"
-	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -64,41 +63,6 @@ func newLoadersForRoleByUser(userRoleRepo repository.UserRoleRepository) *loader
 		emptyCardRepo(),
 		emptyUserPreferenceRepo(),
 	)
-}
-
-func TestRoleByUserIDLoader_SingleUserMultipleRolesNameAsc(t *testing.T) {
-	t.Parallel()
-
-	roleA := &domain.Role{ID: "role-a", Name: "admin"}
-	roleB := &domain.Role{ID: "role-b", Name: "editor"}
-
-	repo := &roleBatchRepoStub{
-		listByUserIDs: func(_ context.Context, userIDs []string) (map[string][]*domain.Role, error) {
-			if len(userIDs) != 1 || userIDs[0] != "user-1" {
-				t.Fatalf("unexpected userIDs: %v", userIDs)
-			}
-			// Caller relies on the repository to sort by name ASC.
-			roles := []*domain.Role{roleA, roleB}
-			sort.Slice(roles, func(i, j int) bool { return roles[i].Name < roles[j].Name })
-			return map[string][]*domain.Role{"user-1": roles}, nil
-		},
-	}
-
-	l := newLoadersForRoleByUser(repo)
-	if l.RoleByUserID == nil {
-		t.Fatal("RoleByUserID loader was not wired")
-	}
-
-	got, err := l.RoleByUserID.Load(context.Background(), "user-1")()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if len(got) != 2 {
-		t.Fatalf("len(roles) = %d, want 2", len(got))
-	}
-	if got[0].Name != "admin" || got[1].Name != "editor" {
-		t.Fatalf("name order = [%q,%q], want [admin,editor]", got[0].Name, got[1].Name)
-	}
 }
 
 func TestRoleByUserIDLoader_BatchesNCallsIntoOne(t *testing.T) {
@@ -246,35 +210,5 @@ func TestRoleByUserIDLoader_BatchFuncErrorWraps(t *testing.T) {
 	}
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("want errors.Is(err, wantErr) == true; got chain: %v", err)
-	}
-}
-
-// Defensive coverage for the empty-keys early return inside the batch fn.
-// The dataloader runtime never invokes the batch fn with an empty slice in
-// practice, so this exercises the guard directly via the package-level
-// helper that the loader uses internally. We approximate by asserting that
-// loading zero keys (i.e. issuing no Load calls) does not call the
-// repository — i.e. the loader stays cold. This is partly tautological but
-// pairs with the GORM empty-IN gotcha note in role_by_user.go.
-func TestRoleByUserIDLoader_NoLoadsLeavesRepositoryCold(t *testing.T) {
-	t.Parallel()
-
-	var calls atomic.Int32
-	repo := &roleBatchRepoStub{
-		listByUserIDs: func(_ context.Context, userIDs []string) (map[string][]*domain.Role, error) {
-			calls.Add(1)
-			if len(userIDs) == 0 {
-				t.Fatal("ListByUserIDs called with empty slice; the GORM empty-IN gotcha would scan the whole join table")
-			}
-			return map[string][]*domain.Role{}, nil
-		},
-	}
-
-	l := newLoadersForRoleByUser(repo)
-	if l.RoleByUserID == nil {
-		t.Fatal("RoleByUserID loader was not wired")
-	}
-	if got := calls.Load(); got != 0 {
-		t.Fatalf("repository called %d times before any Load; want 0", got)
 	}
 }

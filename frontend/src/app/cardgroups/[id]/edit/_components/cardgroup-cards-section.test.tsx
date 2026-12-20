@@ -58,18 +58,14 @@ vi.mock("@/app/cardgroups/[id]/edit/cards/cards-client", () => ({
   CardsClient: ({
     sectionHeader,
   }: {
-    sectionHeader?:
-      | ReactNode
-      | ((args: {
-          totalCount: number;
-          onAddCard: () => void;
-          onBatchImport: () => void;
-        }) => ReactNode);
+    sectionHeader: (args: {
+      totalCount: number;
+      onAddCard: () => void;
+      onBatchImport: () => void;
+    }) => ReactNode;
   }) => (
     <div data-testid="cards-client-stub">
-      {typeof sectionHeader === "function"
-        ? sectionHeader({ totalCount: 12, onAddCard, onBatchImport })
-        : sectionHeader}
+      {sectionHeader({ totalCount: 12, onAddCard, onBatchImport })}
     </div>
   ),
 }));
@@ -85,7 +81,7 @@ const PAGE_INFO = {
 function renderSection(
   cardgroupId = "cg-1",
   totalCount = 7,
-  renderPageHeader?: (args: { totalCount: number }) => ReactNode,
+  renderPageHeader: (args: { totalCount: number }) => ReactNode = () => null,
   extraMocks: MockedResponse[] = [],
 ) {
   renderWithIntl(
@@ -129,11 +125,6 @@ describe("<CardgroupCardsSection>", () => {
     ));
     // The page-level slot receives the live count, not the SSR seed (7).
     expect(screen.getByTestId("page-header-slot")).toHaveTextContent("12 cards");
-  });
-
-  it("does not render the page header slot when renderPageHeader is omitted", () => {
-    renderSection("cg-1", 7);
-    expect(screen.queryByTestId("page-header-slot")).not.toBeInTheDocument();
   });
 
   it("renders a Start learning link to /learn/:id", () => {

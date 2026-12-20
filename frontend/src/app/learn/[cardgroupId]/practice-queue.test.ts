@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { RatingTone } from "@/components/learn/types";
-import { advancePracticeQueue, PRACTICE_REQUEUE_OFFSET } from "./practice-queue";
+import { advancePracticeQueue } from "./practice-queue";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -29,15 +29,13 @@ const ids = (cards: readonly Card[]) => cards.map((c) => c.id);
 const others = (cards: readonly Card[], id: string) => ids(cards).filter((x) => x !== id);
 
 describe("advancePracticeQueue laws (property)", () => {
-  it("again/hard moves the card to min(PRACTICE_REQUEUE_OFFSET, length - 1) and keeps the others' order", () => {
+  it("again/hard moves the card to min(5, length - 1) and keeps the others' order", () => {
     const requeue = fc.constantFrom<RatingTone>("again", "hard");
     fc.assert(
       fc.property(queueWithTarget, requeue, ({ queue, cardId }, outcome) => {
         const result = advancePracticeQueue(queue, cardId, outcome);
         expect(result).toHaveLength(queue.length);
-        expect(ids(result).indexOf(cardId)).toBe(
-          Math.min(PRACTICE_REQUEUE_OFFSET, queue.length - 1),
-        );
+        expect(ids(result).indexOf(cardId)).toBe(Math.min(5, queue.length - 1));
         expect(others(result, cardId)).toEqual(others(queue, cardId));
       }),
     );
