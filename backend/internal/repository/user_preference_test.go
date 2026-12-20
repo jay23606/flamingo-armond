@@ -190,42 +190,6 @@ func TestUserPreferenceRepository_CrossTenant_UpsertBlocked(t *testing.T) {
 	}
 }
 
-func TestUserPreferenceRepository_FindByUserID_Found(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	userID := insertAuthUser(t, ctx)
-	cgID := insertCardgroupForUser(t, ctx, userID, "lookup-cg")
-
-	repo := repository.NewUserPreferenceRepository(testDB.GORM, slog.New(slog.DiscardHandler))
-	if err := repo.UpsertLastViewedCardgroup(ctx, domain.UserID(userID), domain.CardgroupID(cgID)); err != nil {
-		t.Fatalf("UpsertLastViewedCardgroup: %v", err)
-	}
-
-	got, err := repo.FindByUserID(ctx, userID)
-	if err != nil {
-		t.Fatalf("FindByUserID: %v", err)
-	}
-	if string(got.UserID) != userID {
-		t.Fatalf("UserID = %q, want %q", got.UserID, userID)
-	}
-	if got.LastViewedCardgroupID == nil || *got.LastViewedCardgroupID != domain.CardgroupID(cgID) {
-		t.Fatalf("LastViewedCardgroupID = %v, want %q", got.LastViewedCardgroupID, cgID)
-	}
-	if prefUpdatedAt(t, ctx, userID).IsZero() {
-		t.Fatal("updated_at must be non-zero")
-	}
-}
-
-func TestUserPreferenceRepository_FindByUserID_NotFound(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	repo := repository.NewUserPreferenceRepository(testDB.GORM, slog.New(slog.DiscardHandler))
-	_, err := repo.FindByUserID(ctx, uuid.NewString())
-	if !errors.Is(err, repository.ErrNotFound) {
-		t.Fatalf("want ErrNotFound, got %v", err)
-	}
-}
-
 func TestUserPreferenceRepository_FindByUserIDs_Found(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -249,14 +213,14 @@ func TestUserPreferenceRepository_FindByUserIDs_Found(t *testing.T) {
 	if len(prefs) != 2 {
 		t.Fatalf("expected 2 results, got %d", len(prefs))
 	}
-	byUser := make(map[string]*struct{}, 2)
-	for _, p := range prefs {
-		byUser[string(p.UserID)] = &struct{}{}
-	}
-	for _, uid := range []string{userA, userB} {
-		if _, ok := byUser[uid]; !ok {
-			t.Fatalf("user %q missing from FindByUserIDs result", uid)
+	want := map[string]domain.CardgroupID{userA: domain.CardgroupID(cgA), userB: domain.CardgroupID(cgB)}
+	for _, pref := range prefs {
+		uid := string(pref.UserID)
+		id, ok := want[uid]
+		if !ok || pref.LastViewedCardgroupID == nil || *pref.LastViewedCardgroupID != id {
+			t.Fatalf("unexpected preference for %q: LastViewedCardgroupID = %v, want %q", uid, pref.LastViewedCardgroupID, id)
 		}
+		delete(want, uid)
 	}
 }
 
@@ -317,7 +281,7 @@ func TestUserPreferenceRepository_OnDeleteUser_CascadesPreferenceRow(t *testing.
 
 // TestUserPreferenceRepository_UpsertLearnDisplayMode_CreateRow verifies that
 // UpsertLearnDisplayMode creates a new user_preferences row when none exists,
-// and that FindByUserID reflects the stored mode.
+// and that FindByUserIDs reflects the stored mode.
 func TestUserPreferenceRepository_UpsertLearnDisplayMode_CreateRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -328,10 +292,7 @@ func TestUserPreferenceRepository_UpsertLearnDisplayMode_CreateRow(t *testing.T)
 		t.Fatalf("UpsertLearnDisplayMode (create): %v", err)
 	}
 
-	got, err := repo.FindByUserID(ctx, userID)
-	if err != nil {
-		t.Fatalf("FindByUserID after create: %v", err)
-	}
+	got := readStoredPreference(t, ctx, repo, userID)
 	if got.LearnDisplayMode != domain.LearnDisplayAlwaysVisible {
 		t.Fatalf("after create: LearnDisplayMode = %q, want %q", got.LearnDisplayMode, domain.LearnDisplayAlwaysVisible)
 	}
@@ -353,10 +314,7 @@ func TestUserPreferenceRepository_UpsertLearnDisplayMode_UpdateRow(t *testing.T)
 		t.Fatalf("UpsertLearnDisplayMode (second): %v", err)
 	}
 
-	got, err := repo.FindByUserID(ctx, userID)
-	if err != nil {
-		t.Fatalf("FindByUserID after update: %v", err)
-	}
+	got := readStoredPreference(t, ctx, repo, userID)
 	if got.LearnDisplayMode != domain.LearnDisplayFlipToReveal {
 		t.Fatalf("after update: LearnDisplayMode = %q, want %q", got.LearnDisplayMode, domain.LearnDisplayFlipToReveal)
 	}
@@ -364,7 +322,7 @@ func TestUserPreferenceRepository_UpsertLearnDisplayMode_UpdateRow(t *testing.T)
 
 // TestUserPreferenceRepository_UpsertNewCardRatio_CreateRow verifies that
 // UpsertNewCardRatio creates a new user_preferences row when none exists, and
-// that FindByUserID reflects the stored fraction (proving the raw INSERT ...
+// that FindByUserIDs reflects the stored fraction (proving the raw INSERT ...
 // ON CONFLICT SQL and the new_card_ratio CHECK constraint against a real
 // Postgres instance).
 func TestUserPreferenceRepository_UpsertNewCardRatio_CreateRow(t *testing.T) {
@@ -377,10 +335,7 @@ func TestUserPreferenceRepository_UpsertNewCardRatio_CreateRow(t *testing.T) {
 		t.Fatalf("UpsertNewCardRatio (create): %v", err)
 	}
 
-	got, err := repo.FindByUserID(ctx, userID)
-	if err != nil {
-		t.Fatalf("FindByUserID after create: %v", err)
-	}
+	got := readStoredPreference(t, ctx, repo, userID)
 	if got.NewCardRatio.Numerator() != 3 || got.NewCardRatio.Denominator() != 10 {
 		t.Fatalf("after create: NewCardRatio = %d/%d, want 3/10",
 			got.NewCardRatio.Numerator(), got.NewCardRatio.Denominator())
@@ -403,10 +358,7 @@ func TestUserPreferenceRepository_UpsertNewCardRatio_UpdateRow(t *testing.T) {
 		t.Fatalf("UpsertNewCardRatio (second): %v", err)
 	}
 
-	got, err := repo.FindByUserID(ctx, userID)
-	if err != nil {
-		t.Fatalf("FindByUserID after update: %v", err)
-	}
+	got := readStoredPreference(t, ctx, repo, userID)
 	if got.NewCardRatio.Numerator() != 2 || got.NewCardRatio.Denominator() != 5 {
 		t.Fatalf("after update: NewCardRatio = %d/%d, want 2/5",
 			got.NewCardRatio.Numerator(), got.NewCardRatio.Denominator())
@@ -463,4 +415,16 @@ func TestUserPreferenceRepository_OnDeleteCardgroup_SetsNull(t *testing.T) {
 	if lastViewedID != nil {
 		t.Fatalf("last_viewed_cardgroup_id = %q after cardgroup deletion, want NULL", *lastViewedID)
 	}
+}
+
+func readStoredPreference(t *testing.T, ctx context.Context, repo repository.UserPreferenceRepository, userID string) *domain.UserPreference {
+	t.Helper()
+	prefs, err := repo.FindByUserIDs(ctx, []string{userID})
+	if err != nil {
+		t.Fatalf("FindByUserIDs: %v", err)
+	}
+	if len(prefs) != 1 || string(prefs[0].UserID) != userID {
+		t.Fatalf("expected one preference for %q, got %v", userID, prefs)
+	}
+	return prefs[0]
 }

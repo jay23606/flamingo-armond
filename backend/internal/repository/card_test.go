@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"sort"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"backend/internal/database"
 	"backend/internal/domain"
 	"backend/internal/repository"
 )
@@ -1599,4 +1601,90 @@ func TestCardRepository_FindDueCards_HighStabilityReviewIsServed(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 20)
 	require.Equal(t, card.ID, got[0].Card.ID)
+}
+
+func TestCardRepository_FindDueCards_Property_MatchesTwoWindows(t *testing.T) {
+	t.Parallel()
+	seed := rand.Uint64()
+	t.Logf("seed = %d", seed)
+	rng := rand.New(rand.NewPCG(seed, 1))
+	ctx := t.Context()
+	db := testDB.GORM.WithContext(ctx)
+	repo := repository.NewCardRepository(testDB.GORM)
+	phases := []domain.FSRSPhase{domain.FSRSPhaseLearning, domain.FSRSPhaseReview, domain.FSRSPhaseRelearning}
+	now := time.Date(2026, 5, 13, 9, 0, 0, 0, time.UTC)
+	w := domain.NewLearnWindow(now)
+	for trial := range 12 {
+		owner := insertAuthUser(t, ctx)
+		limit := 1 + rng.IntN(6)
+		group := insertCardgroup(t, ctx, owner)
+		// Even trials guarantee a new-card backlog and at least one due review.
+		unseen := rng.IntN(5)
+		if trial%2 == 0 {
+			unseen += limit + 1
+		}
+		count := unseen + 1 + rng.IntN(14)
+		for i := range count {
+			card := newCard(group.ID, fmt.Sprintf("front-%d", i), "back")
+			card.CreatedAt = now.Add(-time.Duration(rng.IntN(5)) * time.Hour)
+			card.Position = rng.IntN(10)
+			require.NoError(t, repo.Create(ctx, card))
+			if i < unseen {
+				continue
+			}
+			due := now.Add(time.Duration(rng.IntN(97)-48) * time.Hour)
+			last := now.Add(-time.Duration(rng.IntN(120)+1) * time.Hour)
+			if trial%2 == 0 && i == unseen {
+				due, last = now, now.Add(-72*time.Hour)
+			}
+			state := domain.NewUserCardFSRSForNewCard(domain.UserID(owner), card.ID, now)
+			state.State.Phase = phases[rng.IntN(len(phases))]
+			state.State.Due = due
+			state.State.LastReview = last
+			state.State.Stability = float64(1 + rng.IntN(8))
+			state.State.Reps = 1
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+				return upsertUserCardFSRSTx(ctx, tx, state)
+			}))
+		}
+
+		reviews, fresh := []string{}, []string{}
+		require.NoError(t, db.Raw(`SELECT c.id FROM cards c
+   JOIN user_card_fsrs f ON f.card_id = c.id AND f.user_id = ?
+   WHERE c.cardgroup_id = ? AND f.due < ? AND f.last_review < ? AND f.last_review < ?
+   ORDER BY floor(extract(epoch FROM (?::timestamptz - f.last_review)) / 86400)
+            / greatest(f.stability, 0.001), f.due, c.id LIMIT ?`,
+			owner, group.ID, w.DueBefore, w.ReviewedBefore, w.CreditReviewedBefore, now, limit).Scan(&reviews).Error)
+		require.NoError(t, db.Raw(`SELECT c.id FROM cards c
+   LEFT JOIN user_card_fsrs f ON f.card_id = c.id AND f.user_id = ?
+   WHERE c.cardgroup_id = ? AND f.due IS NULL
+   ORDER BY c.created_at DESC, c.position DESC, c.id DESC LIMIT ?`,
+			owner, group.ID, limit).Scan(&fresh).Error)
+
+		got, err := repo.FindDueCardsForUser(ctx, domain.UserID(owner), group.ID, w, limit)
+		require.NoError(t, err)
+		require.Equal(t, append(reviews, fresh...), repoCardIDs(got), "trial %d, limit %d", trial, limit)
+	}
+}
+
+func TestCardRepository_FindDueCards_RunsOneStatement(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	owner := insertAuthUser(t, ctx)
+	group := insertCardgroup(t, ctx, owner)
+	db, err := database.Open(ctx, database.Config{URL: testDSN, MaxConns: 1})
+	require.NoError(t, err)
+	t.Cleanup(db.Close)
+	selects := 0
+	count := func(tx *gorm.DB) {
+		if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(tx.Statement.SQL.String())), "SELECT") {
+			selects++
+		}
+	}
+	require.NoError(t, db.GORM.Callback().Query().After("gorm:query").Register("test:due_query", count))
+	require.NoError(t, db.GORM.Callback().Row().After("gorm:row").Register("test:due_row", count))
+	repo := repository.NewCardRepository(db.GORM)
+	_, err = repo.FindDueCardsForUser(ctx, domain.UserID(owner), group.ID, domain.NewLearnWindow(time.Now().UTC()), 5)
+	require.NoError(t, err)
+	require.Equal(t, 1, selects)
 }

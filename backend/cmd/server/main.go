@@ -162,7 +162,11 @@ func buildResolver(
 	masterDeckUC := usecase.NewMasterDeckUsecase(repos.masterCardgroup, repos.masterCard, repos.card, repos.cardgroup, repos.userRole, repos.gorm, logger)
 	userUC := usecase.NewUserUsecase(repos.gorm, repos.user, repos.userRole, logger)
 	cardgroupUC := usecase.NewCardgroupUsecase(repos.gorm, repos.cardgroup, repos.userRole)
-	learnUC := usecase.NewLearnUsecase(repos.card, repos.cardgroup, repos.userPreference, service.NewOrderingPolicy(), 0, 0, nil)
+	// Use the usecase port here, as with the CEFR word list below. Passing
+	// loader.UserPreferenceSource{} directly to NewLearnUsecase makes
+	// go-arch-lint infer a disallowed loader -> usecase dependency.
+	var learnPrefs usecase.UserPrefsForLearn = loader.UserPreferenceSource{}
+	learnUC := usecase.NewLearnUsecase(repos.card, repos.cardgroup, learnPrefs, service.NewOrderingPolicy(), 0, 0, nil)
 	swipeUC := usecase.NewSwipeUsecase(repos.gorm, repos.card, repos.cardgroup, repos.swipeRecord, service.NewFSRSScheduler(), repos.userCardFSRS, logger)
 	cardImportUC := usecase.NewCardImportUsecase(repos.cardgroup, repos.card, repos.gorm)
 	adminUserUC := usecase.NewAdminUser(repos.gorm, repos.user, repos.role, repos.userRole, adminGate)

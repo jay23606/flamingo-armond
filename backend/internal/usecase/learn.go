@@ -2,14 +2,12 @@ package usecase
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"backend/internal/auth"
 	"backend/internal/domain"
 	"backend/internal/domain/service"
-	"backend/internal/repository"
 )
 
 const (
@@ -32,12 +30,10 @@ type CardgroupRepoForLearn interface {
 	FindByID(ctx context.Context, id string) (*domain.Cardgroup, error)
 }
 
-// UserPrefsForLearn is the narrow consumer interface for reading the caller's
-// stored preferences (the per-user new-card ratio). Satisfied by
-// repository.UserPreferenceRepository. UserPreference.EffectiveNewCardRatio
-// determines the default when the row or ratio is missing.
+// UserPrefsForLearn reads the caller's preference through loader.UserPreferenceSource.
 type UserPrefsForLearn interface {
-	FindByUserID(ctx context.Context, userID string) (*domain.UserPreference, error)
+	// Load returns nil, nil when the user has no stored preference.
+	Load(ctx context.Context, userID string) (*domain.UserPreference, error)
 }
 
 // LearnUsecase surfaces due-card retrieval for a learning session.
@@ -140,10 +136,8 @@ func (u *learnUsecase) NextDueCards(ctx context.Context, cardgroupID string, lim
 	if err != nil {
 		return nil, wrapInfraErr(err, "usecase: learn: find due cards")
 	}
-	pref, err := u.userPrefs.FindByUserID(ctx, user.Sub)
-	if errors.Is(err, repository.ErrNotFound) {
-		pref = nil
-	} else if err != nil {
+	pref, err := u.userPrefs.Load(ctx, user.Sub)
+	if err != nil {
 		return nil, wrapInfraErr(err, "usecase: learn: load user preference")
 	}
 	ordered := u.ordering.Apply(due, pref.EffectiveNewCardRatio())
