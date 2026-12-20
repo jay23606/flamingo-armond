@@ -136,8 +136,6 @@ func (r *cardgroupRepo) FindPageByOwner(
 	first int,
 	search *string,
 ) ([]*domain.Cardgroup, int64, error) {
-	first = ClampPageSize(first)
-
 	// Base query scoped to the owner (and search filter, if active). Both the
 	// COUNT and the page window derive from it so totalCount applies the same
 	// predicate as the page.
@@ -146,38 +144,26 @@ func (r *cardgroupRepo) FindPageByOwner(
 		base = base.Where("name ILIKE ?", pattern)
 	}
 
-	// totalCount comes from a COUNT(*) over the same filtered base query.
-	// Computed before the no-rows short-circuit so a caller passing first=0
-	// still observes the real count.
-	var total int64
-	if err := base.Count(&total).Error; err != nil {
-		return nil, 0, eris.Wrap(err, "repository: cardgroup: count by owner")
-	}
-
-	if first == 0 {
-		return []*domain.Cardgroup{}, total, nil
-	}
-
-	q := base
+	var afterID *string
 	if after != nil {
-		clauseSQL, args, err := cardgroupCursorWhere(after)
-		if err != nil {
-			return nil, 0, eris.Wrap(err, "repository: cardgroup: build cursor where")
-		}
-		q = q.Where(clauseSQL, args...)
+		afterID = &after.ID
 	}
-	q = q.Order(cardgroupOrderClause()).Limit(first)
-
-	var rows []gormCardgroup
-	if err := q.Find(&rows).Error; err != nil {
-		return nil, 0, eris.Wrap(err, "repository: cardgroup: find page by owner")
+	page := pageQuery[gormCardgroup, *domain.Cardgroup]{
+		count:   base.Session(&gorm.Session{}),
+		rows:    base.Session(&gorm.Session{}),
+		order:   CardgroupPageOrder,
+		spec:    cardgroupCursorSpec(after),
+		afterID: afterID,
+		toDomain: func(row gormCardgroup) (*domain.Cardgroup, error) {
+			return cardgroupToDomain(row), nil
+		},
+		wrap: pageQueryWrap{
+			count:  "repository: cardgroup: count by owner",
+			cursor: "repository: cardgroup: build cursor where",
+			find:   "repository: cardgroup: find page by owner",
+		},
 	}
-
-	out := make([]*domain.Cardgroup, len(rows))
-	for i := range rows {
-		out[i] = cardgroupToDomain(rows[i])
-	}
-	return out, total, nil
+	return page.run(first)
 }
 
 // CountByOwner returns the total number of cardgroups owned by ownerID.
@@ -211,19 +197,6 @@ func cardgroupCursorSpec(c *CardgroupCursor) cursorSpec {
 		isIDOrder:  CardgroupPageOrder.Key == SortByID,
 		fieldValue: func() (any, error) { return cardgroupCursorFieldValue(c) },
 	}
-}
-
-// cardgroupOrderClause renders the SQL ORDER BY tail; the secondary `id` keeps
-// the ordering total.
-func cardgroupOrderClause() string {
-	return buildOrderClause(cardgroupCursorSpec(nil), CardgroupPageOrder.Direction)
-}
-
-// cardgroupCursorWhere builds the tuple-comparison WHERE for the supplied
-// cursor. Returns an error when the cursor lacks UpdatedAt — that is a caller
-// bug, not user-supplied input.
-func cardgroupCursorWhere(c *CardgroupCursor) (string, []any, error) {
-	return buildCursorWhere(cardgroupCursorSpec(c), CardgroupPageOrder.Direction, c.ID)
 }
 
 // cardgroupCursorFieldValue returns the cursor's updated_at value. The usecase
