@@ -4,13 +4,12 @@ package domain
 // card is considered "mature" (durably retained). 21 days mirrors the Anki
 // "mature card" cutoff (Anki thresholds on scheduled interval; we apply the
 // same familiar numeric cutoff to FSRS stability).
-// Under the shipped configuration the two readings coincide: go-fsrs derives an
-// interval as s/factor * (RequestRetention^(1/decay) - 1) with
-// factor = 0.9^(1/decay) - 1, so at the default RequestRetention of exactly 0.9
-// the interval IS the stability, and ScheduledDays is round(stability) clamped to
-// [1, MaximumInterval]. That identity is what makes 21 mean the same thing on both
-// scales, and it breaks for any other retention — revisit this constant if
-// RequestRetention ever becomes configurable.
+// At the default RequestRetention of 0.9 the raw interval formula reduces to
+// the stability. The long-term scheduler then rounds, clamps and keeps
+// ScheduledDays at least one day apart in the order Again < Hard < Good < Easy,
+// so ScheduledDays can exceed round(stability). The cutoff of 21 applies to the
+// stability. Revisit this constant if RequestRetention ever becomes
+// configurable.
 const MatureStabilityDays = 21.0
 
 // LearnedStabilityDays is the FSRS stability (in days) at or above which a
