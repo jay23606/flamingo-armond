@@ -71,7 +71,7 @@ type MasterCardgroupUpdate struct {
 // directly owned by an end user.
 type MasterCardgroupRepository interface {
 	FindByID(ctx context.Context, id string) (*domain.MasterCardgroup, error)
-	EnsureByName(ctx context.Context, name string) (*domain.MasterCardgroup, error)
+	EnsureByName(ctx context.Context, name string, now time.Time) (*domain.MasterCardgroup, error)
 	Create(ctx context.Context, m *domain.MasterCardgroup) error
 	Update(ctx context.Context, id string, patch MasterCardgroupUpdate) (*domain.MasterCardgroup, error)
 	Delete(ctx context.Context, id string) error
@@ -191,7 +191,7 @@ func findMasterCardgroupByID(db *gorm.DB, id, prefix string) (*domain.MasterCard
 // depth rather than a reachable behaviour change. The parsed (trimmed) value is
 // what the advisory lock, the lookup and the insert all key on, so the row this
 // method creates is always the row a repeat call finds.
-func (r *masterCardgroupRepo) EnsureByName(ctx context.Context, name string) (*domain.MasterCardgroup, error) {
+func (r *masterCardgroupRepo) EnsureByName(ctx context.Context, name string, now time.Time) (*domain.MasterCardgroup, error) {
 	cgName, err := domain.ParseCardgroupName(name)
 	if err != nil {
 		return nil, eris.Wrap(err, "repository: master cardgroup: ensure by name: parse name")
@@ -214,7 +214,6 @@ func (r *masterCardgroupRepo) EnsureByName(ctx context.Context, name string) (*d
 			return eris.Wrap(err, "repository: master cardgroup: ensure by name: lookup")
 		}
 
-		now := time.Now().UTC()
 		m, err := domain.NewMasterCardgroup(cgName, domain.Description{}, false, 0, now)
 		if err != nil {
 			return eris.Wrap(err, "repository: master cardgroup: ensure by name: construct")

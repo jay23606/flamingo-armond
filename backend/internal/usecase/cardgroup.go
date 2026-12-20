@@ -5,7 +5,6 @@ package usecase
 import (
 	"context"
 	"errors"
-	"time"
 
 	"backend/internal/auth"
 	"backend/internal/domain"
@@ -52,6 +51,7 @@ type CardgroupUsecase interface {
 }
 
 type cardgroupUsecase struct {
+	clock Clock
 	repo  CardgroupRepository
 	roles AdminRoleTxReader
 	tx    txRunner
@@ -64,7 +64,7 @@ func NewCardgroupUsecase(db repository.Tx, repo CardgroupRepository, roles Admin
 	if roles == nil {
 		panic("usecase: cardgroup: admin role reader is required")
 	}
-	return &cardgroupUsecase{repo: repo, roles: roles, tx: newTxRunner(db)}
+	return &cardgroupUsecase{clock: systemClock{}, repo: repo, roles: roles, tx: newTxRunner(db)}
 }
 
 // newCardgroupUsecaseWithTx is the test-time constructor that injects an
@@ -77,7 +77,7 @@ func newCardgroupUsecaseWithTx(tx txRunner, repo CardgroupRepository, roles Admi
 	if roles == nil {
 		panic("usecase: cardgroup: admin role reader is required")
 	}
-	return &cardgroupUsecase{repo: repo, roles: roles, tx: tx}
+	return &cardgroupUsecase{clock: systemClock{}, repo: repo, roles: roles, tx: tx}
 }
 
 // Cardgroup returns the caller's cardgroup by id, or (nil, nil) when the row is
@@ -145,7 +145,7 @@ func (u *cardgroupUsecase) Create(ctx context.Context, in CreateCardgroupInput) 
 		return CreateCardgroupOutcome{Validation: info}, nil
 	}
 
-	now := time.Now().UTC()
+	now := u.clock.Now().UTC()
 	cg, err := domain.NewCardgroup(domain.UserID(user.Sub), name, now)
 	if err != nil {
 		return CreateCardgroupOutcome{}, wrapInfraErr(err, "usecase: cardgroup: new cardgroup")

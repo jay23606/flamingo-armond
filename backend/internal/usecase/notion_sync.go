@@ -29,7 +29,7 @@ var (
 // cardgroups are owner-less; EnsureByName looks up or creates the named
 // catalog template under a 'master' advisory-lock namespace.
 type NotionSyncMasterCardgroupRepository interface {
-	EnsureByName(ctx context.Context, name string) (*domain.MasterCardgroup, error)
+	EnsureByName(ctx context.Context, name string, now time.Time) (*domain.MasterCardgroup, error)
 }
 
 // NotionSyncMasterCardRepository is the narrow consumer interface the
@@ -45,6 +45,7 @@ type NotionSyncMasterCardRepository interface {
 // catalog tables. The destination master cardgroup is identified by name only
 // (owner-less); EnsureByName resolves the name to an id under an advisory lock.
 type MasterNotionSyncUsecase struct {
+	clock               Clock
 	fetcher             notion.Fetcher
 	masterCardgroupRepo NotionSyncMasterCardgroupRepository
 	masterCardRepo      NotionSyncMasterCardRepository
@@ -90,6 +91,7 @@ func NewMasterNotionSyncUsecase(
 		panic("usecase: notion sync: fetcher and master repositories are required")
 	}
 	uc := &MasterNotionSyncUsecase{
+		clock:               systemClock{},
 		fetcher:             fetcher,
 		masterCardgroupRepo: masterCardgroupRepo,
 		masterCardRepo:      masterCardRepo,
@@ -113,6 +115,7 @@ func newMasterNotionSyncUsecaseWithTx(
 		panic("usecase: notion sync: fetcher and master repositories are required")
 	}
 	return &MasterNotionSyncUsecase{
+		clock:               systemClock{},
 		fetcher:             fetcher,
 		masterCardgroupRepo: masterCardgroupRepo,
 		masterCardRepo:      masterCardRepo,
@@ -175,12 +178,13 @@ func (u *MasterNotionSyncUsecase) Sync(ctx context.Context, input SyncToMasterIn
 		return MasterNotionSyncOutput{}, eris.Wrap(ErrNotionSyncInvalidInput, "parsed rows exceed cap")
 	}
 
-	cardgroup, err := u.masterCardgroupRepo.EnsureByName(ctx, cgName.String())
+	now := u.clock.Now().UTC()
+	cardgroup, err := u.masterCardgroupRepo.EnsureByName(ctx, cgName.String(), now)
 	if err != nil {
 		return MasterNotionSyncOutput{}, eris.Wrap(errors.Join(ErrNotionSyncPersist, err), "ensure master cardgroup")
 	}
 
-	plan := computeSyncPlan(rows, parseErrs, skippedPages, cardgroup.ID, time.Now().UTC())
+	plan := computeSyncPlan(rows, parseErrs, skippedPages, cardgroup.ID, now)
 	// computeSyncPlan does not log, so the warns are emitted here rather than
 	// where the rows are dropped: that keeps it pure and testable without fakes.
 	for _, skip := range plan.DomainSkips {
