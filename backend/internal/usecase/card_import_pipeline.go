@@ -53,7 +53,7 @@ type cardImportPipeline[R any] struct {
 	// tx is the transaction runner. A nil runner is the explicit-tx test seam:
 	// runInTx invokes the closure with a nil handle, so production paths must
 	// wire a real runner or the nil handle panics inside GORM at the upsert.
-	tx txRunner
+	tx repository.TxRunner
 	// upsert performs the batch write inside the transaction.
 	upsert func(ctx context.Context, tx repository.Tx, rows []R) (repository.UpsertManyTxResult, error)
 	// translateTxErr is the path-specific transaction-error translation, applied

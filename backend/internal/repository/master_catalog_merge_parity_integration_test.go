@@ -40,9 +40,9 @@ func newMasterCatalogUsecaseForParityTest(t *testing.T) usecase.MasterCatalogUse
 	mcRepo := repository.NewMasterCardRepository(testDB.GORM)
 	cardRepo := repository.NewCardRepository(testDB.GORM)
 	cgRepo := repository.NewCardgroupRepository(testDB.GORM)
-	deckUC := usecase.NewMasterDeckUsecase(mcgRepo, mcRepo, cardRepo, cgRepo, repository.NewUserRoleRepository(testDB.GORM), testDB.GORM, logger)
+	deckUC := usecase.NewMasterDeckUsecase(mcgRepo, mcRepo, cardRepo, cgRepo, repository.NewUserRoleRepository(testDB.GORM), repository.NewTxRunner(testDB.GORM), logger)
 	adminGate := usecase.NewAdminGate(stubParityAdminChecker{})
-	return usecase.NewMasterCatalogUsecase(testDB.GORM, mcgRepo, deckUC, adminGate)
+	return usecase.NewMasterCatalogUsecase(repository.NewTxRunner(testDB.GORM), mcgRepo, deckUC, adminGate)
 }
 
 // seedOwnedCardgroupWithCards creates a user-owned cardgroup and inserts the given
@@ -239,8 +239,8 @@ func TestMergeMaster_Integration_OneConnectionPool_Completes(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	mcgRepo := repository.NewMasterCardgroupRepository(db.GORM)
 	deckUC := usecase.NewMasterDeckUsecase(mcgRepo, repository.NewMasterCardRepository(db.GORM),
-		repository.NewCardRepository(db.GORM), repository.NewCardgroupRepository(db.GORM), repository.NewUserRoleRepository(db.GORM), db.GORM, logger)
-	uc := usecase.NewMasterCatalogUsecase(db.GORM, mcgRepo, deckUC, usecase.NewAdminGate(stubParityAdminChecker{}))
+		repository.NewCardRepository(db.GORM), repository.NewCardgroupRepository(db.GORM), repository.NewUserRoleRepository(db.GORM), repository.NewTxRunner(db.GORM), logger)
+	uc := usecase.NewMasterCatalogUsecase(repository.NewTxRunner(db.GORM), mcgRepo, deckUC, usecase.NewAdminGate(stubParityAdminChecker{}))
 
 	mergeCtx, cancel := context.WithTimeout(authedCtx, 10*time.Second)
 	defer cancel()

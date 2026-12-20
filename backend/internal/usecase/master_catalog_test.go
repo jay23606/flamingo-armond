@@ -1094,7 +1094,7 @@ func TestMasterCatalogUsecase_MergeMaster_UnpublishCommitsAfterGate_NoCardsImpor
 			return &domain.MasterCardgroup{ID: id, Name: domain.CardgroupName("Master"), Status: domain.MasterStatusPublished}, nil
 		},
 	}
-	deck := newMasterDeckUsecaseWithTx(
+	deck := NewMasterDeckUsecase(
 		deckCG,
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{
 			// The master cards outlive the unpublish, so only the published probe
@@ -1148,7 +1148,7 @@ func TestMasterCatalogUsecase_PreviewMergeMaster_UnpublishCommitsAfterGate_Retur
 			return &domain.MasterCardgroup{ID: id, Name: domain.CardgroupName("Master"), Status: domain.MasterStatusPublished}, nil
 		},
 	}
-	deck := newMasterDeckUsecaseWithTx(
+	deck := NewMasterDeckUsecase(
 		deckCG,
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{
 			masterID: {masterCard("mc-1", masterID, "alpha", "first", 0)},
@@ -1194,7 +1194,7 @@ func TestMasterCatalogUsecase_MergeMaster_DestVanishedAfterCommit_NotNotFoundOut
 			return &domain.MasterCardgroup{ID: id, Name: domain.CardgroupName("Master"), Status: domain.MasterStatusPublished}, nil
 		},
 	}
-	deck := newMasterDeckUsecaseWithTx(
+	deck := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{
 			masterID: {masterCard("mc-1", masterID, "alpha", "first", 0)},

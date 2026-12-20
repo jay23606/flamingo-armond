@@ -158,7 +158,7 @@ func TestCardImportUsecase_TextLengthViolation_BecomesValidationError(t *testing
 		Field:      "back",
 	}}
 	tx, _ := dictTxRunner()
-	uc := NewCardImportUsecaseWithTx(ownedCardImportCardgroupRepo("user-1"), repo, tx)
+	uc := NewCardImportUsecase(ownedCardImportCardgroupRepo("user-1"), repo, tx)
 
 	_, err := uc.Import(authedCtx("user-1"), ImportCardsInput{
 		CardgroupID: "cg-target",

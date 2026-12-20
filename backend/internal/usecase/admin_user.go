@@ -104,13 +104,13 @@ type adminUserUsecase struct {
 	users     adminUserRepository
 	roles     adminRoleRepository
 	userRoles adminUserRoleRepository
-	tx        txRunner
+	tx        repository.TxRunner
 	adminGate *AdminGate
 }
 
 // NewAdminUser accepts the repository operations needed for managing users and their roles.
 func NewAdminUser(
-	db repository.Tx,
+	tx repository.TxRunner,
 	users adminUserRepository,
 	roles adminRoleRepository,
 	userRoles adminUserRoleRepository,
@@ -119,9 +119,7 @@ func NewAdminUser(
 	if adminGate == nil {
 		panic("usecase: admin user: adminGate is required")
 	}
-	uc := &adminUserUsecase{users: users, roles: roles, userRoles: userRoles, adminGate: adminGate}
-	uc.tx = newTxRunner(db)
-	return uc
+	return &adminUserUsecase{tx: tx, users: users, roles: roles, userRoles: userRoles, adminGate: adminGate}
 }
 
 // List paginates the users table with forward-only Relay-style cursors

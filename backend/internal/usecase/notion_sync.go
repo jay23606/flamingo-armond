@@ -49,7 +49,7 @@ type MasterNotionSyncUsecase struct {
 	fetcher             notion.Fetcher
 	masterCardgroupRepo NotionSyncMasterCardgroupRepository
 	masterCardRepo      NotionSyncMasterCardRepository
-	tx                  txRunner
+	tx                  repository.TxRunner
 	logger              *slog.Logger
 }
 
@@ -81,31 +81,7 @@ func NewMasterNotionSyncUsecase(
 	fetcher notion.Fetcher,
 	masterCardgroupRepo NotionSyncMasterCardgroupRepository,
 	masterCardRepo NotionSyncMasterCardRepository,
-	db repository.Tx,
-	logger *slog.Logger,
-) *MasterNotionSyncUsecase {
-	if logger == nil {
-		panic("usecase: notion sync: logger is required")
-	}
-	if fetcher == nil || masterCardgroupRepo == nil || masterCardRepo == nil {
-		panic("usecase: notion sync: fetcher and master repositories are required")
-	}
-	uc := &MasterNotionSyncUsecase{
-		clock:               systemClock{},
-		fetcher:             fetcher,
-		masterCardgroupRepo: masterCardgroupRepo,
-		masterCardRepo:      masterCardRepo,
-		logger:              logger,
-	}
-	uc.tx = newTxRunner(db)
-	return uc
-}
-
-func newMasterNotionSyncUsecaseWithTx(
-	fetcher notion.Fetcher,
-	masterCardgroupRepo NotionSyncMasterCardgroupRepository,
-	masterCardRepo NotionSyncMasterCardRepository,
-	tx txRunner,
+	tx repository.TxRunner,
 	logger *slog.Logger,
 ) *MasterNotionSyncUsecase {
 	if logger == nil {
@@ -115,11 +91,11 @@ func newMasterNotionSyncUsecaseWithTx(
 		panic("usecase: notion sync: fetcher and master repositories are required")
 	}
 	return &MasterNotionSyncUsecase{
+		tx:                  tx,
 		clock:               systemClock{},
 		fetcher:             fetcher,
 		masterCardgroupRepo: masterCardgroupRepo,
 		masterCardRepo:      masterCardRepo,
-		tx:                  tx,
 		logger:              logger,
 	}
 }

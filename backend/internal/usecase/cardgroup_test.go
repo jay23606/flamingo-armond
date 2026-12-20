@@ -501,7 +501,7 @@ func TestCardgroupUsecase_Create_AdmissionFailures(t *testing.T) {
 
 // sentinelTxRunner hands fn one fixed non-nil handle so tests can assert every
 // quota-transaction call received the same transaction.
-func sentinelTxRunner(sentinel *gorm.DB) txRunner {
+func sentinelTxRunner(sentinel *gorm.DB) repository.TxRunner {
 	return func(_ context.Context, fn func(tx repository.Tx) error) error {
 		return fn(sentinel)
 	}
@@ -518,7 +518,7 @@ func TestCardgroupUsecase_Create_ReadsAdminRoleAfterOwnerLockOnSameTx(t *testing
 	roles := &mockAdminRoleTxReader{onCall: func() {
 		eventsAtRoleRead = slices.Clone(repo.events)
 	}}
-	uc := newCardgroupUsecaseWithTx(sentinelTxRunner(sentinel), repo, roles)
+	uc := NewCardgroupUsecase(sentinelTxRunner(sentinel), repo, roles)
 
 	outcome, err := uc.Create(cgAuthedCtx("user-1"), CreateCardgroupInput{Name: "Fifth"})
 

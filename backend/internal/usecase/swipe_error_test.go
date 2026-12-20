@@ -77,12 +77,12 @@ func TestSwipeUsecase_HandleSwipe_StepFailures(t *testing.T) {
 					swipe: &mockSwipeRecordRepoForSwipe{},
 				}
 				step.inject(t, repos, failure.err)
-				uc := NewSwipeUsecaseWithTx(
+				uc := NewSwipeUsecase(
+					fakeTxRunner(),
 					repos.card,
 					&mockCardgroupRepoForCard{findResult: &domain.Cardgroup{ID: "cg-1", OwnerID: "user-1"}},
 					repos.swipe,
 					service.NewFSRSScheduler(),
-					fakeTxRunner(),
 					repos.state,
 					newTestLogger(),
 				)

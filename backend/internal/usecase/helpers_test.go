@@ -10,6 +10,7 @@ import (
 	"github.com/rotisserie/eris"
 	"gorm.io/gorm"
 
+	"backend/internal/repository"
 	"backend/internal/usecase/ucerr"
 )
 
@@ -164,10 +165,10 @@ func (m *mockAdminChecker) IsAdmin(_ context.Context, _ string) (bool, error) {
 	return m.isAdmin, nil
 }
 
-// fakeTxRunner returns a txRunner that invokes fn with a nil *gorm.DB. The
+// fakeTxRunner returns a repository.TxRunner that invokes fn with a nil *gorm.DB. The
 // repository under test is the mock, which ignores tx anyway, so this is
 // sufficient to exercise HandleSwipe without a real database.
-func fakeTxRunner() txRunner {
+func fakeTxRunner() repository.TxRunner {
 	return func(_ context.Context, fn func(tx *gorm.DB) error) error {
 		return fn(nil)
 	}

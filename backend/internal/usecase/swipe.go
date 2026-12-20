@@ -44,7 +44,7 @@ type swipeUsecase struct {
 	swipeRepo     SwipeRecordRepoForSwipe
 	userFSRSRepo  UserCardFSRSRepoForSwipe
 	scheduler     domain.FSRSScheduler
-	tx            txRunner
+	tx            repository.TxRunner
 	clock         Clock
 	logger        *slog.Logger
 }
@@ -75,7 +75,7 @@ type HandleSwipeOutcome struct {
 }
 
 func NewSwipeUsecase(
-	db repository.Tx,
+	tx repository.TxRunner,
 	cardRepo CardRepoForSwipe,
 	cardgroupRepo CardgroupRepoForSwipe,
 	swipeRepo SwipeRecordRepoForSwipe,
@@ -89,7 +89,8 @@ func NewSwipeUsecase(
 	if scheduler == nil {
 		scheduler = service.NewFSRSScheduler()
 	}
-	uc := &swipeUsecase{
+	return &swipeUsecase{
+		tx:            tx,
 		cardRepo:      cardRepo,
 		cardgroupRepo: cardgroupRepo,
 		swipeRepo:     swipeRepo,
@@ -98,22 +99,6 @@ func NewSwipeUsecase(
 		clock:         systemClock{},
 		logger:        logger,
 	}
-	uc.tx = newTxRunner(db)
-	return uc
-}
-
-func NewSwipeUsecaseWithTx(
-	cardRepo CardRepoForSwipe,
-	cardgroupRepo CardgroupRepoForSwipe,
-	swipeRepo SwipeRecordRepoForSwipe,
-	scheduler *service.FSRSScheduler,
-	tx txRunner,
-	userCardFSRSRepo UserCardFSRSRepoForSwipe,
-	logger *slog.Logger,
-) SwipeUsecase {
-	uc := NewSwipeUsecase(nil, cardRepo, cardgroupRepo, swipeRepo, scheduler, userCardFSRSRepo, logger).(*swipeUsecase)
-	uc.tx = tx
-	return uc
 }
 
 func (u *swipeUsecase) HandleSwipe(ctx context.Context, in HandleSwipeInput) (HandleSwipeOutcome, error) {

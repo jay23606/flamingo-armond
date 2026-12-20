@@ -112,31 +112,19 @@ type cardImportUsecase struct {
 	clock             Clock
 	cardgroupRepo     CardgroupOwnershipFinder
 	cardRepo          CardImportCardRepository
-	tx                txRunner
+	tx                repository.TxRunner
 	processCardImport func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error)
 }
 
-// NewCardImportUsecase constructs a CardImportUsecase. db is the database handle
-// used to open transactions; production must pass a non-nil db — with a nil db,
-// runInTx hands the import closure a nil handle, which panics inside GORM at the
-// first Import. Panics on nil cardgroupRepo; cardRepo and db stay
-// unguarded because tests without a database use NewCardImportUsecaseWithTx.
-func NewCardImportUsecase(cardgroupRepo CardgroupOwnershipFinder, cardRepo CardImportCardRepository, db repository.Tx) *cardImportUsecase {
+// NewCardImportUsecase uses tx for imports and panics if cardgroupRepo is nil.
+// It leaves cardRepo and tx unguarded because tests without a database pass nil.
+// Production must pass a non-nil runner. Otherwise, runInTx passes a nil handle
+// to the import closure, causing a panic inside GORM on the first Import.
+func NewCardImportUsecase(cardgroupRepo CardgroupOwnershipFinder, cardRepo CardImportCardRepository, tx repository.TxRunner) *cardImportUsecase {
 	if cardgroupRepo == nil {
 		panic("usecase: card import: cardgroupRepo is required")
 	}
-	uc := &cardImportUsecase{clock: systemClock{}, cardgroupRepo: cardgroupRepo, cardRepo: cardRepo, processCardImport: textdic.Process}
-	uc.tx = newTxRunner(db)
-	return uc
-}
-
-// NewCardImportUsecaseWithTx is the test-time constructor that injects an
-// explicit transaction runner. Production callers must use NewCardImportUsecase.
-func NewCardImportUsecaseWithTx(cardgroupRepo CardgroupOwnershipFinder, cardRepo CardImportCardRepository, tx txRunner) *cardImportUsecase {
-	if cardgroupRepo == nil {
-		panic("usecase: card import: cardgroupRepo is required")
-	}
-	return &cardImportUsecase{clock: systemClock{}, cardgroupRepo: cardgroupRepo, cardRepo: cardRepo, tx: tx, processCardImport: textdic.Process}
+	return &cardImportUsecase{tx: tx, clock: systemClock{}, cardgroupRepo: cardgroupRepo, cardRepo: cardRepo, processCardImport: textdic.Process}
 }
 
 func (u *cardImportUsecase) Validate(ctx context.Context, payload string) (ValidateCardImportOutcome, error) {
