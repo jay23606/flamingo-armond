@@ -5,6 +5,8 @@
  * @module
  */
 
+import type { UnexpectedPayload, ValidationFailure } from "@/lib/apollo/mutation-outcome";
+
 /**
  * Outcome of a card mutation attempt.
  *
@@ -16,8 +18,8 @@
  */
 export type CardMutationOutcome =
   | { status: "success" }
-  | { status: "validation"; field: string; message: string }
-  | { status: "unexpected" }
+  | ValidationFailure
+  | UnexpectedPayload
   | { status: "rejected"; error: unknown };
 
 /** Outcome of a create attempt, including an existing card that can be overwritten. */

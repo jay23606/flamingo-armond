@@ -10,7 +10,7 @@ import type { RatingTone } from "@/components/learn/types";
  * will encounter a few new cards before seeing the same card again, close
  * enough that the repetition still happens within the same short session.
  */
-export const PRACTICE_REQUEUE_OFFSET = 5;
+const PRACTICE_REQUEUE_OFFSET = 5;
 
 // ---------------------------------------------------------------------------
 // advancePracticeQueue
@@ -22,12 +22,9 @@ export const PRACTICE_REQUEUE_OFFSET = 5;
  *
  * Deliberate two-state reduction
  * ───────────────────────────────
- * Again and Hard both map to "one more time this session".  This mirrors the
- * backend's FSRS learning-phase classification where FSRSStateLearning and
- * FSRSStateRelearning both indicate a card is not yet mastered.  The policy
- * does not need to distinguish between them at the queue level: regardless of
- * which rating the learner gave, the card re-enters the queue a few positions
- * later so the learner sees it again before the session ends.
+ * Again and Hard both map to "one more time this session". The card re-enters
+ * the queue a few positions later so the learner sees it again before the
+ * session ends. This practice-only policy is independent of FSRS states.
  *
  * Easy maps to "done for this round": the card is retired from the queue and
  * will not appear again until the next session.
