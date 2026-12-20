@@ -47,7 +47,7 @@ function normalizeName(name: string): string {
 export function useRoleMutations() {
   const [runCreate, { loading: creating, reset: resetCreateRole }] =
     useMutation(AdminCreateRoleMutation);
-  const [runUpdate, { loading: updating, error: updateMutationError, reset: resetUpdateRole }] =
+  const [runUpdate, { loading: updating, reset: resetUpdateRole }] =
     useMutation(AdminUpdateRoleMutation);
   const [runDelete, { loading: deleting }] = useMutation(AdminDeleteRoleMutation);
 
@@ -108,7 +108,6 @@ export function useRoleMutations() {
     createRole,
     updateRole,
     deleteRole,
-    updateMutationError,
     creating,
     updating,
     deleting,
