@@ -14,10 +14,10 @@ type OrderingPolicy struct{}
 
 func NewOrderingPolicy() *OrderingPolicy { return &OrderingPolicy{} }
 
-// Apply partitions by Phase == FSRSPhaseNew and interleaves at the ratio by largest remainder.
+// Apply partitions by IsNew and interleaves at the ratio by largest remainder.
 // It preserves input order within each partition: selection and per-kind order belong to the repository.
 // The input is unchanged; the caller truncates the returned cards to its session limit.
-func (p *OrderingPolicy) Apply(due []domain.DueCard, ratio domain.NewCardRatio) []*domain.Card {
+func (p *OrderingPolicy) Apply(due []domain.DueCard, ratio domain.NewCardRatio) []domain.DueCard {
 	for _, d := range due {
 		if d.Card == nil {
 			panic("domain/service: OrderingPolicy.Apply: DueCard.Card must not be nil")
@@ -27,12 +27,12 @@ func (p *OrderingPolicy) Apply(due []domain.DueCard, ratio domain.NewCardRatio) 
 	return interleave(newCards, reviewCards, ratio.Numerator(), ratio.ReviewShare())
 }
 
-// partition splits due into new (FSRSPhaseNew) vs review (everything else),
+// partition splits due into new (nil schedule or FSRSPhaseNew) vs review (everything else),
 // preserving the input order. New rows arrive newest-added first (see
 // repository.findDueCardsOn); review rows arrive by descending retrievability.
 func partition(due []domain.DueCard) (newC, reviewC []domain.DueCard) {
 	for _, d := range due {
-		if d.Phase == domain.FSRSPhaseNew {
+		if d.IsNew() {
 			newC = append(newC, d)
 		} else {
 			reviewC = append(reviewC, d)
@@ -46,31 +46,26 @@ func partition(due []domain.DueCard) (newC, reviewC []domain.DueCard) {
 // not only on whole cycles. No prefix holds more than the 80% cap of new cards
 // while both buckets are non-empty. When one bucket empties, the remainder of
 // the other is appended in its current order.
-func interleave(newC, reviewC []domain.DueCard, nRatio, rRatio int) []*domain.Card {
+func interleave(newC, reviewC []domain.DueCard, nRatio, rRatio int) []domain.DueCard {
 	if nRatio <= 0 || rRatio <= 0 {
 		panic(fmt.Sprintf("domain/service: interleave requires positive ratios, got nRatio=%d rRatio=%d", nRatio, rRatio))
 	}
 	den := nRatio + rRatio
-	out := make([]*domain.Card, 0, len(newC)+len(reviewC))
+	out := make([]domain.DueCard, 0, len(newC)+len(reviewC))
 	i, j := 0, 0
 	for i < len(newC) && j < len(reviewC) {
 		// An exact half-card tie goes to the new bucket unless the 80% prefix
 		// cap binds; see targetNewCount.
 		if targetNewCount(len(out)+1, nRatio, den) > i {
-			out = append(out, newC[i].Card)
+			out = append(out, newC[i])
 			i++
 		} else {
-			out = append(out, reviewC[j].Card)
+			out = append(out, reviewC[j])
 			j++
 		}
 	}
-	for ; j < len(reviewC); j++ {
-		out = append(out, reviewC[j].Card)
-	}
-	for ; i < len(newC); i++ {
-		out = append(out, newC[i].Card)
-	}
-	return out
+	out = append(out, reviewC[j:]...)
+	return append(out, newC[i:]...)
 }
 
 // targetNewCount is round(slot*nRatio/den) in integer arithmetic, halves up,

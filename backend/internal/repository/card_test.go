@@ -284,9 +284,6 @@ func TestCardRepository_FindDueCards_ScopedAndLimited(t *testing.T) {
 	require.Empty(t, empty)
 }
 
-// TestCardRepository_FindDueCards_NoFSRSRow verifies that a card with no
-// user_card_fsrs row is returned with State == FSRSPhaseNew and Due ==
-// card.CreatedAt (the stable fallback).
 func TestCardRepository_FindDueCards_NoFSRSRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -307,8 +304,34 @@ func TestCardRepository_FindDueCards_NoFSRSRow(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	require.Equal(t, card.ID, got[0].Card.ID)
-	require.Equal(t, domain.FSRSPhaseNew, got[0].Phase)
-	require.True(t, got[0].Due.Equal(card.CreatedAt), "Due should fall back to card.CreatedAt when no FSRS row exists")
+	require.Nil(t, got[0].Schedule)
+}
+
+func TestCardRepository_FindDueCards_ScheduleMatchesFSRSRepository(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ownerID := insertAuthUser(t, ctx)
+	cg := insertCardgroup(t, ctx, ownerID)
+	repo := repository.NewCardRepository(testDB.GORM)
+	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
+	card := newCard(cg.ID, "scheduled", "back")
+	require.NoError(t, repo.Create(ctx, card))
+	now := time.Now().UTC()
+	ucs := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), card.ID, now.Add(-72*time.Hour))
+	ucs.State = domain.FSRSState{
+		Phase: domain.FSRSPhaseReview, Due: now.Add(-time.Hour), LastReview: now.Add(-49 * time.Hour),
+		Stability: 3.5, Difficulty: 6.25, Reps: 7, Lapses: 1, ScheduledDays: 2,
+	}
+	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return ucsRepo.UpsertTx(ctx, tx, ucs)
+	}))
+	want, err := ucsRepo.FindByUserAndCardIDs(ctx, ownerID, []string{card.ID})
+	require.NoError(t, err)
+	require.NotNil(t, want[card.ID])
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.NewLearnWindow(now), 10)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, want[card.ID], got[0].Schedule)
 }
 
 // TestCardRepository_FindDueCards_FSRSStateMapping verifies that existing
@@ -370,7 +393,8 @@ func TestCardRepository_FindDueCards_FSRSStateMapping(t *testing.T) {
 	for i, tc := range cases {
 		dc, ok := byID[cards[i].ID]
 		require.True(t, ok, "missing card for case %q", tc.front)
-		require.Equal(t, tc.state, dc.Phase, "state mismatch for case %q", tc.front)
+		require.NotNil(t, dc.Schedule)
+		require.Equal(t, tc.state, dc.Schedule.State.Phase, "state mismatch for case %q", tc.front)
 	}
 }
 
@@ -408,7 +432,7 @@ func TestCardRepository_FindDueCards_InvalidState(t *testing.T) {
 		DueBefore:            domain.EndOfLearnDay(now),
 		CreditReviewedBefore: domain.CreditReviewedBefore(now),
 	}, 10)
-	require.ErrorContains(t, err, "repository: card: invalid FSRSPhase 99")
+	require.ErrorContains(t, err, "invalid FSRSPhase value 99")
 }
 
 func TestCardRepo_Create_DuplicateFront(t *testing.T) {
