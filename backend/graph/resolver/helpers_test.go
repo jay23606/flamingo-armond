@@ -58,7 +58,7 @@ func TestToCardConnectionModel_Cursors(t *testing.T) {
 	c2 := &domain.Card{ID: "c2", CardFace: domain.CardFace{Front: "Q2", Back: "A2"}, CardgroupID: domain.CardgroupID("cg1")}
 	out := &usecase.Connection[*domain.Card]{
 		Items:      []*domain.Card{c1, c2},
-		TotalCount: 2,
+		CountTotal: fixedTotal(2),
 		StartCur:   "c1",
 		EndCur:     "c2",
 		HasNext:    true,
@@ -70,7 +70,7 @@ func TestToCardConnectionModel_Cursors(t *testing.T) {
 	conn := toCardConnectionModel(context.Background(), out)
 
 	assert.Len(t, conn.Edges, 2)
-	assert.Equal(t, 2, conn.TotalCount)
+	assert.Equal(t, 2, mustResolveTotal(t, conn.CountTotal))
 	for i, edge := range conn.Edges {
 		assert.True(t, strings.HasPrefix(edge.Cursor, "v2:"),
 			"edges[%d].Cursor should start with \"v2:\", got %q", i, edge.Cursor)

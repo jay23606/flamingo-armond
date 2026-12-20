@@ -22,7 +22,8 @@ type CardgroupRepository interface {
 		after *repository.CardgroupCursor,
 		first int,
 		search *string,
-	) ([]*domain.Cardgroup, int64, error)
+	) ([]*domain.Cardgroup, error)
+	CountByOwnerMatching(ctx context.Context, ownerID string, search *string) (int64, error)
 	CountByOwnerTx(ctx context.Context, tx repository.Tx, ownerID string) (int64, error)
 	CreateTx(ctx context.Context, tx repository.Tx, cg *domain.Cardgroup) error
 	AcquireUserCardgroupLockTx(ctx context.Context, tx repository.Tx, userID string) error
@@ -294,6 +295,7 @@ func (u *cardgroupUsecase) ListCardgroupsByOwnerConnection(
 		return nil, err
 	}
 
+	ownerID := user.Sub
 	return buildConnection(first, after != nil, connectionSpec[*domain.Cardgroup]{
 		ordering: cardgroupOrdering,
 		id:       func(cg *domain.Cardgroup) string { return string(cg.ID) },
@@ -303,14 +305,20 @@ func (u *cardgroupUsecase) ListCardgroupsByOwnerConnection(
 			}
 			return string(cg.ID), cardgroupOrderKey(cg), true
 		},
-	}, func(want int) ([]*domain.Cardgroup, int64, error) {
-		rows, t, e := u.repo.FindPageByOwner(
-			ctx, user.Sub, after, want, in.Search,
+	}, func(want int) ([]*domain.Cardgroup, error) {
+		rows, e := u.repo.FindPageByOwner(
+			ctx, ownerID, after, want, in.Search,
 		)
 		if e != nil {
-			return nil, 0, wrapInfraErr(e, "usecase: cardgroup: find page by owner")
+			return nil, wrapInfraErr(e, "usecase: cardgroup: find page by owner")
 		}
-		return rows, t, nil
+		return rows, nil
+	}, func(ctx context.Context) (int64, error) {
+		total, err := u.repo.CountByOwnerMatching(ctx, ownerID, in.Search)
+		if err != nil {
+			return 0, wrapInfraErr(err, "usecase: cardgroup: count by owner")
+		}
+		return total, nil
 	})
 }
 

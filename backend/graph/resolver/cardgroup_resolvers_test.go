@@ -29,9 +29,7 @@ type mockCardgroupRepoForResolver struct {
 	findByIDResult *domain.Cardgroup
 	findByIDErr    error
 
-	// FindPageByOwner returns the page rows plus the filtered totalCount the
-	// connection reads. countResult/countErr back CountByOwnerTx (the
-	// cardgroup-limit check).
+	// CountByOwnerMatching supplies the listing total. CountByOwnerTx checks the quota.
 	findPageResult []*domain.Cardgroup
 	findPageTotal  int64
 	countResult    int64
@@ -53,8 +51,12 @@ func (m *mockCardgroupRepoForResolver) FindPageByOwner(
 	_ *repository.CardgroupCursor,
 	_ int,
 	_ *string,
-) ([]*domain.Cardgroup, int64, error) {
-	return m.findPageResult, m.findPageTotal, nil
+) ([]*domain.Cardgroup, error) {
+	return m.findPageResult, nil
+}
+
+func (m *mockCardgroupRepoForResolver) CountByOwnerMatching(ctx context.Context, ownerID string, search *string) (int64, error) {
+	return m.findPageTotal, nil
 }
 
 func (m *mockCardgroupRepoForResolver) CountByOwnerTx(_ context.Context, _ repository.Tx, _ string) (int64, error) {

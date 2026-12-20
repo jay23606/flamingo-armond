@@ -84,7 +84,9 @@ func TestUserPagination_EmptyTable(t *testing.T) {
 
 	// A unique nonsense search term ensures no other test's user matches.
 	q := "no-such-user-xyz-" + uuid.NewString()
-	users, total, err := repo.ListPage(ctx, nil, 10, &q)
+	users, err := repo.ListPage(ctx, nil, 10, &q)
+	require.NoError(t, err)
+	total, err := repo.CountMatching(ctx, &q)
 	require.NoError(t, err)
 	require.Equal(t, int64(0), total)
 	require.NotNil(t, users)
@@ -109,7 +111,9 @@ func TestUserPagination_ForwardPageOne(t *testing.T) {
 
 	want := expectedListOrder(t, ctx, ids)
 
-	got, total, err := repo.ListPage(ctx, nil, 3, ptrStr(tag))
+	got, err := repo.ListPage(ctx, nil, 3, ptrStr(tag))
+	require.NoError(t, err)
+	total, err := repo.CountMatching(ctx, ptrStr(tag))
 	require.NoError(t, err)
 	require.Equal(t, int64(5), total)
 	require.Len(t, got, 3)
@@ -136,7 +140,7 @@ func TestUserPagination_ForwardPageTwo(t *testing.T) {
 	want := expectedListOrder(t, ctx, ids)
 
 	// Page 1: first=2 → want[0..1].
-	page1, _, err := repo.ListPage(ctx, nil, 2, ptrStr(tag))
+	page1, err := repo.ListPage(ctx, nil, 2, ptrStr(tag))
 	require.NoError(t, err)
 	require.Len(t, page1, 2)
 	require.Equal(t, want[0], string(page1[0].ID))
@@ -144,7 +148,7 @@ func TestUserPagination_ForwardPageTwo(t *testing.T) {
 
 	// Page 2: after = last cursor of page 1, first=2 → want[2..3].
 	cursor := string(page1[1].ID)
-	page2, _, err := repo.ListPage(ctx, &cursor, 2, ptrStr(tag))
+	page2, err := repo.ListPage(ctx, &cursor, 2, ptrStr(tag))
 	require.NoError(t, err)
 	require.Len(t, page2, 2)
 	require.Equal(t, want[2], string(page2[0].ID))
@@ -193,7 +197,9 @@ func TestUserPagination_SearchSubstring(t *testing.T) {
 		insertUserWithName(t, ctx, r.body+tag, now.Add(time.Duration(i)*time.Hour))
 	}
 
-	got, total, err := repo.ListPage(ctx, nil, 10, &needle)
+	got, err := repo.ListPage(ctx, nil, 10, &needle)
+	require.NoError(t, err)
+	total, err := repo.CountMatching(ctx, &needle)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), total)
 	require.Len(t, got, 3)
@@ -235,7 +241,9 @@ func TestUserPagination_SearchEscapesPercentLiteral(t *testing.T) {
 	// Search "<marker>100%": must match only "<marker>100%legit". If `%`
 	// were treated as a wildcard, "<marker>100reasons" would also match.
 	q := marker + "100%"
-	got, total, err := repo.ListPage(ctx, nil, 10, &q)
+	got, err := repo.ListPage(ctx, nil, 10, &q)
+	require.NoError(t, err)
+	total, err := repo.CountMatching(ctx, &q)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total)
 	require.Len(t, got, 1)
@@ -252,7 +260,7 @@ func TestUserPagination_CursorNotFound(t *testing.T) {
 	repo := repository.NewUserRepository(testDB.GORM)
 
 	missing := uuid.NewString()
-	_, _, err := repo.ListPage(ctx, &missing, 5, nil)
+	_, err := repo.ListPage(ctx, &missing, 5, nil)
 	require.Error(t, err)
 	require.True(t, errors.Is(err, repository.ErrCursorNotFound),
 		"expected ErrCursorNotFound, got %v", err)
@@ -264,7 +272,7 @@ func TestUserPagination_MalformedCursorID(t *testing.T) {
 	repo := repository.NewUserRepository(testDB.GORM)
 
 	malformed := "not-a-uuid"
-	_, _, err := repo.ListPage(ctx, &malformed, 5, nil)
+	_, err := repo.ListPage(ctx, &malformed, 5, nil)
 	require.Error(t, err)
 	require.True(t, errors.Is(err, repository.ErrCursorNotFound),
 		"expected ErrCursorNotFound, got %v", err)
@@ -286,21 +294,23 @@ func TestUserPagination_PageCapAllowsMaxPlusOne(t *testing.T) {
 
 	// first=101 must return all 101 rows because userPageCap == 101.
 	q := tag
-	cards101, total101, err := repo.ListPage(ctx, nil, 101, &q)
+	cards101, err := repo.ListPage(ctx, nil, 101, &q)
+	require.NoError(t, err)
+	total101, err := repo.CountMatching(ctx, &q)
 	require.NoError(t, err)
 	require.Equal(t, int64(101), total101)
 	require.Len(t, cards101, 101)
 
 	// first=100 must be limited to 100 rows.
-	cards100, total100, err := repo.ListPage(ctx, nil, 100, &q)
+	cards100, err := repo.ListPage(ctx, nil, 100, &q)
+	require.NoError(t, err)
+	total100, err := repo.CountMatching(ctx, &q)
 	require.NoError(t, err)
 	require.Equal(t, int64(101), total100)
 	require.Len(t, cards100, 100)
 }
 
-// TestUserPagination_ZeroPageReturnsTotal verifies that first==0
-// short-circuits the row fetch but still returns a real totalCount from the
-// separate COUNT(*) query.
+// A zero-sized window skips rows while a separate count still sees every match.
 func TestUserPagination_ZeroPageReturnsTotal(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -313,7 +323,9 @@ func TestUserPagination_ZeroPageReturnsTotal(t *testing.T) {
 	}
 
 	q := tag
-	users, total, err := repo.ListPage(ctx, nil, 0, &q)
+	users, err := repo.ListPage(ctx, nil, 0, &q)
+	require.NoError(t, err)
+	total, err := repo.CountMatching(ctx, &q)
 	require.NoError(t, err)
 	require.NotNil(t, users)
 	require.Empty(t, users)
@@ -327,7 +339,7 @@ func TestUserPagination_NegativeFirst(t *testing.T) {
 	ctx := context.Background()
 	repo := repository.NewUserRepository(testDB.GORM)
 
-	_, _, err := repo.ListPage(ctx, nil, -1, nil)
+	_, err := repo.ListPage(ctx, nil, -1, nil)
 	require.Error(t, err)
 }
 
@@ -343,7 +355,9 @@ func TestUserPagination_BlankSearchTreatedAsNoFilter(t *testing.T) {
 	insertUserAt(t, ctx, time.Now().UTC().Truncate(time.Microsecond))
 
 	blank := "   "
-	_, total, err := repo.ListPage(ctx, nil, 1, &blank)
+	_, err := repo.ListPage(ctx, nil, 1, &blank)
+	require.NoError(t, err)
+	total, err := repo.CountMatching(ctx, &blank)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, total, int64(1),
 		"blank search must not zero out totalCount")

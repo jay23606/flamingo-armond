@@ -67,21 +67,20 @@ type CardgroupRepository interface {
 	FindByID(ctx context.Context, id string) (*domain.Cardgroup, error)
 	FindByIDs(ctx context.Context, ids []string) (map[string]*domain.Cardgroup, error)
 	// FindPageByOwner returns a window of cardgroups owned by ownerID ordered
-	// by (updated_at DESC, id DESC) together with the total number of rows matching the same
-	// owner + search filter. Paging is forward-only: at most `first` rows
+	// by (updated_at DESC, id DESC). Paging is forward-only: at most `first` rows
 	// strictly after the `after` cursor. An optional case-insensitive substring
 	// search filters by name (ILIKE metacharacters in the search are escaped so
-	// they match literally); the returned total honours that same filter, so it
-	// never lies under an active search. The COUNT runs before the zero-page
-	// short-circuit so a caller requesting only the total still sees a real
-	// value.
+	// they match literally). CountByOwnerMatching applies the same owner and
+	// search filters to the total.
 	FindPageByOwner(
 		ctx context.Context,
 		ownerID string,
 		after *CardgroupCursor,
 		first int,
 		search *string,
-	) ([]*domain.Cardgroup, int64, error)
+	) ([]*domain.Cardgroup, error)
+	// CountByOwnerMatching counts the owner's decks matching the name search across all pages.
+	CountByOwnerMatching(ctx context.Context, ownerID string, search *string) (int64, error)
 	// CountByOwnerTx counts every cardgroup owned by ownerID on tx, so a caller
 	// holding AcquireUserCardgroupLockTx reads the count on the locked connection.
 	CountByOwnerTx(ctx context.Context, tx *gorm.DB, ownerID string) (int64, error)
@@ -118,35 +117,41 @@ func (r *cardgroupRepo) FindByID(ctx context.Context, id string) (*domain.Cardgr
 	return cardgroupToDomain(row), nil
 }
 
+// cardgroupsByOwner keeps page and count filters together so totalCount matches the rows a caller can walk.
+func cardgroupsByOwner(db *gorm.DB, ownerID string, search *string) *gorm.DB {
+	base := db.Model(&gormCardgroup{}).Where("owner_id = ?", ownerID)
+	if pattern, ok := searchLikePattern(search); ok {
+		base = base.Where("name ILIKE ?", pattern)
+	}
+	return base
+}
+
+func (r *cardgroupRepo) CountByOwnerMatching(ctx context.Context, ownerID string, search *string) (int64, error) {
+	page := pageQuery[gormCardgroup, *domain.Cardgroup]{
+		count: cardgroupsByOwner(r.db.WithContext(ctx), ownerID, search),
+		wrap:  pageQueryWrap{count: "repository: cardgroup: count by owner"},
+	}
+	return page.total()
+}
+
 // FindPageByOwner implements the cursor-paginated cardgroup list scoped to
 // ownerID. Order is (updated_at DESC, id DESC) so cursors stay deterministic
 // even when two rows share an updated_at. The search argument, when
 // non-empty after trimming, filters by `name ILIKE %escaped%` with LIKE
 // metacharacters escaped so user-supplied `%` and `_` match literally.
-// totalCount is a COUNT(*) over the SAME filtered base query, so it honours
-// the active search rather than reporting the unfiltered owner total.
 func (r *cardgroupRepo) FindPageByOwner(
 	ctx context.Context,
 	ownerID string,
 	after *CardgroupCursor,
 	first int,
 	search *string,
-) ([]*domain.Cardgroup, int64, error) {
-	// Base query scoped to the owner (and search filter, if active). Both the
-	// COUNT and the page window derive from it so totalCount applies the same
-	// predicate as the page.
-	base := r.db.WithContext(ctx).Model(&gormCardgroup{}).Where("owner_id = ?", ownerID)
-	if pattern, ok := searchLikePattern(search); ok {
-		base = base.Where("name ILIKE ?", pattern)
-	}
-
+) ([]*domain.Cardgroup, error) {
 	var afterID *string
 	if after != nil {
 		afterID = &after.ID
 	}
 	page := pageQuery[gormCardgroup, *domain.Cardgroup]{
-		count:   base.Session(&gorm.Session{}),
-		rows:    base.Session(&gorm.Session{}),
+		rows:    cardgroupsByOwner(r.db.WithContext(ctx), ownerID, search),
 		order:   CardgroupPageOrder,
 		spec:    cardgroupCursorSpec(after),
 		afterID: afterID,
@@ -154,12 +159,11 @@ func (r *cardgroupRepo) FindPageByOwner(
 			return cardgroupToDomain(row), nil
 		},
 		wrap: pageQueryWrap{
-			count:  "repository: cardgroup: count by owner",
 			cursor: "repository: cardgroup: build cursor where",
 			find:   "repository: cardgroup: find page by owner",
 		},
 	}
-	return page.run(first)
+	return page.window(first)
 }
 
 // CountByOwnerTx counts every cardgroup owned by ownerID on the supplied tx.

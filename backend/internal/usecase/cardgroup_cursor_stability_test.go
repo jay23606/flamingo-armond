@@ -44,7 +44,7 @@ func (r *cursorWalkRepo) FindPageByOwner(
 	after *repository.CardgroupCursor,
 	first int,
 	_ *string,
-) ([]*domain.Cardgroup, int64, error) {
+) ([]*domain.Cardgroup, error) {
 	owned := make([]*domain.Cardgroup, 0, len(r.rows))
 	for _, cg := range r.rows {
 		if cg.IsOwnedBy(domain.UserID(ownerID)) {
@@ -57,11 +57,10 @@ func (r *cursorWalkRepo) FindPageByOwner(
 		}
 		return owned[i].ID > owned[j].ID
 	})
-	total := int64(len(owned))
 
 	if after != nil {
 		if after.UpdatedAt == nil {
-			return nil, 0, eris.New("cursorWalkRepo: after cursor is missing the updated_at column")
+			return nil, eris.New("cursorWalkRepo: after cursor is missing the updated_at column")
 		}
 		rest := make([]*domain.Cardgroup, 0, len(owned))
 		for _, cg := range owned {
@@ -74,7 +73,17 @@ func (r *cursorWalkRepo) FindPageByOwner(
 	if first > 0 && len(owned) > first {
 		owned = owned[:first]
 	}
-	return owned, total, nil
+	return owned, nil
+}
+
+func (r *cursorWalkRepo) CountByOwnerMatching(ctx context.Context, ownerID string, search *string) (int64, error) {
+	var total int64
+	for _, cg := range r.rows {
+		if cg.IsOwnedBy(domain.UserID(ownerID)) {
+			total++
+		}
+	}
+	return total, nil
 }
 
 func (r *cursorWalkRepo) CountByOwnerTx(_ context.Context, _ repository.Tx, _ string) (int64, error) {

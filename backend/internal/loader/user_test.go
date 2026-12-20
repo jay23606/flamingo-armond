@@ -94,8 +94,12 @@ func (r *countingCardgroupRepo) FindPageByOwner(
 	_ *repository.CardgroupCursor,
 	_ int,
 	_ *string,
-) ([]*domain.Cardgroup, int64, error) {
+) ([]*domain.Cardgroup, error) {
 	panic("countingCardgroupRepo.FindPageByOwner not configured")
+}
+
+func (r *countingCardgroupRepo) CountByOwnerMatching(ctx context.Context, ownerID string, search *string) (int64, error) {
+	panic("unexpected count")
 }
 func emptyCardgroupRepo() *countingCardgroupRepo {
 	return &countingCardgroupRepo{
@@ -122,8 +126,12 @@ func (r *countingCardRepo) FindPageByCardgroup(
 	_ *repository.CardCursor,
 	_ int,
 	_ *string,
-) ([]*domain.Card, int64, error) {
+) ([]*domain.Card, error) {
 	panic("countingCardRepo.FindPageByCardgroup not configured")
+}
+
+func (r *countingCardRepo) CountByCardgroup(ctx context.Context, cardgroupID string, search *string) (int64, error) {
+	panic("unexpected count")
 }
 func (r *countingCardRepo) Create(_ context.Context, _ *domain.Card) error {
 	panic("countingCardRepo.Create not configured")
@@ -184,8 +192,12 @@ func (r *countingRepo) ListPage(
 	_ *string,
 	_ int,
 	_ *string,
-) ([]*domain.User, int64, error) {
+) ([]*domain.User, error) {
 	panic("countingRepo.ListPage not configured")
+}
+
+func (r *countingRepo) CountMatching(ctx context.Context, search *string) (int64, error) {
+	panic("unexpected count")
 }
 
 // DeleteAuthUserTx satisfies repository.UserRepository. Loader-layer tests never

@@ -106,7 +106,7 @@ func TestQueryResolver_MasterCatalog_Success(t *testing.T) {
 			Items: []*usecase.MasterCatalogItem{
 				{Cardgroup: &domain.MasterCardgroup{ID: "x", Name: domain.CardgroupName("X"), Status: domain.MasterStatusPublished}, CardCount: 5},
 			},
-			TotalCount: 1,
+			CountTotal: fixedTotal(1),
 			StartCur:   "x",
 			EndCur:     "x",
 		},
@@ -119,7 +119,7 @@ func TestQueryResolver_MasterCatalog_Success(t *testing.T) {
 	require.Len(t, conn.Edges, 1)
 	assert.Equal(t, "x", conn.Edges[0].Node.ID)
 	assert.Equal(t, 5, conn.Edges[0].Node.CardCount)
-	assert.Equal(t, 1, conn.TotalCount)
+	assert.Equal(t, 1, mustResolveTotal(t, conn.CountTotal))
 
 	// The resolver passes the arguments through to the usecase input.
 	require.NotNil(t, stub.gotInput.First)

@@ -80,15 +80,19 @@ func (m *mockAdminUserRepository) ListPage(
 	after *string,
 	first int,
 	search *string,
-) ([]*domain.User, int64, error) {
+) ([]*domain.User, error) {
 	m.listCalls++
 	m.lastListAfter = after
 	m.lastListFirst = first
 	m.lastListSearch = search
 	if m.listErr != nil {
-		return nil, 0, m.listErr
+		return nil, m.listErr
 	}
-	return m.listResult, m.listTotal, nil
+	return m.listResult, nil
+}
+
+func (m *mockAdminUserRepository) CountMatching(ctx context.Context, search *string) (int64, error) {
+	return m.listTotal, nil
 }
 
 func (m *mockAdminUserRepository) DeleteAuthUserTx(_ context.Context, _ *gorm.DB, id string) error {
@@ -339,8 +343,8 @@ func TestAdminUser_List_Page1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out.TotalCount != 3 {
-		t.Fatalf("TotalCount = %d, want 3", out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); total != 3 {
+		t.Fatalf("TotalCount = %d, want 3", total)
 	}
 	if len(out.Items) != 3 {
 		t.Fatalf("len(Items) = %d, want 3", len(out.Items))
@@ -518,8 +522,8 @@ func TestAdminUser_List_FirstZero_TotalCountOnly(t *testing.T) {
 	if users.listCalls != 1 || users.lastListFirst != 0 {
 		t.Fatalf("want one ListPage call with first=0, got calls=%d first=%d", users.listCalls, users.lastListFirst)
 	}
-	if len(out.Items) != 0 || out.TotalCount != 7 {
-		t.Fatalf("want empty page with TotalCount=7, got len=%d total=%d", len(out.Items), out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); len(out.Items) != 0 || total != 7 {
+		t.Fatalf("want empty page with TotalCount=7, got len=%d total=%d", len(out.Items), total)
 	}
 	if out.HasNext || out.HasPrev {
 		t.Fatalf("want HasNext=false HasPrev=false, got %v %v", out.HasNext, out.HasPrev)

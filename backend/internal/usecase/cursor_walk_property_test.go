@@ -86,8 +86,8 @@ func walkAll[T any](
 		out, batch := fetch(after)
 		ids = append(ids, batch...)
 		if w.editAfter == 0 {
-			if out.TotalCount != int64(len(w.rows)) {
-				t.Fatalf("page %d: TotalCount = %d, want %d", page, out.TotalCount, len(w.rows))
+			if total := mustCountTotal(t, out.CountTotal); total != int64(len(w.rows)) {
+				t.Fatalf("page %d: TotalCount = %d, want %d", page, total, len(w.rows))
 			}
 			if want := page*w.first < len(w.rows); out.HasNext != want {
 				t.Fatalf("page %d: HasNext = %v, want %v", page, out.HasNext, want)

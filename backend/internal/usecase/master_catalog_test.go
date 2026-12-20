@@ -18,9 +18,11 @@ import (
 
 // mockMasterCatalogRepository is a manual test double for MasterCatalogRepository.
 type mockMasterCatalogRepository struct {
-	// FindPublishedPage (the search-aware total is carried by the page method)
+	// FindPublishedPage and CountPublished
 	findPageResult []*repository.MasterCatalogItem
 	findPageTotal  int64
+	countSearch    *string
+	countCalls     int
 	findPageErr    error
 	findPageCalls  []findPublishedPageCall
 
@@ -30,7 +32,7 @@ type mockMasterCatalogRepository struct {
 	findByIDFn          func(id string) (*domain.MasterCardgroup, error)
 	findPublishedByIDFn func(id string) (*domain.MasterCardgroup, error)
 
-	// admin methods (FindPageAnyStatus carries the status-unfiltered, search-aware total)
+	// Admin methods including FindPageAnyStatus and CountAnyStatus
 	findPageAnyStatus      []*repository.MasterCatalogItem
 	findPageAnyStatusTotal int64
 	findAdminErr           error
@@ -57,14 +59,20 @@ func (m *mockMasterCatalogRepository) FindPublishedPage(
 	after *repository.MasterCatalogCursor,
 	first int,
 	search *string,
-) ([]*repository.MasterCatalogItem, int64, error) {
+) ([]*repository.MasterCatalogItem, error) {
 	m.findPageCalls = append(m.findPageCalls, findPublishedPageCall{
 		After: after, First: first, Search: search,
 	})
 	if m.findPageErr != nil {
-		return nil, 0, m.findPageErr
+		return nil, m.findPageErr
 	}
-	return m.findPageResult, m.findPageTotal, nil
+	return m.findPageResult, nil
+}
+
+func (m *mockMasterCatalogRepository) CountPublished(ctx context.Context, search *string) (int64, error) {
+	m.countSearch = search
+	m.countCalls++
+	return m.findPageTotal, nil
 }
 
 func (m *mockMasterCatalogRepository) FindPublishedByID(_ context.Context, id string) (*domain.MasterCardgroup, error) {
@@ -86,14 +94,20 @@ func (m *mockMasterCatalogRepository) FindPageAnyStatus(
 	after *repository.MasterCatalogCursor,
 	first int,
 	search *string,
-) ([]*repository.MasterCatalogItem, int64, error) {
+) ([]*repository.MasterCatalogItem, error) {
 	m.findAdminCalls = append(m.findAdminCalls, findPublishedPageCall{
 		After: after, First: first, Search: search,
 	})
 	if m.findAdminErr != nil {
-		return nil, 0, m.findAdminErr
+		return nil, m.findAdminErr
 	}
-	return m.findPageAnyStatus, m.findPageAnyStatusTotal, nil
+	return m.findPageAnyStatus, nil
+}
+
+func (m *mockMasterCatalogRepository) CountAnyStatus(ctx context.Context, search *string) (int64, error) {
+	m.countSearch = search
+	m.countCalls++
+	return m.findPageAnyStatusTotal, nil
 }
 
 func (m *mockMasterCatalogRepository) CountCards(_ context.Context, _ string) (int64, error) {
@@ -212,8 +226,8 @@ func TestListPublishedConnection_Forward_TrimsExtraRow_SetsHasNext(t *testing.T)
 	if out.HasPrev {
 		t.Fatal("want HasPrev=false (no after cursor)")
 	}
-	if out.TotalCount != 5 {
-		t.Fatalf("want TotalCount=5, got %d", out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); total != 5 {
+		t.Fatalf("want TotalCount=5, got %d", total)
 	}
 	if out.StartCur != "a" || out.EndCur != "b" {
 		t.Fatalf("want start=a end=b, got start=%s end=%s", out.StartCur, out.EndCur)
@@ -298,7 +312,7 @@ func TestListAdminConnection_AfterWithoutFirst(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// totalCount computed before short-circuit
+// Counting a zero-sized page
 // ---------------------------------------------------------------------------
 
 func TestListPublishedConnection_TotalCountOnlyRequest(t *testing.T) {
@@ -308,15 +322,13 @@ func TestListPublishedConnection_TotalCountOnlyRequest(t *testing.T) {
 	}
 	uc := NewMasterCatalogUsecase(nil, repo, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 
-	// first=0 → no rows fetched, but the page method still runs once: assemblePage
-	// always calls the fetch closure, and findCatalogPage counts before its zero-page
-	// short-circuit, so the search-aware total survives a totalCount-only request.
+	// The page method receives zero and the counter remains available.
 	out, err := uc.ListPublishedConnection(authedCtx("u1"), MasterCatalogConnectionInput{First: intPtr(0)})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out.TotalCount != 42 {
-		t.Fatalf("want TotalCount=42 even for empty page, got %d", out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); total != 42 {
+		t.Fatalf("want TotalCount=42 even for empty page, got %d", total)
 	}
 	if len(repo.findPageCalls) != 1 {
 		t.Fatalf("want FindPublishedPage invoked once, got %d", len(repo.findPageCalls))
@@ -363,16 +375,20 @@ func TestListPublishedConnection_SearchNormalizedToNil(t *testing.T) {
 	uc := NewMasterCatalogUsecase(nil, repo, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 
 	blank := "   "
-	_, err := uc.ListPublishedConnection(authedCtx("u1"), MasterCatalogConnectionInput{
+	out, err := uc.ListPublishedConnection(authedCtx("u1"), MasterCatalogConnectionInput{
 		First:  intPtr(5),
 		Search: &blank,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	require.Zero(t, repo.countCalls)
+	mustCountTotal(t, out.CountTotal)
+	require.Equal(t, 1, repo.countCalls)
 	if got := repo.findPageCalls[0].Search; got != nil {
 		t.Fatalf("whitespace-only search must normalize to nil for page, got %q", *got)
 	}
+	require.Equal(t, repo.findPageCalls[0].Search, repo.countSearch)
 }
 
 func TestListPublishedConnection_SearchTrimmed(t *testing.T) {
@@ -381,16 +397,20 @@ func TestListPublishedConnection_SearchTrimmed(t *testing.T) {
 	uc := NewMasterCatalogUsecase(nil, repo, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 
 	raw := "  hello  "
-	_, err := uc.ListPublishedConnection(authedCtx("u1"), MasterCatalogConnectionInput{
+	out, err := uc.ListPublishedConnection(authedCtx("u1"), MasterCatalogConnectionInput{
 		First:  intPtr(5),
 		Search: &raw,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	require.Zero(t, repo.countCalls)
+	mustCountTotal(t, out.CountTotal)
+	require.Equal(t, 1, repo.countCalls)
 	if got := repo.findPageCalls[0].Search; got == nil || *got != "hello" {
 		t.Fatalf("page search must be trimmed to %q, got %v", "hello", got)
 	}
+	require.Equal(t, repo.findPageCalls[0].Search, repo.countSearch)
 }
 
 func TestListAdminConnection_SearchNormalizedToNil(t *testing.T) {
@@ -399,16 +419,20 @@ func TestListAdminConnection_SearchNormalizedToNil(t *testing.T) {
 	uc := NewMasterCatalogUsecase(nil, repo, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 
 	blank := "   "
-	_, err := uc.ListAdminConnection(authedCtx("admin1"), MasterCatalogConnectionInput{
+	out, err := uc.ListAdminConnection(authedCtx("admin1"), MasterCatalogConnectionInput{
 		First:  intPtr(5),
 		Search: &blank,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	require.Zero(t, repo.countCalls)
+	mustCountTotal(t, out.CountTotal)
+	require.Equal(t, 1, repo.countCalls)
 	if got := repo.findAdminCalls[0].Search; got != nil {
 		t.Fatalf("whitespace-only search must normalize to nil for admin page, got %q", *got)
 	}
+	require.Equal(t, repo.findAdminCalls[0].Search, repo.countSearch)
 }
 
 func TestListAdminConnection_SearchTrimmed(t *testing.T) {
@@ -417,16 +441,20 @@ func TestListAdminConnection_SearchTrimmed(t *testing.T) {
 	uc := NewMasterCatalogUsecase(nil, repo, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 
 	raw := "  hello  "
-	_, err := uc.ListAdminConnection(authedCtx("admin1"), MasterCatalogConnectionInput{
+	out, err := uc.ListAdminConnection(authedCtx("admin1"), MasterCatalogConnectionInput{
 		First:  intPtr(5),
 		Search: &raw,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	require.Zero(t, repo.countCalls)
+	mustCountTotal(t, out.CountTotal)
+	require.Equal(t, 1, repo.countCalls)
 	if got := repo.findAdminCalls[0].Search; got == nil || *got != "hello" {
 		t.Fatalf("admin page search must be trimmed to %q, got %v", "hello", got)
 	}
+	require.Equal(t, repo.findAdminCalls[0].Search, repo.countSearch)
 }
 
 // ---------------------------------------------------------------------------

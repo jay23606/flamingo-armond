@@ -22,15 +22,9 @@ type CardCursor struct {
 	ID string
 }
 
-func (r *cardRepo) FindPageByCardgroup(
-	ctx context.Context,
-	cardgroupID string,
-	after *CardCursor,
-	first int,
-	search *string,
-) ([]*domain.Card, int64, error) {
-	// Base query scoped to the cardgroup.
-	base := r.db.WithContext(ctx).Model(&gormCard{}).Where("cards.cardgroup_id = ?", cardgroupID)
+// cardsInGroup keeps page and count filters together so totalCount matches the rows a caller can walk.
+func cardsInGroup(db *gorm.DB, cardgroupID string, search *string) *gorm.DB {
+	base := db.Model(&gormCard{}).Where("cards.cardgroup_id = ?", cardgroupID)
 
 	// searchLikePattern trims, escapes LIKE metacharacters, and drops the
 	// predicate when search is nil or blank, keeping blank-search handling
@@ -38,14 +32,30 @@ func (r *cardRepo) FindPageByCardgroup(
 	if pattern, ok := searchLikePattern(search); ok {
 		base = base.Where("(cards.front ILIKE ? OR cards.back ILIKE ?)", pattern, pattern)
 	}
+	return base
+}
 
+func (r *cardRepo) CountByCardgroup(ctx context.Context, cardgroupID string, search *string) (int64, error) {
+	page := pageQuery[gormCard, *domain.Card]{
+		count: cardsInGroup(r.db.WithContext(ctx), cardgroupID, search),
+		wrap:  pageQueryWrap{count: "repository: count cards by cardgroup"},
+	}
+	return page.total()
+}
+
+func (r *cardRepo) FindPageByCardgroup(
+	ctx context.Context,
+	cardgroupID string,
+	after *CardCursor,
+	first int,
+	search *string,
+) ([]*domain.Card, error) {
 	var afterID *string
 	if after != nil {
 		afterID = &after.ID
 	}
 	page := pageQuery[gormCard, *domain.Card]{
-		count:   base.Session(&gorm.Session{}),
-		rows:    base.Session(&gorm.Session{}),
+		rows:    cardsInGroup(r.db.WithContext(ctx), cardgroupID, search),
 		order:   CardPageOrder,
 		spec:    cardCursorSpec(),
 		afterID: afterID,
@@ -53,12 +63,11 @@ func (r *cardRepo) FindPageByCardgroup(
 			return cardToDomain(row), nil
 		},
 		wrap: pageQueryWrap{
-			count:  "repository: count cards by cardgroup",
 			cursor: "repository: build cursor where",
 			find:   "repository: find page by cardgroup",
 		},
 	}
-	return page.run(first)
+	return page.window(first)
 }
 
 func cardCursorSpec() cursorSpec {

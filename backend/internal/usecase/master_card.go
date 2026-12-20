@@ -78,7 +78,8 @@ type masterCardRepoForMasterCard interface {
 		after *repository.MasterCardCursor,
 		first int,
 		search *string,
-	) (cards []*domain.MasterCard, totalCount int64, err error)
+	) ([]*domain.MasterCard, error)
+	CountByMasterCardgroup(ctx context.Context, masterCardgroupID string, search *string) (int64, error)
 	FindByID(ctx context.Context, id string) (*domain.MasterCard, error)
 }
 
@@ -376,10 +377,7 @@ func (u *masterCardUsecase) ImportMasterCards(ctx context.Context, in ImportMast
 // ListMasterCards paginates a master deck's cards using Relay-style
 // forward-only (first/after) cursors. Admin-only. An `after` without a positive
 // `first` is rejected with BAD_USER_INPUT before any repository
-// access. totalCount is the search-aware count returned by
-// FindPageByMasterCardgroup (its internal COUNT(*) applies the active search
-// filter); the repository computes it before the first==0
-// short-circuit so a totalCount-only request still observes the real count.
+// access. CountTotal counts matching cards on demand, even for an empty page.
 func (u *masterCardUsecase) ListMasterCards(
 	ctx context.Context, in MasterCardConnectionInput,
 ) (*Connection[*domain.MasterCard], error) {
@@ -393,8 +391,7 @@ func (u *masterCardUsecase) ListMasterCards(
 // authenticated caller (no admin gate). The body from the page assembly onward
 // mirrors ListMasterCards; only the gate differs — the admin gate is replaced by
 // an authentication check plus the catalog-visibility gate (published AND
-// non-empty). totalCount is the search-aware count the shared listing core
-// returns through buildConnection (same as the admin path).
+// non-empty). The same gate protects the deferred count.
 func (u *masterCardUsecase) ListPublicMasterCards(
 	ctx context.Context, in MasterCardConnectionInput,
 ) (*Connection[*domain.MasterCard], error) {
@@ -449,14 +446,20 @@ func (u *masterCardUsecase) listMasterCardsCore(
 			}
 			return card.ID, masterCardOrderKey(card), true
 		},
-	}, func(want int) ([]*domain.MasterCard, int64, error) {
-		rows, t, e := u.masterCardRepo.FindPageByMasterCardgroup(
+	}, func(want int) ([]*domain.MasterCard, error) {
+		rows, e := u.masterCardRepo.FindPageByMasterCardgroup(
 			ctx, in.MasterCardgroupID, after, want, search,
 		)
 		if e != nil {
-			return nil, 0, wrapInfraErr(e, opPrefix+": find page")
+			return nil, wrapInfraErr(e, opPrefix+": find page")
 		}
-		return rows, t, nil
+		return rows, nil
+	}, func(ctx context.Context) (int64, error) {
+		total, err := u.masterCardRepo.CountByMasterCardgroup(ctx, in.MasterCardgroupID, search)
+		if err != nil {
+			return 0, wrapInfraErr(err, opPrefix+": count")
+		}
+		return total, nil
 	})
 }
 

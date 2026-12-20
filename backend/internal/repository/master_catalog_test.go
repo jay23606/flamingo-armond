@@ -1,10 +1,8 @@
 package repository_test
 
 // Integration tests for the published master-catalog read path
-// (FindPublishedPage / FindPublishedByID). FindPublishedPage carries the
-// search-aware total as its second return value, so there is no separate count
-// method. They run against the shared testcontainers Postgres provisioned by
-// TestMain in user_test.go.
+// (FindPublishedPage, CountPublished and FindPublishedByID) use the shared
+// PostgreSQL instance provisioned by TestMain in user_test.go.
 //
 // Shared helpers reused from master_cardgroup_test.go:
 //   - newMasterCardgroupMinimal
@@ -122,7 +120,9 @@ func TestCatalogVisibility_SQLMatchesDomainRule(t *testing.T) {
 				if visible {
 					wantIDs = append(wantIDs, m.ID)
 				}
-				page, total, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, &name)
+				page, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, &name)
+				require.NoError(t, err)
+				total, err := repo.CountPublished(ctx, &name)
 				require.NoError(t, err)
 				require.Equal(t, wantIDs, catalogIDs(page))
 				require.Equal(t, int64(len(wantIDs)), total)
@@ -167,7 +167,7 @@ func TestMasterCardgroupRepository_FindPublishedPage_DraftNeverLeaks(t *testing.
 	pub := insertCatalogVisibleMCG(t, ctx, "Pub "+base, 1)
 	draft := insertDraftMCG(t, ctx, "Draft "+base)
 
-	page, _, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, nil)
+	page, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, nil)
 	require.NoError(t, err)
 
 	ours := filterCatalogByIDs(page, []string{pub.ID, draft.ID})
@@ -190,7 +190,7 @@ func TestMasterCardgroupRepository_FindPublishedPage_CardCount(t *testing.T) {
 	insertMasterCards(t, ctx, threeCards.ID, 3)
 	oneCard := insertCatalogVisibleMCG(t, ctx, "OneCard "+base, 2)
 
-	page, _, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, nil)
+	page, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, nil)
 	require.NoError(t, err)
 
 	ours := filterCatalogByIDs(page, []string{threeCards.ID, oneCard.ID})
@@ -226,7 +226,9 @@ func TestMasterCardgroupRepository_FindPublishedPage_EmptyDeckExcludedFromPageAn
 	// The shared base UUID suffix isolates this test's two rows from the other
 	// tests running against the same database.
 	search := base
-	page, total, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, &search)
+	page, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, &search)
+	require.NoError(t, err)
+	total, err := repo.CountPublished(ctx, &search)
 	require.NoError(t, err)
 
 	require.Equal(t, []string{withCards.ID}, catalogIDs(page),
@@ -240,7 +242,9 @@ func TestMasterCardgroupRepository_FindPublishedPage_EmptyDeckExcludedFromPageAn
 	// a read-side predicate, so there is no stale write-side state to repair.
 	insertMasterCards(t, ctx, empty.ID, 1)
 
-	page, total, err = repo.FindPublishedPage(ctx, nil, repository.PageCap, &search)
+	page, err = repo.FindPublishedPage(ctx, nil, repository.PageCap, &search)
+	require.NoError(t, err)
+	total, err = repo.CountPublished(ctx, &search)
 	require.NoError(t, err)
 	require.Equal(t, []string{withCards.ID, empty.ID}, catalogIDs(page),
 		"restoring a card makes the deck visible again (self-healing)")
@@ -249,7 +253,7 @@ func TestMasterCardgroupRepository_FindPublishedPage_EmptyDeckExcludedFromPageAn
 }
 
 // ---------------------------------------------------------------------------
-// FindPublishedPage total: excludes drafts, applies the search filter
+// CountPublished: excludes drafts, applies the search filter
 // ---------------------------------------------------------------------------
 
 func TestMasterCardgroupRepository_FindPublishedPage_TotalExcludesDraft(t *testing.T) {
@@ -263,7 +267,9 @@ func TestMasterCardgroupRepository_FindPublishedPage_TotalExcludesDraft(t *testi
 
 	// A name search isolates this test's rows from the shared DB.
 	search := "CountPub " + base
-	_, total, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, &search)
+	_, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, &search)
+	require.NoError(t, err)
+	total, err := repo.CountPublished(ctx, &search)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total, "only the published row matching the search counts")
 }
@@ -406,12 +412,12 @@ func TestMasterCardgroupRepository_FindPublishedPage_Forward(t *testing.T) {
 	// the shared parallel DB — every name ends with " "+base. Without it, a
 	// no-cursor first=N query returns the globally-lowest sort_order rows, which
 	// other parallel tests' published rows can occupy (the same isolation pattern
-	// used by the FindPublishedPage total test above).
+	// used by the CountPublished test above).
 	search := base
 
 	// Forward page 1: first=2, no cursor. The two lowest sort_order rows of the
 	// isolated set come back in order: [m1, m2].
-	fwd1, _, err := repo.FindPublishedPage(ctx, nil, 2, &search)
+	fwd1, err := repo.FindPublishedPage(ctx, nil, 2, &search)
 	require.NoError(t, err)
 	ours1 := filterCatalogByIDs(fwd1, ourIDs)
 	require.Equal(t, []string{m1.ID, m2.ID}, catalogIDs(ours1),
@@ -419,7 +425,7 @@ func TestMasterCardgroupRepository_FindPublishedPage_Forward(t *testing.T) {
 
 	// Forward from m1: cursor after m1 → [m2, m3].
 	afterM1 := &repository.MasterCatalogCursor{ID: m1.ID, SortOrder: &m1.SortOrder}
-	fwd2, _, err := repo.FindPublishedPage(ctx, afterM1, repository.PageCap, &search)
+	fwd2, err := repo.FindPublishedPage(ctx, afterM1, repository.PageCap, &search)
 	require.NoError(t, err)
 	ours2 := filterCatalogByIDs(fwd2, ourIDs)
 	require.Equal(t, []string{m2.ID, m3.ID}, catalogIDs(ours2),
@@ -439,7 +445,7 @@ func TestMasterCardgroupRepository_FindPublishedPage_MissingCursorColumn(t *test
 	// would emit a wrong-but-valid predicate and skip rows; the repository must
 	// surface this caller bug as an error instead.
 	badCursor := &repository.MasterCatalogCursor{ID: uuid.NewString()} // SortOrder == nil
-	_, _, err := repo.FindPublishedPage(ctx, badCursor, 10, nil)
+	_, err := repo.FindPublishedPage(ctx, badCursor, 10, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "cursor missing sort_order column")
 }
@@ -462,7 +468,9 @@ func TestMasterCardgroupRepository_SearchEscapesLikeMetacharacters(t *testing.T)
 	b := insertCatalogVisibleMCG(t, ctx, "pct50x"+base, 2)
 
 	search := "50%" + base
-	page, total, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, &search)
+	page, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, &search)
+	require.NoError(t, err)
+	total, err := repo.CountPublished(ctx, &search)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total,
 		"literal '%' search counts only the deck whose name contains '50%'+base")

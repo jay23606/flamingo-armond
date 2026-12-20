@@ -131,7 +131,8 @@ type MasterCardRepository interface {
 		after *MasterCardCursor,
 		first int,
 		search *string,
-	) (cards []*domain.MasterCard, totalCount int64, err error)
+	) ([]*domain.MasterCard, error)
+	CountByMasterCardgroup(ctx context.Context, masterCardgroupID string, search *string) (int64, error)
 	Create(ctx context.Context, c *domain.MasterCard) error
 	UpsertManyTx(ctx context.Context, tx *gorm.DB, cards []*domain.MasterCard) (UpsertManyTxResult, error)
 	ListFrontsByMasterCardgroupTx(ctx context.Context, tx *gorm.DB, masterCardgroupID string) ([]string, error)
@@ -193,19 +194,9 @@ func (r *masterCardRepo) FindByID(ctx context.Context, id string) (*domain.Maste
 	return masterCardToDomain(row), nil
 }
 
-// FindPageByMasterCardgroup paginates the master cards of a single group with
-// Relay-style cursors. The window is ordered by (position ASC, id ASC), so the
-// ordering is always total. totalCount comes from a separate COUNT(*) scoped to
-// the group and the optional search filter.
-func (r *masterCardRepo) FindPageByMasterCardgroup(
-	ctx context.Context,
-	masterCardgroupID string,
-	after *MasterCardCursor,
-	first int,
-	search *string,
-) ([]*domain.MasterCard, int64, error) {
-	// Base query scoped to the master cardgroup.
-	base := r.db.WithContext(ctx).Model(&gormMasterCard{}).Where("master_cards.master_cardgroup_id = ?", masterCardgroupID)
+// masterCardsInGroup keeps page and count filters together so totalCount matches the rows a caller can walk.
+func masterCardsInGroup(db *gorm.DB, masterCardgroupID string, search *string) *gorm.DB {
+	base := db.Model(&gormMasterCard{}).Where("master_cards.master_cardgroup_id = ?", masterCardgroupID)
 
 	// searchLikePattern trims, escapes LIKE metacharacters, and drops the
 	// predicate when search is nil or blank, keeping blank-search handling
@@ -215,14 +206,33 @@ func (r *masterCardRepo) FindPageByMasterCardgroup(
 	if pattern, ok := searchLikePattern(search); ok {
 		base = base.Where("(master_cards.front ILIKE ? OR master_cards.back ILIKE ?)", pattern, pattern)
 	}
+	return base
+}
 
+func (r *masterCardRepo) CountByMasterCardgroup(ctx context.Context, masterCardgroupID string, search *string) (int64, error) {
+	page := pageQuery[gormMasterCard, *domain.MasterCard]{
+		count: masterCardsInGroup(r.db.WithContext(ctx), masterCardgroupID, search),
+		wrap:  pageQueryWrap{count: "repository: master card: count page by master cardgroup"},
+	}
+	return page.total()
+}
+
+// FindPageByMasterCardgroup paginates the master cards of a single group with
+// Relay-style cursors. The window is ordered by (position ASC, id ASC), so the
+// ordering is always total. CountByMasterCardgroup uses the same search filter.
+func (r *masterCardRepo) FindPageByMasterCardgroup(
+	ctx context.Context,
+	masterCardgroupID string,
+	after *MasterCardCursor,
+	first int,
+	search *string,
+) ([]*domain.MasterCard, error) {
 	var afterID *string
 	if after != nil {
 		afterID = &after.ID
 	}
 	page := pageQuery[gormMasterCard, *domain.MasterCard]{
-		count:   base.Session(&gorm.Session{}),
-		rows:    base.Session(&gorm.Session{}),
+		rows:    masterCardsInGroup(r.db.WithContext(ctx), masterCardgroupID, search),
 		order:   MasterCardPageOrder,
 		spec:    masterCardCursorSpec(after),
 		afterID: afterID,
@@ -230,12 +240,11 @@ func (r *masterCardRepo) FindPageByMasterCardgroup(
 			return masterCardToDomain(row), nil
 		},
 		wrap: pageQueryWrap{
-			count:  "repository: master card: count page by master cardgroup",
 			cursor: "repository: master card: build cursor where",
 			find:   "repository: master card: find page by master cardgroup",
 		},
 	}
-	return page.run(first)
+	return page.window(first)
 }
 
 // masterCardCursorSpec describes the master-card aggregate's cursor geometry:

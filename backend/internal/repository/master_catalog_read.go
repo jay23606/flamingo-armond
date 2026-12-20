@@ -88,6 +88,34 @@ func masterCatalogCursorFieldValue(c *MasterCatalogCursor) (any, error) {
 	return nil, eris.New("repository: master cardgroup: cursor missing sort_order column")
 }
 
+// catalogMatching keeps totalCount aligned with walkable rows across both table aliases.
+func catalogMatching(db *gorm.DB, alias string, publishedOnly bool, search *string) *gorm.DB {
+	if publishedOnly {
+		db = whereCatalogVisible(db, alias)
+	}
+	if pattern, ok := searchLikePattern(search); ok {
+		db = db.Where(alias+".name ILIKE ?", pattern)
+	}
+	return db
+}
+
+func (r *masterCardgroupRepo) CountPublished(ctx context.Context, search *string) (int64, error) {
+	return r.countCatalog(ctx, true, search)
+}
+
+func (r *masterCardgroupRepo) CountAnyStatus(ctx context.Context, search *string) (int64, error) {
+	return r.countCatalog(ctx, false, search)
+}
+
+func (r *masterCardgroupRepo) countCatalog(ctx context.Context, publishedOnly bool, search *string) (int64, error) {
+	db := r.db.WithContext(ctx).Model(&gormMasterCardgroup{})
+	page := pageQuery[gormMasterCatalogRow, *MasterCatalogItem]{
+		count: catalogMatching(db, "master_cardgroups", publishedOnly, search),
+		wrap:  pageQueryWrap{count: "repository: master cardgroup: count catalog page"},
+	}
+	return page.total()
+}
+
 // findCatalogPage paginates the public and admin catalog lists. When
 // publishedOnly is set, its read filters mirror
 // domain.MasterCardgroup.IsCatalogVisible.
@@ -97,34 +125,17 @@ func (r *masterCardgroupRepo) findCatalogPage(
 	first int,
 	search *string,
 	publishedOnly bool,
-) ([]*MasterCatalogItem, int64, error) {
-	// Every predicate added here must be added to the page query below and
-	// vice versa, or totalCount drifts permanently away from the rows the
-	// caller can actually page through.
-	countQ := r.db.WithContext(ctx).Model(&gormMasterCardgroup{})
-	if publishedOnly {
-		countQ = whereCatalogVisible(countQ, "master_cardgroups")
-	}
-	if pattern, ok := searchLikePattern(search); ok {
-		countQ = countQ.Where("name ILIKE ?", pattern)
-	}
-
+) ([]*MasterCatalogItem, error) {
 	q := r.db.WithContext(ctx).
 		Table("master_cardgroups AS mcg").
 		Select("mcg.*, (SELECT COUNT(*) FROM master_cards mc WHERE mc.master_cardgroup_id = mcg.id) AS card_count")
-	if publishedOnly {
-		q = whereCatalogVisible(q, "mcg")
-	}
-	if pattern, ok := searchLikePattern(search); ok {
-		q = q.Where("mcg.name ILIKE ?", pattern)
-	}
+	q = catalogMatching(q, "mcg", publishedOnly, search)
 
 	var afterID *string
 	if after != nil {
 		afterID = &after.ID
 	}
 	page := pageQuery[gormMasterCatalogRow, *MasterCatalogItem]{
-		count:   countQ,
 		rows:    q,
 		order:   MasterCatalogPageOrder,
 		spec:    masterCatalogCursorSpec(after),
@@ -137,12 +148,11 @@ func (r *masterCardgroupRepo) findCatalogPage(
 			return &MasterCatalogItem{Cardgroup: cg, CardCount: row.CardCount}, nil
 		},
 		wrap: pageQueryWrap{
-			count:  "repository: master cardgroup: count catalog page",
 			cursor: "repository: master cardgroup: build catalog cursor where",
 			find:   "repository: master cardgroup: find catalog page",
 		},
 	}
-	return page.run(first)
+	return page.window(first)
 }
 
 // FindPublishedPage returns the cursor-paginated published catalog list (drafts
@@ -153,7 +163,7 @@ func (r *masterCardgroupRepo) FindPublishedPage(
 	after *MasterCatalogCursor,
 	first int,
 	search *string,
-) ([]*MasterCatalogItem, int64, error) {
+) ([]*MasterCatalogItem, error) {
 	return r.findCatalogPage(ctx, after, first, search, true)
 }
 
@@ -166,6 +176,6 @@ func (r *masterCardgroupRepo) FindPageAnyStatus(
 	after *MasterCatalogCursor,
 	first int,
 	search *string,
-) ([]*MasterCatalogItem, int64, error) {
+) ([]*MasterCatalogItem, error) {
 	return r.findCatalogPage(ctx, after, first, search, false)
 }

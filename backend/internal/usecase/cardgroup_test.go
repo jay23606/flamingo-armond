@@ -60,9 +60,7 @@ type mockCardgroupRepository struct {
 	deleteErr    error
 	deleteCalled bool
 
-	// FindPageByOwner / CountByOwnerTx — used by pagination and quota tests.
-	// findPageTotal is the filtered totalCount FindPageByOwner returns
-	// alongside the page rows (the connection path reads its total from here).
+	// findPageTotal backs CountByOwnerMatching for listing tests.
 	// countResult/countErr back CountByOwnerTx (the quota check on Create).
 	findPageResult []*domain.Cardgroup
 	findPageTotal  int64
@@ -127,22 +125,24 @@ func (m *mockCardgroupRepository) Delete(_ context.Context, _ string) error {
 	return m.deleteErr
 }
 
-// FindPageByOwner returns findPageResult/findPageTotal/findPageErr when set;
-// otherwise nil/0/nil. Each call is captured in findPageCalls so tests can
-// assert on the arguments the usecase forwarded (e.g. first+1, search).
+// FindPageByOwner records the page size and filter forwarded by the usecase.
 func (m *mockCardgroupRepository) FindPageByOwner(
 	_ context.Context,
 	ownerID string,
 	_ *repository.CardgroupCursor,
 	first int,
 	search *string,
-) ([]*domain.Cardgroup, int64, error) {
+) ([]*domain.Cardgroup, error) {
 	m.findPageCalls = append(m.findPageCalls, findPageByOwnerCall{
 		OwnerID: ownerID,
 		First:   first,
 		Search:  search,
 	})
-	return m.findPageResult, m.findPageTotal, m.findPageErr
+	return m.findPageResult, m.findPageErr
+}
+
+func (m *mockCardgroupRepository) CountByOwnerMatching(ctx context.Context, ownerID string, search *string) (int64, error) {
+	return m.findPageTotal, nil
 }
 
 // CountByOwnerTx returns countResult/countErr when set; otherwise 0, nil.
@@ -904,8 +904,6 @@ func TestCardgroupUC_Connection_FirstPage(t *testing.T) {
 		// The third row is the "+1" the usecase requests to detect hasNextPage.
 		{ID: "cg3", OwnerID: "user-1", Name: "Gamma"},
 	}
-	// The mock returns all 3 rows (simulating repo returning first+1=3 rows)
-	// plus the filtered total FindPageByOwner now carries.
 	repo := &mockCardgroupRepository{
 		findPageResult: cgs,
 		findPageTotal:  3,
@@ -920,8 +918,8 @@ func TestCardgroupUC_Connection_FirstPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if out.TotalCount != 3 {
-		t.Fatalf("TotalCount = %d, want 3", out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); total != 3 {
+		t.Fatalf("TotalCount = %d, want 3", total)
 	}
 	if len(out.Items) != 2 {
 		t.Fatalf("len(Items) = %d, want 2 (trailing row trimmed)", len(out.Items))
@@ -946,8 +944,6 @@ func TestCardgroupUC_Connection_Search(t *testing.T) {
 	t.Parallel()
 
 	// Only "apple" matches the search; "banana" is absent from the page result.
-	// findPageTotal is the filtered count FindPageByOwner returns, so the
-	// connection's totalCount reflects the search rather than the owner total.
 	matched := []*domain.Cardgroup{
 		{ID: "cg1", OwnerID: "user-1", Name: "apple"},
 	}
@@ -970,8 +966,8 @@ func TestCardgroupUC_Connection_Search(t *testing.T) {
 	require.Len(t, repo.findPageCalls, 1)
 	require.NotNil(t, repo.findPageCalls[0].Search)
 	require.Equal(t, "app", *repo.findPageCalls[0].Search)
-	if out.TotalCount != 1 {
-		t.Fatalf("TotalCount = %d, want 1", out.TotalCount)
+	if total := mustCountTotal(t, out.CountTotal); total != 1 {
+		t.Fatalf("TotalCount = %d, want 1", total)
 	}
 	if len(out.Items) != 1 {
 		t.Fatalf("len(Items) = %d, want 1", len(out.Items))

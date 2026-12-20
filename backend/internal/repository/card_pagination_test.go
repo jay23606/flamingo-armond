@@ -34,31 +34,37 @@ func TestCardRepository_FindPageByCardgroup_ForwardByID(t *testing.T) {
 	// Sort the inserted cards by their UUID so we know what "id ASC" returns.
 	sorted := sortByID(cards)
 
-	got, total, err := repo.FindPageByCardgroup(
+	got, err := repo.FindPageByCardgroup(
 		ctx, string(cg.ID), nil, 2, nil,
 	)
+	require.NoError(t, err)
+	total, err := repo.CountByCardgroup(ctx, string(cg.ID), nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(5), total)
 	require.Len(t, got, 2)
 	require.Equal(t, sorted[0].ID, got[0].ID)
 	require.Equal(t, sorted[1].ID, got[1].ID)
 
-	got, total, err = repo.FindPageByCardgroup(
+	got, err = repo.FindPageByCardgroup(
 		ctx, string(cg.ID),
 		&repository.CardCursor{ID: sorted[1].ID},
 		2, nil,
 	)
+	require.NoError(t, err)
+	total, err = repo.CountByCardgroup(ctx, string(cg.ID), nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(5), total)
 	require.Len(t, got, 2)
 	require.Equal(t, sorted[2].ID, got[0].ID)
 	require.Equal(t, sorted[3].ID, got[1].ID)
 
-	got, total, err = repo.FindPageByCardgroup(
+	got, err = repo.FindPageByCardgroup(
 		ctx, string(cg.ID),
 		&repository.CardCursor{ID: sorted[3].ID},
 		2, nil,
 	)
+	require.NoError(t, err)
+	total, err = repo.CountByCardgroup(ctx, string(cg.ID), nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(5), total)
 	require.Len(t, got, 1)
@@ -72,9 +78,11 @@ func TestCardRepository_FindPageByCardgroup_EmptyGroup(t *testing.T) {
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
 
-	got, total, err := repo.FindPageByCardgroup(
+	got, err := repo.FindPageByCardgroup(
 		ctx, string(cg.ID), nil, 10, nil,
 	)
+	require.NoError(t, err)
+	total, err := repo.CountByCardgroup(ctx, string(cg.ID), nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(0), total)
 	require.NotNil(t, got)
@@ -90,9 +98,11 @@ func TestCardRepository_FindPageByCardgroup_SinglePage(t *testing.T) {
 
 	insertCards(t, ctx, repo, cg.ID, 3)
 
-	got, total, err := repo.FindPageByCardgroup(
+	got, err := repo.FindPageByCardgroup(
 		ctx, string(cg.ID), nil, 10, nil,
 	)
+	require.NoError(t, err)
+	total, err := repo.CountByCardgroup(ctx, string(cg.ID), nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), total)
 	require.Len(t, got, 3)
@@ -109,22 +119,24 @@ func TestCardRepository_FindPageByCardgroup_TotalCountIsScopedToCardgroup(t *tes
 	insertCards(t, ctx, repo, cg1.ID, 3)
 	insertCards(t, ctx, repo, cg2.ID, 5)
 
-	_, total, err := repo.FindPageByCardgroup(
+	_, err := repo.FindPageByCardgroup(
 		ctx, string(cg1.ID), nil, 10, nil,
 	)
 	require.NoError(t, err)
+	total, err := repo.CountByCardgroup(ctx, string(cg1.ID), nil)
+	require.NoError(t, err)
 	require.Equal(t, int64(3), total)
 
-	_, total, err = repo.FindPageByCardgroup(
+	_, err = repo.FindPageByCardgroup(
 		ctx, string(cg2.ID), nil, 10, nil,
 	)
+	require.NoError(t, err)
+	total, err = repo.CountByCardgroup(ctx, string(cg2.ID), nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(5), total)
 }
 
-// TestCardRepository_FindPageByCardgroup_ZeroPageReturnsTotal verifies the C2
-// fix: first=0 short-circuits the row fetch but still returns the
-// real totalCount from the separate COUNT(*) query.
+// A zero-sized window skips rows while a separate count still sees every match.
 func TestCardRepository_FindPageByCardgroup_ZeroPageReturnsTotal(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -134,9 +146,11 @@ func TestCardRepository_FindPageByCardgroup_ZeroPageReturnsTotal(t *testing.T) {
 
 	insertCards(t, ctx, repo, cg.ID, 5)
 
-	cards, total, err := repo.FindPageByCardgroup(
+	cards, err := repo.FindPageByCardgroup(
 		ctx, string(cg.ID), nil, 0, nil,
 	)
+	require.NoError(t, err)
+	total, err := repo.CountByCardgroup(ctx, string(cg.ID), nil)
 	require.NoError(t, err)
 	// No rows requested, but the slice must be non-nil and empty.
 	require.NotNil(t, cards)
@@ -176,13 +190,15 @@ func TestCardRepo_FindPageByCardgroup_Search_WithAfter(t *testing.T) {
 	search := "apple"
 
 	// --- Page 1 ---
-	page1, total1, err := repo.FindPageByCardgroup(
+	page1, err := repo.FindPageByCardgroup(
 		ctx, string(cg.ID), nil,
 		// Request 2+1 (the +1 trick) so the usecase can detect hasNextPage.
 		3,
 
 		&search,
 	)
+	require.NoError(t, err)
+	total1, err := repo.CountByCardgroup(ctx, string(cg.ID), &search)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), total1, "totalCount must count only matching cards")
 	require.Len(t, page1, 3)
@@ -206,12 +222,14 @@ func TestCardRepo_FindPageByCardgroup_Search_WithAfter(t *testing.T) {
 	}
 
 	// --- Page 2 ---
-	page2, total2, err := repo.FindPageByCardgroup(
+	page2, err := repo.FindPageByCardgroup(
 		ctx, string(cg.ID), cursor,
 		3,
 
 		&search,
 	)
+	require.NoError(t, err)
+	total2, err := repo.CountByCardgroup(ctx, string(cg.ID), &search)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), total2, "totalCount must still be 3 on page 2")
 	require.Len(t, page2, 1, "page 2 must return exactly 1 matching card")
@@ -241,10 +259,12 @@ func TestCardRepo_FindPageByCardgroup_EmptySearchTreatedAsNil(t *testing.T) {
 	insertCards(t, ctx, repo, cg.ID, 3)
 
 	whitespace := "   "
-	got, total, err := repo.FindPageByCardgroup(
+	got, err := repo.FindPageByCardgroup(
 		ctx, string(cg.ID), nil, 100,
 		&whitespace,
 	)
+	require.NoError(t, err)
+	total, err := repo.CountByCardgroup(ctx, string(cg.ID), &whitespace)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), total,
 		"all-whitespace search must NOT filter totalCount (treated as no search)")

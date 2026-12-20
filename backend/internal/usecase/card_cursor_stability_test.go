@@ -22,14 +22,12 @@ func (r *cardWalkRepo) FindByID(context.Context, string) (*domain.Card, error) {
 
 func (r *cardWalkRepo) FindPageByCardgroup(
 	_ context.Context, cardgroupID string, after *repository.CardCursor, first int, _ *string,
-) ([]*domain.Card, int64, error) {
+) ([]*domain.Card, error) {
 	var rows []*domain.Card
-	var total int64
 	for _, c := range r.cards {
 		if !c.BelongsToCardgroup(domain.CardgroupID(cardgroupID)) {
 			continue
 		}
-		total++
 		if after == nil || c.ID > after.ID {
 			rows = append(rows, c)
 		}
@@ -38,7 +36,17 @@ func (r *cardWalkRepo) FindPageByCardgroup(
 	if len(rows) > first {
 		rows = rows[:first]
 	}
-	return rows, total, nil
+	return rows, nil
+}
+
+func (r *cardWalkRepo) CountByCardgroup(ctx context.Context, cardgroupID string, search *string) (int64, error) {
+	var total int64
+	for _, c := range r.cards {
+		if c.BelongsToCardgroup(domain.CardgroupID(cardgroupID)) {
+			total++
+		}
+	}
+	return total, nil
 }
 
 func newCardWalkFixture() *cardWalkRepo {

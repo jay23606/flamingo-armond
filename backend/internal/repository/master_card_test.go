@@ -669,9 +669,11 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_ForwardByPosition(t *tes
 	cards := insertMasterCardsSeq(t, ctx, repo, mcg.ID, "MCPage-ForwardPos", 5)
 
 	// Page 1: first=2, no cursor → positions 0, 1.
-	got, total, err := repo.FindPageByMasterCardgroup(
+	got, err := repo.FindPageByMasterCardgroup(
 		ctx, mcg.ID, nil, 2, nil,
 	)
+	require.NoError(t, err)
+	total, err := repo.CountByMasterCardgroup(ctx, mcg.ID, nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(5), total)
 	require.Len(t, got, 2)
@@ -680,11 +682,13 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_ForwardByPosition(t *tes
 
 	// Page 2: after the position-1 cursor → positions 2, 3.
 	pos1 := cards[1].Position
-	got, total, err = repo.FindPageByMasterCardgroup(
+	got, err = repo.FindPageByMasterCardgroup(
 		ctx, mcg.ID,
 		&repository.MasterCardCursor{ID: cards[1].ID, Position: &pos1},
 		2, nil,
 	)
+	require.NoError(t, err)
+	total, err = repo.CountByMasterCardgroup(ctx, mcg.ID, nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(5), total)
 	require.Len(t, got, 2)
@@ -693,11 +697,13 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_ForwardByPosition(t *tes
 
 	// Page 3: after position-3 → only position 4 remains.
 	pos3 := cards[3].Position
-	got, total, err = repo.FindPageByMasterCardgroup(
+	got, err = repo.FindPageByMasterCardgroup(
 		ctx, mcg.ID,
 		&repository.MasterCardCursor{ID: cards[3].ID, Position: &pos3},
 		2, nil,
 	)
+	require.NoError(t, err)
+	total, err = repo.CountByMasterCardgroup(ctx, mcg.ID, nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(5), total)
 	require.Len(t, got, 1)
@@ -721,7 +727,9 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_HasNextViaPlusOne(t *tes
 
 	// want=2 → request 3 (want+1). With 3 rows total the result has 3 rows, so the
 	// trailing extra row signals hasNextPage=true.
-	page1, total, err := repo.FindPageByMasterCardgroup(ctx, mcg.ID, nil, 3, nil)
+	page1, err := repo.FindPageByMasterCardgroup(ctx, mcg.ID, nil, 3, nil)
+	require.NoError(t, err)
+	total, err := repo.CountByMasterCardgroup(ctx, mcg.ID, nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), total)
 	require.Len(t, page1, 3, "+1 fetch returns the trailing extra row")
@@ -734,7 +742,7 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_HasNextViaPlusOne(t *tes
 	// Last page: after the position-1 cursor, want=2 → request 3, only 1 row
 	// remains, so no extra row and hasNextPage=false.
 	pos1 := cards[1].Position
-	page2, _, err := repo.FindPageByMasterCardgroup(
+	page2, err := repo.FindPageByMasterCardgroup(
 		ctx, mcg.ID,
 		&repository.MasterCardCursor{ID: cards[1].ID, Position: &pos1},
 		3, nil,
@@ -766,9 +774,11 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_Search(t *testing.T) {
 	}
 
 	search := "apple"
-	got, total, err := repo.FindPageByMasterCardgroup(
+	got, err := repo.FindPageByMasterCardgroup(
 		ctx, mcg.ID, nil, 10, &search,
 	)
+	require.NoError(t, err)
+	total, err := repo.CountByMasterCardgroup(ctx, mcg.ID, &search)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), total, "search totalCount counts only matching rows")
 	require.Len(t, got, 2)
@@ -787,9 +797,11 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_Search(t *testing.T) {
 	// Search for a bare "%": escaped to a literal, so it matches ONLY the row that
 	// actually contains a '%' — not every row in the group.
 	pct := "%"
-	gotPct, totalPct, err := repo.FindPageByMasterCardgroup(
+	gotPct, err := repo.FindPageByMasterCardgroup(
 		ctx, mcg.ID, nil, 10, &pct,
 	)
+	require.NoError(t, err)
+	totalPct, err := repo.CountByMasterCardgroup(ctx, mcg.ID, &pct)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), totalPct, "literal '%%' must match exactly the one row containing it, not all rows")
 	require.Len(t, gotPct, 1)
@@ -797,9 +809,11 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_Search(t *testing.T) {
 
 	// Search for a bare "_": escaped, matches only the row whose back contains '_'.
 	und := "_"
-	gotUnd, totalUnd, err := repo.FindPageByMasterCardgroup(
+	gotUnd, err := repo.FindPageByMasterCardgroup(
 		ctx, mcg.ID, nil, 10, &und,
 	)
+	require.NoError(t, err)
+	totalUnd, err := repo.CountByMasterCardgroup(ctx, mcg.ID, &und)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), totalUnd, "literal '_' must not act as a single-char wildcard")
 	require.Len(t, gotUnd, 1)
@@ -822,9 +836,11 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_EmptySearchTreatedAsNil(
 	insertMasterCardsSeq(t, ctx, repo, mcg.ID, "MCPage-EmptySearch", 3)
 
 	whitespace := "   "
-	got, total, err := repo.FindPageByMasterCardgroup(
+	got, err := repo.FindPageByMasterCardgroup(
 		ctx, mcg.ID, nil, 100, &whitespace,
 	)
+	require.NoError(t, err)
+	total, err := repo.CountByMasterCardgroup(ctx, mcg.ID, &whitespace)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), total,
 		"all-whitespace search must NOT filter totalCount (treated as no search)")
@@ -845,22 +861,24 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_TotalCountScopedToGroup(
 	insertMasterCardsSeq(t, ctx, repo, mcg1.ID, "MCPage-Scope1", 3)
 	insertMasterCardsSeq(t, ctx, repo, mcg2.ID, "MCPage-Scope2", 5)
 
-	_, total1, err := repo.FindPageByMasterCardgroup(
+	_, err := repo.FindPageByMasterCardgroup(
 		ctx, mcg1.ID, nil, 100, nil,
 	)
 	require.NoError(t, err)
+	total1, err := repo.CountByMasterCardgroup(ctx, mcg1.ID, nil)
+	require.NoError(t, err)
 	require.Equal(t, int64(3), total1)
 
-	_, total2, err := repo.FindPageByMasterCardgroup(
+	_, err = repo.FindPageByMasterCardgroup(
 		ctx, mcg2.ID, nil, 100, nil,
 	)
+	require.NoError(t, err)
+	total2, err := repo.CountByMasterCardgroup(ctx, mcg2.ID, nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(5), total2)
 }
 
-// TestMasterCardRepository_FindPageByMasterCardgroup_ZeroPageReturnsTotal
-// verifies first=0 short-circuits the row fetch but still returns the
-// real totalCount from the separate COUNT(*), and that the slice is non-nil.
+// A zero-sized window skips rows while a separate count still sees every match.
 func TestMasterCardRepository_FindPageByMasterCardgroup_ZeroPageReturnsTotal(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -869,9 +887,11 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_ZeroPageReturnsTotal(t *
 
 	insertMasterCardsSeq(t, ctx, repo, mcg.ID, "MCPage-ZeroPage", 4)
 
-	cards, total, err := repo.FindPageByMasterCardgroup(
+	cards, err := repo.FindPageByMasterCardgroup(
 		ctx, mcg.ID, nil, 0, nil,
 	)
+	require.NoError(t, err)
+	total, err := repo.CountByMasterCardgroup(ctx, mcg.ID, nil)
 	require.NoError(t, err)
 	require.NotNil(t, cards)
 	require.Empty(t, cards)

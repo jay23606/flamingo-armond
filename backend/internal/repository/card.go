@@ -99,7 +99,8 @@ type CardReadRepository interface {
 type CardPageRepository interface {
 	// FindPageByCardgroup returns at most first cards in id ASC order.
 	// A non-blank search filters both the page and totalCount by front/back.
-	FindPageByCardgroup(ctx context.Context, cardgroupID string, after *CardCursor, first int, search *string) ([]*domain.Card, int64, error)
+	FindPageByCardgroup(ctx context.Context, cardgroupID string, after *CardCursor, first int, search *string) ([]*domain.Card, error)
+	CountByCardgroup(ctx context.Context, cardgroupID string, search *string) (int64, error)
 }
 
 // CardSessionRepository reads a learn/practice session's card pool. Unlike

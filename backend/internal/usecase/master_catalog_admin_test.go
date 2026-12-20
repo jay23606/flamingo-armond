@@ -516,7 +516,7 @@ func TestMasterCatalog_ListAdminConnection_ReturnsPage(t *testing.T) {
 		First: intPtr(10),
 	})
 	require.NoError(t, err)
-	require.Equal(t, int64(2), out.TotalCount)
+	require.Equal(t, int64(2), mustCountTotal(t, out.CountTotal))
 	require.Len(t, out.Items, 2)
 }
 

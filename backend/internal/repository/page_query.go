@@ -5,7 +5,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// pageQuery is one connection listing: a filtered count and an ordered window over the same rows.
+// pageQuery runs either a filtered count or an ordered window. Each operation uses its own query.
 type pageQuery[R, T any] struct {
 	count    *gorm.DB // filtered, unordered
 	rows     *gorm.DB // same filter, with the select and alias the window needs
@@ -27,6 +27,10 @@ func (q pageQuery[R, T]) total() (int64, error) {
 }
 
 func (q pageQuery[R, T]) window(first int) ([]T, error) {
+	first = ClampPageSize(first)
+	if first == 0 {
+		return []T{}, nil
+	}
 	rowsQuery := q.rows.Order(buildOrderClause(q.spec, q.order.Direction))
 	if q.afterID != nil {
 		predicate, args, err := buildCursorWhere(q.spec, q.order.Direction, *q.afterID)
@@ -48,21 +52,4 @@ func (q pageQuery[R, T]) window(first int) ([]T, error) {
 		out[i] = item
 	}
 	return out, nil
-}
-
-// run counts before skipping the window so callers passing first=0 still receive the real count.
-func (q pageQuery[R, T]) run(first int) ([]T, int64, error) {
-	first = ClampPageSize(first)
-	total, err := q.total()
-	if err != nil {
-		return nil, 0, err
-	}
-	if first == 0 {
-		return []T{}, total, nil
-	}
-	items, err := q.window(first)
-	if err != nil {
-		return nil, 0, err
-	}
-	return items, total, nil
 }

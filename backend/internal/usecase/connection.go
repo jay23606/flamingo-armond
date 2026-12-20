@@ -1,10 +1,13 @@
 package usecase
 
+import "context"
+
 // Connection is one served page of a Relay listing. StartCur and EndCur are raw ids.
 // A zero Ordering means the connection's order key is immutable and its cursors stay on v1.
 type Connection[T any] struct {
-	Items      []T
-	TotalCount int64
+	Items []T
+	// CountTotal counts every row matching the listing's filter. It runs one query per call.
+	CountTotal func(ctx context.Context) (int64, error)
 	HasNext    bool
 	HasPrev    bool
 	StartCur   string
@@ -21,14 +24,10 @@ type connectionSpec[T any] struct {
 
 func buildConnection[T any](
 	first int, hasAfter bool, spec connectionSpec[T],
-	fetch func(want int) ([]T, int64, error),
+	fetch func(want int) ([]T, error),
+	count func(context.Context) (int64, error),
 ) (*Connection[T], error) {
-	var total int64
-	items, hasNext, hasPrev, err := assemblePage(first, hasAfter, func(want int) ([]T, error) {
-		rows, count, err := fetch(want)
-		total = count
-		return rows, err
-	})
+	items, hasNext, hasPrev, err := assemblePage(first, hasAfter, fetch)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +38,7 @@ func buildConnection[T any](
 	start, end := firstLastCursor(items, spec.id)
 	return &Connection[T]{
 		Items:      items,
-		TotalCount: total,
+		CountTotal: count,
 		HasNext:    hasNext,
 		HasPrev:    hasPrev,
 		StartCur:   start,
