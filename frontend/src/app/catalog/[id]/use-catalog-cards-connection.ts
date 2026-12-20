@@ -29,6 +29,7 @@ export type UseCatalogCardsConnectionResult = UseConnectionPaginationResult<
 >;
 
 const CATALOG_CARDS_CONNECTION_CONFIG = defineEntityCardsConnectionConfig({
+  seedMode: "replace",
   document: CatalogMasterCardsConnectionDocument,
   connectionField: "masterCardsConnection",
   defaultVars: catalogCardsDefaultVars,
