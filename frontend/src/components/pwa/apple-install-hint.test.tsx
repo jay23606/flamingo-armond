@@ -8,6 +8,14 @@ import { AppleInstallHint } from "./apple-install-hint";
 
 const DISMISSED_KEY = "pwa-ios-install-hint-dismissed";
 
+beforeEach(() => {
+  Object.defineProperty(navigator, "standalone", {
+    value: undefined,
+    writable: true,
+    configurable: true,
+  });
+});
+
 // jsdom provides a minimal localStorage; clear it between tests.
 afterEach(() => {
   localStorage.clear();
@@ -48,12 +56,6 @@ describe("<AppleInstallHint>", () => {
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
       );
       mockMatchMedia(false); // display-mode: standalone not active
-      // Ensure navigator.standalone is falsy (jsdom default).
-      Object.defineProperty(navigator, "standalone", {
-        value: undefined,
-        writable: true,
-        configurable: true,
-      });
       localStorage.removeItem(DISMISSED_KEY);
     });
 
