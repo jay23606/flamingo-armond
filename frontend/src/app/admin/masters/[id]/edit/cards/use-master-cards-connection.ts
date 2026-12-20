@@ -31,6 +31,7 @@ export type UseMasterCardsConnectionResult = UseConnectionPaginationResult<
 >;
 
 const MASTER_CARDS_CONNECTION_CONFIG = defineEntityCardsConnectionConfig({
+  seedMode: "fill",
   document: AdminMasterCardsConnectionDocument,
   connectionField: "adminMasterCardsConnection",
   defaultVars: masterCardsDefaultVars,
