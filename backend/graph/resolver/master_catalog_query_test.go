@@ -4,114 +4,95 @@ import (
 	"context"
 	"testing"
 
-	"github.com/rotisserie/eris"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"backend/graph/model"
 	"backend/internal/domain"
-	"backend/internal/gqlerr"
-	"backend/internal/gqlerr/gqlerrtest"
 	"backend/internal/usecase"
-	"backend/internal/usecase/ucerr"
 )
 
-// stubMasterCatalogUC records the input it received and returns canned results,
-// so the resolver's input mapping and error wrapping can be unit-tested without
-// a real usecase or database.
+// stubMasterCatalogUC records inputs and returns canned results for mapping tests.
 type stubMasterCatalogUC struct {
 	gotInput usecase.MasterCatalogConnectionInput
 	out      *usecase.Connection[*usecase.MasterCatalogItem]
-	err      error
 
 	// Settable canned returns for the admin-management methods, exercised by
 	// master_catalog_admin_resolver_test.go. Each defaults to its zero value so
 	// the existing query tests (which never touch these) keep working.
-	adminOut       *usecase.Connection[*usecase.MasterCatalogItem]
-	adminErr       error
-	adminMaster    *usecase.MasterWithCount
-	adminMasterErr error
-	createOut      usecase.CreateMasterOutcome
-	createErr      error
-	updateOut      usecase.UpdateMasterOutcome
-	updateErr      error
-	publishOut     usecase.PublishMasterOutcome
-	publishErr     error
-	unpublishRes   *usecase.MasterWithCount
-	unpublishErr   error
-	deleteErr      error
+	adminOut     *usecase.Connection[*usecase.MasterCatalogItem]
+	adminMaster  *usecase.MasterWithCount
+	createOut    usecase.CreateMasterOutcome
+	updateOut    usecase.UpdateMasterOutcome
+	publishOut   usecase.PublishMasterOutcome
+	unpublishRes *usecase.MasterWithCount
 
 	importOut usecase.ImportMasterOutcome
-	importErr error
 	gotImport string
 
 	mergeOut usecase.MergeMasterOutcome
-	mergeErr error
 
 	previewOut usecase.PreviewMergeOutcome
-	previewErr error
 
 	seedOut []*domain.Cardgroup
-	seedErr error
 
 	gotFindPublishedID string
 	findPublishedRes   *usecase.MasterWithCount
-	findPublishedErr   error
 }
 
 func (s *stubMasterCatalogUC) ListPublishedConnection(
 	_ context.Context, in usecase.MasterCatalogConnectionInput,
 ) (*usecase.Connection[*usecase.MasterCatalogItem], error) {
 	s.gotInput = in
-	return s.out, s.err
+	return s.out, nil
 }
 
 func (s *stubMasterCatalogUC) FindPublishedMaster(_ context.Context, id string) (*usecase.MasterWithCount, error) {
 	s.gotFindPublishedID = id
-	return s.findPublishedRes, s.findPublishedErr
+	return s.findPublishedRes, nil
 }
 
 func (s *stubMasterCatalogUC) ListAdminConnection(_ context.Context, _ usecase.MasterCatalogConnectionInput) (*usecase.Connection[*usecase.MasterCatalogItem], error) {
-	return s.adminOut, s.adminErr
+	return s.adminOut, nil
 }
 
 func (s *stubMasterCatalogUC) AdminMaster(_ context.Context, _ string) (*usecase.MasterWithCount, error) {
-	return s.adminMaster, s.adminMasterErr
+	return s.adminMaster, nil
 }
 
 func (s *stubMasterCatalogUC) CreateMaster(_ context.Context, _ usecase.CreateMasterInput) (usecase.CreateMasterOutcome, error) {
-	return s.createOut, s.createErr
+	return s.createOut, nil
 }
 
 func (s *stubMasterCatalogUC) UpdateMaster(_ context.Context, _ string, _ usecase.UpdateMasterInput) (usecase.UpdateMasterOutcome, error) {
-	return s.updateOut, s.updateErr
+	return s.updateOut, nil
 }
 
 func (s *stubMasterCatalogUC) PublishMaster(_ context.Context, _ string) (usecase.PublishMasterOutcome, error) {
-	return s.publishOut, s.publishErr
+	return s.publishOut, nil
 }
 
 func (s *stubMasterCatalogUC) UnpublishMaster(_ context.Context, _ string) (*usecase.MasterWithCount, error) {
-	return s.unpublishRes, s.unpublishErr
+	return s.unpublishRes, nil
 }
 
-func (s *stubMasterCatalogUC) DeleteMaster(_ context.Context, _ string) error { return s.deleteErr }
+func (s *stubMasterCatalogUC) DeleteMaster(_ context.Context, _ string) error { return nil }
 
 func (s *stubMasterCatalogUC) ImportMaster(_ context.Context, masterID string) (usecase.ImportMasterOutcome, error) {
 	s.gotImport = masterID
-	return s.importOut, s.importErr
+	return s.importOut, nil
 }
 
 func (s *stubMasterCatalogUC) SeedDefaultStarters(_ context.Context) ([]*domain.Cardgroup, error) {
-	return s.seedOut, s.seedErr
+	return s.seedOut, nil
 }
 
 func (s *stubMasterCatalogUC) MergeMaster(_ context.Context, _ string, _ domain.CardgroupID) (usecase.MergeMasterOutcome, error) {
-	return s.mergeOut, s.mergeErr
+	return s.mergeOut, nil
 }
 
 func (s *stubMasterCatalogUC) PreviewMergeMaster(_ context.Context, _ string, _ domain.CardgroupID) (usecase.PreviewMergeOutcome, error) {
-	return s.previewOut, s.previewErr
+	return s.previewOut, nil
 }
 
 // TestQueryResolver_MasterCatalog_Success verifies the resolver maps the model
@@ -143,31 +124,6 @@ func TestQueryResolver_MasterCatalog_Success(t *testing.T) {
 	// The resolver passes the arguments through to the usecase input.
 	require.NotNil(t, stub.gotInput.First)
 	assert.Equal(t, 10, *stub.gotInput.First)
-}
-
-// TestQueryResolver_MasterCatalog_WrapsUsecaseError verifies the mandatory
-// gqlerr.FromUsecaseError wrap: typed usecase errors surface with the correct
-// wire code rather than escaping uncoded.
-func TestQueryResolver_MasterCatalog_WrapsUsecaseError(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name string
-		err  error
-		want gqlerr.Code
-	}{
-		{"unauthenticated", ucerr.ErrUnauthenticated, gqlerr.CodeUnauthenticated},
-		{"validation", ucerr.NewValidationError("first", "bad"), gqlerr.CodeBadUserInput},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			qr := &queryResolver{&Resolver{MasterCatalogUC: &stubMasterCatalogUC{err: tc.err}}}
-			_, err := qr.MasterCatalog(context.Background(), nil, nil, nil)
-			require.Error(t, err)
-			assert.True(t, gqlerrtest.IsCode(err, tc.want), "want wire code %s", tc.want)
-		})
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -215,27 +171,4 @@ func TestQueryResolver_MasterCardgroup_NotFoundReturnsNil(t *testing.T) {
 	got, err := qr.MasterCardgroup(context.Background(), "missing")
 	require.NoError(t, err)
 	assert.Nil(t, got)
-}
-
-// TestQueryResolver_MasterCardgroup_WrapsUsecaseError verifies the mandatory
-// gqlerr.FromUsecaseError wrap for the error paths FindPublishedMaster can return.
-func TestQueryResolver_MasterCardgroup_WrapsUsecaseError(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name string
-		err  error
-		want gqlerr.Code
-	}{
-		{"unauthenticated", ucerr.ErrUnauthenticated, gqlerr.CodeUnauthenticated},
-		{"internal", eris.New("usecase: db: connection reset"), gqlerr.CodeInternal},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			qr := &queryResolver{&Resolver{MasterCatalogUC: &stubMasterCatalogUC{findPublishedErr: tc.err}}}
-			_, err := qr.MasterCardgroup(context.Background(), "m1")
-			require.Error(t, err)
-			assert.True(t, gqlerrtest.IsCode(err, tc.want), "want wire code %s", tc.want)
-		})
-	}
 }

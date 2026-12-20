@@ -5,86 +5,73 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rotisserie/eris"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"backend/graph/model"
 	"backend/internal/cursor"
 	"backend/internal/domain"
-	"backend/internal/gqlerr"
-	"backend/internal/gqlerr/gqlerrtest"
 	"backend/internal/usecase"
-	"backend/internal/usecase/ucerr"
 )
 
-// stubMasterCardUC records the input it received and returns canned results, so
-// the resolver's input mapping and error wrapping can be unit-tested without a
-// real usecase or database.
+// stubMasterCardUC records inputs and returns canned results for mapping tests.
 type stubMasterCardUC struct {
 	gotListInput usecase.MasterCardConnectionInput
 	listOut      *usecase.Connection[*domain.MasterCard]
-	listErr      error
 
 	gotPublicListInput usecase.MasterCardConnectionInput
 	publicListOut      *usecase.Connection[*domain.MasterCard]
-	publicListErr      error
 
 	gotCreateInput usecase.CreateMasterCardInput
 	createOut      usecase.CreateMasterCardOutcome
-	createErr      error
 
 	gotUpdateID    string
 	gotUpdateInput usecase.UpdateMasterCardInput
 	updateOut      usecase.UpdateMasterCardOutcome
-	updateErr      error
 
 	gotDeleteID string
-	deleteErr   error
 
-	gotBulkIDs    []string
-	bulkCount     int64
-	bulkDeleteErr error
+	gotBulkIDs []string
+	bulkCount  int64
 
 	gotImportInput usecase.ImportMasterCardsInput
 	importOut      usecase.ImportMasterCardsOutput
-	importErr      error
 }
 
 func (s *stubMasterCardUC) ListMasterCards(_ context.Context, in usecase.MasterCardConnectionInput) (*usecase.Connection[*domain.MasterCard], error) {
 	s.gotListInput = in
-	return s.listOut, s.listErr
+	return s.listOut, nil
 }
 
 func (s *stubMasterCardUC) ListPublicMasterCards(_ context.Context, in usecase.MasterCardConnectionInput) (*usecase.Connection[*domain.MasterCard], error) {
 	s.gotPublicListInput = in
-	return s.publicListOut, s.publicListErr
+	return s.publicListOut, nil
 }
 
 func (s *stubMasterCardUC) CreateMasterCard(_ context.Context, in usecase.CreateMasterCardInput) (usecase.CreateMasterCardOutcome, error) {
 	s.gotCreateInput = in
-	return s.createOut, s.createErr
+	return s.createOut, nil
 }
 
 func (s *stubMasterCardUC) UpdateMasterCard(_ context.Context, id string, in usecase.UpdateMasterCardInput) (usecase.UpdateMasterCardOutcome, error) {
 	s.gotUpdateID = id
 	s.gotUpdateInput = in
-	return s.updateOut, s.updateErr
+	return s.updateOut, nil
 }
 
 func (s *stubMasterCardUC) DeleteMasterCard(_ context.Context, id string) error {
 	s.gotDeleteID = id
-	return s.deleteErr
+	return nil
 }
 
 func (s *stubMasterCardUC) DeleteMasterCards(_ context.Context, ids []string) (int64, error) {
 	s.gotBulkIDs = ids
-	return s.bulkCount, s.bulkDeleteErr
+	return s.bulkCount, nil
 }
 
 func (s *stubMasterCardUC) ImportMasterCards(_ context.Context, in usecase.ImportMasterCardsInput) (usecase.ImportMasterCardsOutput, error) {
 	s.gotImportInput = in
-	return s.importOut, s.importErr
+	return s.importOut, nil
 }
 
 // TestAdminMaster_Success verifies the resolver maps the MasterWithCount carrier
@@ -108,30 +95,6 @@ func TestAdminMaster_Success(t *testing.T) {
 	assert.Equal(t, "m1", got.ID)
 	assert.Equal(t, model.MasterCardgroupStatusDraft, got.Status)
 	assert.Equal(t, 5, got.CardCount)
-}
-
-// TestAdminMaster_WrapsForbidden verifies a usecase ForbiddenError is wrapped via
-// gqlerr.FromUsecaseError into a FORBIDDEN-coded wire error.
-func TestAdminMaster_WrapsForbidden(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCatalogUC{adminMasterErr: ucerr.NewForbiddenError("admin only")}
-	qr := &queryResolver{&Resolver{MasterCatalogUC: stub}}
-
-	_, err := qr.AdminMaster(context.Background(), "m1")
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeForbidden), "want FORBIDDEN wire code")
-}
-
-// TestAdminMaster_WrapsValidation verifies a usecase ValidationError (e.g. a
-// missing master row) is wrapped into a BAD_USER_INPUT wire error.
-func TestAdminMaster_WrapsValidation(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCatalogUC{adminMasterErr: ucerr.NewValidationError("id", "master cardgroup not found")}
-	qr := &queryResolver{&Resolver{MasterCatalogUC: stub}}
-
-	_, err := qr.AdminMaster(context.Background(), "missing")
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeBadUserInput), "want BAD_USER_INPUT wire code")
 }
 
 // TestAdminMasterCardsConnection_Success verifies the resolver maps the model
@@ -171,78 +134,6 @@ func TestAdminMasterCardsConnection_Success(t *testing.T) {
 	assert.True(t, conn.PageInfo.HasNextPage)
 	assert.False(t, conn.PageInfo.HasPreviousPage)
 }
-
-// TestAdminMasterCardsConnection_WrapsForbidden verifies a usecase ForbiddenError
-// is wrapped into a FORBIDDEN-coded wire error.
-func TestAdminMasterCardsConnection_WrapsForbidden(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{listErr: ucerr.NewForbiddenError("admin only")}
-	qr := &queryResolver{&Resolver{MasterCardUC: stub}}
-
-	_, err := qr.AdminMasterCardsConnection(context.Background(), "m1", nil, nil, nil)
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeForbidden), "want FORBIDDEN wire code")
-}
-
-// ---------------------------------------------------------------------------
-// UNAUTHENTICATED wrap (test item 1)
-// ---------------------------------------------------------------------------
-
-// TestAdminMaster_WrapsUnauthenticated verifies a usecase ErrUnauthenticated
-// is wrapped via gqlerr.FromUsecaseError into an UNAUTHENTICATED-coded wire error.
-func TestAdminMaster_WrapsUnauthenticated(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCatalogUC{adminMasterErr: ucerr.ErrUnauthenticated}
-	qr := &queryResolver{&Resolver{MasterCatalogUC: stub}}
-
-	_, err := qr.AdminMaster(context.Background(), "m1")
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeUnauthenticated), "want UNAUTHENTICATED wire code")
-}
-
-// TestAdminMasterCardsConnection_WrapsUnauthenticated verifies a usecase
-// ErrUnauthenticated is wrapped into an UNAUTHENTICATED-coded wire error.
-func TestAdminMasterCardsConnection_WrapsUnauthenticated(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{listErr: ucerr.ErrUnauthenticated}
-	qr := &queryResolver{&Resolver{MasterCardUC: stub}}
-
-	_, err := qr.AdminMasterCardsConnection(context.Background(), "m1", nil, nil, nil)
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeUnauthenticated), "want UNAUTHENTICATED wire code")
-}
-
-// ---------------------------------------------------------------------------
-// INTERNAL wrap (test item 2)
-// ---------------------------------------------------------------------------
-
-// TestAdminMaster_WrapsInternal verifies that an opaque infra error (non-typed,
-// eris-wrapped) is promoted to an INTERNAL-coded wire error by FromUsecaseError.
-func TestAdminMaster_WrapsInternal(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCatalogUC{adminMasterErr: eris.New("usecase: db: connection reset")}
-	qr := &queryResolver{&Resolver{MasterCatalogUC: stub}}
-
-	_, err := qr.AdminMaster(context.Background(), "m1")
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeInternal), "want INTERNAL wire code")
-}
-
-// TestAdminMasterCardsConnection_WrapsInternal verifies that an opaque infra
-// error is promoted to an INTERNAL-coded wire error.
-func TestAdminMasterCardsConnection_WrapsInternal(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{listErr: eris.New("usecase: db: query timeout")}
-	qr := &queryResolver{&Resolver{MasterCardUC: stub}}
-
-	_, err := qr.AdminMasterCardsConnection(context.Background(), "m1", nil, nil, nil)
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeInternal), "want INTERNAL wire code")
-}
-
-// ---------------------------------------------------------------------------
-// Non-nil input translation (test item 3)
-// ---------------------------------------------------------------------------
 
 // TestAdminMasterCardsConnection_TranslatesNonNilInputs verifies that non-nil
 // arguments reach the usecase input unchanged. This is the resolver's sole
@@ -382,31 +273,4 @@ func TestMasterCardsConnection_Success(t *testing.T) {
 	assert.Equal(t, "c1", conn.Edges[0].Node.ID)
 	assert.Equal(t, "front", conn.Edges[0].Node.Front)
 	assert.Equal(t, "m1", conn.Edges[0].Node.MasterCardgroupID)
-}
-
-// TestMasterCardsConnection_WrapsUsecaseError verifies the mandatory
-// gqlerr.FromUsecaseError wrap: typed usecase errors surface with the correct
-// wire code rather than escaping uncoded. The validation case mirrors the
-// published-gate rejection (BAD_USER_INPUT on masterCardgroupId).
-func TestMasterCardsConnection_WrapsUsecaseError(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name string
-		err  error
-		want gqlerr.Code
-	}{
-		{"unauthenticated", ucerr.ErrUnauthenticated, gqlerr.CodeUnauthenticated},
-		{"validation", ucerr.NewValidationError("masterCardgroupId", "master deck not found"), gqlerr.CodeBadUserInput},
-		{"internal", eris.New("usecase: db: query timeout"), gqlerr.CodeInternal},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			stub := &stubMasterCardUC{publicListErr: tc.err}
-			qr := &queryResolver{&Resolver{MasterCardUC: stub}}
-			_, err := qr.MasterCardsConnection(context.Background(), "m1", nil, nil, nil)
-			require.Error(t, err)
-			assert.True(t, gqlerrtest.IsCode(err, tc.want), "want wire code %s", tc.want)
-		})
-	}
 }

@@ -42,33 +42,6 @@ func TestToRoleModels_FiltersNil(t *testing.T) {
 	}
 }
 
-// TestToCardModels_FiltersNil verifies that toCardModels skips nil domain.Card
-// values and returns only non-nil results. This is critical because
-// card list fields declare [Card!]!, so a nil entry would violate
-// the schema.
-func TestToCardModels_FiltersNil(t *testing.T) {
-	t.Parallel()
-
-	validCard := &domain.Card{
-		ID: "c1",
-		CardFace: domain.CardFace{
-			Front: "Q",
-			Back:  "A",
-		},
-		CardgroupID: domain.CardgroupID("cg1"),
-	}
-	cards := []*domain.Card{nil, validCard, nil}
-
-	result := toCardModels(context.Background(), cards)
-
-	assert.Len(t, result, 1)
-	if len(result) > 0 {
-		assert.Equal(t, "c1", result[0].ID)
-		assert.Equal(t, "Q", result[0].Front)
-		assert.Equal(t, "A", result[0].Back)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // toCardConnectionModel — cursor encoding assertions (Finding C)
 // ---------------------------------------------------------------------------
@@ -195,38 +168,6 @@ func TestToCEFRLevelModel_AllLevels(t *testing.T) {
 		require.Equal(t, tc.wantOK, ok, "level %v", tc.in)
 		require.Equal(t, tc.want, m, "level %v", tc.in)
 	}
-}
-
-// ---------------------------------------------------------------------------
-// loadersOrInternal — DataLoader registry nil-guard
-// ---------------------------------------------------------------------------
-
-// TestLoadersOrInternal_MissingMiddlewareReturnsInternal verifies that a context
-// without an installed loader registry yields a non-nil INTERNAL wire error and
-// a nil registry.
-func TestLoadersOrInternal_MissingMiddlewareReturnsInternal(t *testing.T) {
-	t.Parallel()
-
-	loaders, gqlErr := loadersOrInternal(context.Background())
-
-	assert.Nil(t, loaders, "registry must be nil when middleware is not installed")
-	require.NotNil(t, gqlErr, "want non-nil error when middleware is not installed")
-	assert.True(t, gqlerrtest.IsCode(gqlErr, gqlerr.CodeInternal),
-		"want INTERNAL wire code, got %v", gqlErr)
-}
-
-// TestLoadersOrInternal_InstalledReturnsRegistry verifies that an installed
-// loader registry is returned with a nil error.
-func TestLoadersOrInternal_InstalledReturnsRegistry(t *testing.T) {
-	t.Parallel()
-
-	want := &loader.Loaders{}
-	ctx := loader.WithContext(context.Background(), want)
-
-	loaders, gqlErr := loadersOrInternal(ctx)
-
-	assert.Nil(t, gqlErr, "want nil error when middleware is installed")
-	assert.Same(t, want, loaders, "want the installed registry returned unchanged")
 }
 
 // ---------------------------------------------------------------------------

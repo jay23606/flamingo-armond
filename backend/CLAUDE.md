@@ -4,6 +4,7 @@
 - Never edit an applied migration. Add a new version and verify its postconditions.
 - From `backend/`, run `go tool gqlgen generate` before `go vet ./...` and `go build ./...`.
 - Run `go test -v -race -covermode=atomic -coverprofile=coverage.out ./...` and `go tool go-arch-lint check --project-path .`.
+- Cover usecase and loader error translation in the [resolver error tables](graph/resolver/error_translation_test.go). Test input mapping and union variants per operation and visibility per field. Keep authorization, validation and database error classification in usecase tests.
 
 ## API security
 
