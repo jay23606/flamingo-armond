@@ -25,7 +25,7 @@ func seedCardgroup(t *testing.T, ctx context.Context, cg *domain.Cardgroup) {
 	t.Helper()
 	repo := repository.NewCardgroupRepository(testDB.GORM)
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.CreateTx(ctx, tx, cg)
+		return repo.CreateTx(ctx, repository.NewTxForTest(tx), cg)
 	}))
 }
 

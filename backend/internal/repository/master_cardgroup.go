@@ -78,7 +78,7 @@ type MasterCardgroupRepository interface {
 	// ListPublishedDefaultStartersTx returns the published, NON-EMPTY default
 	// starter decks on tx, so a holder of the per-owner cardgroup lock needs no
 	// second pooled connection. Starters whose cards have all been deleted are skipped.
-	ListPublishedDefaultStartersTx(ctx context.Context, tx *gorm.DB) ([]*domain.MasterCardgroup, error)
+	ListPublishedDefaultStartersTx(ctx context.Context, tx Tx) ([]*domain.MasterCardgroup, error)
 	// FindPublishedPage returns a window of PUBLISHED, NON-EMPTY master
 	// cardgroups ordered by (sort_order ASC, id ASC), each bundled with its card count.
 	// Catalog visibility is
@@ -101,7 +101,7 @@ type MasterCardgroupRepository interface {
 	// master cardgroup. Used by the admin UI to display a card count per deck.
 	CountCards(ctx context.Context, masterCardgroupID string) (int64, error)
 	// CountCardsTx counts the deck's cards using the caller's transaction.
-	CountCardsTx(ctx context.Context, tx *gorm.DB, masterCardgroupID string) (int64, error)
+	CountCardsTx(ctx context.Context, tx Tx, masterCardgroupID string) (int64, error)
 	// FindPublishedByID returns the PUBLISHED, NON-EMPTY master cardgroup with
 	// the given id, or ErrNotFound. Draft rows return ErrNotFound — they are not
 	// part of the public catalog — and so do published rows with zero master
@@ -121,7 +121,7 @@ type MasterCardgroupRepository interface {
 	// The lock is deliberately narrow: one row in master_cardgroups. The deck's
 	// master cards are NOT locked — write paths derive emptiness from the card
 	// enumeration they actually consume, which no interleaving can defeat.
-	FindPublishedByIDTx(ctx context.Context, tx *gorm.DB, id string) (*domain.MasterCardgroup, error)
+	FindPublishedByIDTx(ctx context.Context, tx Tx, id string) (*domain.MasterCardgroup, error)
 	// FindPageAnyStatus returns a window of master cardgroups of ANY status (draft
 	// or published) and ANY card count, each bundled with its card count.
 	// Unlike FindPublishedPage it
@@ -139,10 +139,10 @@ type MasterCardgroupRepository interface {
 	CountAnyStatus(ctx context.Context, search *string) (int64, error)
 	// FindByIDForUpdateTx locks the row of any status on the caller's transaction.
 	// It returns ErrNotFound when no row matches and requires a non-nil tx.
-	FindByIDForUpdateTx(ctx context.Context, tx *gorm.DB, id string) (*domain.MasterCardgroup, error)
+	FindByIDForUpdateTx(ctx context.Context, tx Tx, id string) (*domain.MasterCardgroup, error)
 	// SaveLifecycleTx persists only status and version on the caller's transaction.
 	// It returns the refreshed row, or ErrNotFound when no row matches.
-	SaveLifecycleTx(ctx context.Context, tx *gorm.DB, m *domain.MasterCardgroup) (*domain.MasterCardgroup, error)
+	SaveLifecycleTx(ctx context.Context, tx Tx, m *domain.MasterCardgroup) (*domain.MasterCardgroup, error)
 }
 
 type masterCardgroupRepo struct{ db *gorm.DB }
@@ -306,9 +306,9 @@ func (r *masterCardgroupRepo) Delete(ctx context.Context, id string) error {
 // so seeding skips empty decks. Reading on tx keeps the seed, which holds the
 // per-owner cardgroup lock, on the same connection. Returns an empty slice when
 // none are found.
-func (r *masterCardgroupRepo) ListPublishedDefaultStartersTx(ctx context.Context, tx *gorm.DB) ([]*domain.MasterCardgroup, error) {
+func (r *masterCardgroupRepo) ListPublishedDefaultStartersTx(ctx context.Context, tx Tx) ([]*domain.MasterCardgroup, error) {
 	var rows []gormMasterCardgroup
-	if err := whereCatalogVisible(tx.WithContext(ctx), "master_cardgroups").
+	if err := whereCatalogVisible(tx.conn().WithContext(ctx), "master_cardgroups").
 		Where("is_default_starter").
 		Order("sort_order, id").
 		Find(&rows).Error; err != nil {
@@ -340,9 +340,9 @@ func (r *masterCardgroupRepo) FindPublishedByID(ctx context.Context, id string) 
 // caller's transaction ends. Callers that snapshot a master deck use this rather
 // than FindPublishedByID so the published verdict and the copy cannot be
 // separated by an unpublish.
-func (r *masterCardgroupRepo) FindPublishedByIDTx(ctx context.Context, tx *gorm.DB, id string) (*domain.MasterCardgroup, error) {
+func (r *masterCardgroupRepo) FindPublishedByIDTx(ctx context.Context, tx Tx, id string) (*domain.MasterCardgroup, error) {
 	return findPublishedMasterCardgroupByID(
-		tx.WithContext(ctx).Clauses(clause.Locking{Strength: "SHARE"}), id)
+		tx.conn().WithContext(ctx).Clauses(clause.Locking{Strength: "SHARE"}), id)
 }
 
 // findPublishedMasterCardgroupByID mirrors domain.MasterCardgroup.IsCatalogVisible
@@ -365,17 +365,17 @@ func findPublishedMasterCardgroupByID(db *gorm.DB, id string) (*domain.MasterCar
 
 // FindByIDForUpdateTx reads a master cardgroup of any status and locks its row
 // FOR UPDATE for the duration of the caller's transaction.
-func (r *masterCardgroupRepo) FindByIDForUpdateTx(ctx context.Context, tx *gorm.DB, id string) (*domain.MasterCardgroup, error) {
+func (r *masterCardgroupRepo) FindByIDForUpdateTx(ctx context.Context, tx Tx, id string) (*domain.MasterCardgroup, error) {
 	return findMasterCardgroupByID(
-		tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}), id,
+		tx.conn().WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}), id,
 		"repository: master cardgroup: find by id for update")
 }
 
 // SaveLifecycleTx writes the lifecycle fields and refetches the row in the
 // same transaction to return the trigger-refreshed updated_at.
-func (r *masterCardgroupRepo) SaveLifecycleTx(ctx context.Context, tx *gorm.DB, m *domain.MasterCardgroup) (*domain.MasterCardgroup, error) {
+func (r *masterCardgroupRepo) SaveLifecycleTx(ctx context.Context, tx Tx, m *domain.MasterCardgroup) (*domain.MasterCardgroup, error) {
 	const prefix = "repository: master cardgroup: save lifecycle"
-	db := tx.WithContext(ctx)
+	db := tx.conn().WithContext(ctx)
 	res := db.Model(&gormMasterCardgroup{}).Where("id = ?", m.ID).
 		Updates(map[string]any{"status": string(m.Status), "version": m.Version})
 	if res.Error != nil {

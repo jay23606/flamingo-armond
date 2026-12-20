@@ -7,11 +7,11 @@ import (
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
-	"gorm.io/gorm"
 
 	"backend/graph/generated"
 	"backend/graph/resolver"
 	"backend/internal/domain"
+	"backend/internal/repository"
 	"backend/internal/usecase"
 )
 
@@ -31,7 +31,7 @@ func (m *mockUserRoleRepository) HasRole(_ context.Context, _ string, _ domain.R
 	return m.isAdmin, m.err
 }
 
-func (m *mockUserRoleRepository) HasRoleTx(_ context.Context, _ *gorm.DB, _ string, _ domain.RoleName) (bool, error) {
+func (m *mockUserRoleRepository) HasRoleTx(_ context.Context, _ repository.Tx, _ string, _ domain.RoleName) (bool, error) {
 	return m.isAdmin, m.err
 }
 

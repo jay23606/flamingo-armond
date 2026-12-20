@@ -135,14 +135,14 @@ type CardWriteRepository interface {
 	// the database trigger advances updated_at. Returns the per-row split between Inserted
 	// and Updated. Empty input is a no-op. Inputs above bulkStatementChunkRows run as several
 	// statements; tx must be a transaction so a later-chunk failure rolls back the earlier chunks.
-	UpsertManyTx(ctx context.Context, tx *gorm.DB, cards []*domain.Card) (UpsertManyTxResult, error)
+	UpsertManyTx(ctx context.Context, tx Tx, cards []*domain.Card) (UpsertManyTxResult, error)
 	// FoldFrontCaseToTx renames one case-insensitive match per incoming front to
 	// the incoming casing so a following UpsertManyTx updates it. Empty fronts
 	// returns 0 without touching the database. Inputs above bulkStatementChunkRows
 	// run as several statements; tx must be a transaction so a later-chunk failure
 	// rolls back the earlier chunks. A concurrent insert of the exact front returns
 	// ErrCardDuplicateFront.
-	FoldFrontCaseToTx(ctx context.Context, tx *gorm.DB, cardgroupID string, fronts []string) (int64, error)
+	FoldFrontCaseToTx(ctx context.Context, tx Tx, cardgroupID string, fronts []string) (int64, error)
 }
 
 type CardRepository interface {
@@ -175,7 +175,7 @@ FROM cards c JOIN cardgroups cg ON cg.id = c.cardgroup_id
 WHERE c.id = ? AND cg.id = ? AND cg.owner_id = ?
 FOR UPDATE OF c`
 	var target SwipeTarget
-	err := tx.WithContext(ctx).Raw(query, cardID, cardgroupID, ownerID).Row().Scan(&target.CardID, &target.CardgroupID)
+	err := tx.conn().WithContext(ctx).Raw(query, cardID, cardgroupID, ownerID).Row().Scan(&target.CardID, &target.CardgroupID)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return SwipeTarget{}, err
 	}

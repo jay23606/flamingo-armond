@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/labstack/echo/v5"
-	"gorm.io/gorm"
 
 	"backend/internal/auth"
 	"backend/internal/domain"
@@ -32,10 +31,10 @@ type emptyUserRoleRepoStub struct{}
 func (emptyUserRoleRepoStub) HasRole(_ context.Context, _ string, _ domain.RoleName) (bool, error) {
 	panic("emptyUserRoleRepoStub.HasRole not expected")
 }
-func (emptyUserRoleRepoStub) HasRoleTx(_ context.Context, _ *gorm.DB, _ string, _ domain.RoleName) (bool, error) {
+func (emptyUserRoleRepoStub) HasRoleTx(_ context.Context, _ repository.Tx, _ string, _ domain.RoleName) (bool, error) {
 	panic("emptyUserRoleRepoStub.HasRoleTx not expected")
 }
-func (emptyUserRoleRepoStub) SetUserRolesTx(_ context.Context, _ *gorm.DB, _ string, _ []string) error {
+func (emptyUserRoleRepoStub) SetUserRolesTx(_ context.Context, _ repository.Tx, _ string, _ []string) error {
 	panic("emptyUserRoleRepoStub.SetUserRolesTx not expected")
 }
 func (emptyUserRoleRepoStub) ListByUserIDs(_ context.Context, _ []string) (map[string][]*domain.Role, error) {
@@ -44,10 +43,10 @@ func (emptyUserRoleRepoStub) ListByUserIDs(_ context.Context, _ []string) (map[s
 func (emptyUserRoleRepoStub) CountAdmins(_ context.Context) (int64, error) {
 	panic("emptyUserRoleRepoStub.CountAdmins not expected")
 }
-func (emptyUserRoleRepoStub) CountAdminsTx(_ context.Context, _ *gorm.DB) (int64, error) {
+func (emptyUserRoleRepoStub) CountAdminsTx(_ context.Context, _ repository.Tx) (int64, error) {
 	panic("emptyUserRoleRepoStub.CountAdminsTx not expected")
 }
-func (emptyUserRoleRepoStub) AcquireAdminRoleLockTx(_ context.Context, _ *gorm.DB) error {
+func (emptyUserRoleRepoStub) AcquireAdminRoleLockTx(_ context.Context, _ repository.Tx) error {
 	panic("emptyUserRoleRepoStub.AcquireAdminRoleLockTx not expected")
 }
 
@@ -73,13 +72,13 @@ func (r *countingCardgroupRepo) FindByIDs(ctx context.Context, ids []string) (ma
 	}
 	return r.findByIDs(ctx, ids)
 }
-func (r *countingCardgroupRepo) CreateTx(_ context.Context, _ *gorm.DB, _ *domain.Cardgroup) error {
+func (r *countingCardgroupRepo) CreateTx(_ context.Context, _ repository.Tx, _ *domain.Cardgroup) error {
 	panic("countingCardgroupRepo.CreateTx not configured")
 }
-func (r *countingCardgroupRepo) CountByOwnerTx(_ context.Context, _ *gorm.DB, _ string) (int64, error) {
+func (r *countingCardgroupRepo) CountByOwnerTx(_ context.Context, _ repository.Tx, _ string) (int64, error) {
 	panic("countingCardgroupRepo.CountByOwnerTx not configured")
 }
-func (r *countingCardgroupRepo) AcquireUserCardgroupLockTx(_ context.Context, _ *gorm.DB, _ string) error {
+func (r *countingCardgroupRepo) AcquireUserCardgroupLockTx(_ context.Context, _ repository.Tx, _ string) error {
 	panic("countingCardgroupRepo.AcquireUserCardgroupLockTx not configured")
 }
 func (r *countingCardgroupRepo) Update(_ context.Context, _ string, _ repository.CardgroupUpdate) (*domain.Cardgroup, error) {
@@ -112,7 +111,7 @@ func emptyCardgroupRepo() *countingCardgroupRepo {
 func (r *countingCardRepo) FindByID(_ context.Context, _ string) (*domain.Card, error) {
 	panic("countingCardRepo.FindByID not configured")
 }
-func (r *countingCardRepo) LockSwipeTargetTx(_ context.Context, _ *gorm.DB, _ string, _ domain.CardgroupID, _ domain.UserID) (repository.SwipeTarget, error) {
+func (r *countingCardRepo) LockSwipeTargetTx(_ context.Context, _ repository.Tx, _ string, _ domain.CardgroupID, _ domain.UserID) (repository.SwipeTarget, error) {
 	panic("countingCardRepo.LockSwipeTargetTx not configured")
 }
 func (r *countingCardRepo) FindByIDs(ctx context.Context, ids []string) (map[string]*domain.Card, error) {
@@ -145,10 +144,10 @@ func (r *countingCardRepo) Delete(_ context.Context, _ string) error {
 func (r *countingCardRepo) DeleteByIDs(_ context.Context, _ string, _ []string) (int64, error) {
 	panic("countingCardRepo.DeleteByIDs not configured")
 }
-func (r *countingCardRepo) UpsertManyTx(_ context.Context, _ *gorm.DB, _ []*domain.Card) (repository.UpsertManyTxResult, error) {
+func (r *countingCardRepo) UpsertManyTx(_ context.Context, _ repository.Tx, _ []*domain.Card) (repository.UpsertManyTxResult, error) {
 	panic("countingCardRepo.UpsertManyTx not configured")
 }
-func (r *countingCardRepo) FoldFrontCaseToTx(_ context.Context, _ *gorm.DB, _ string, _ []string) (int64, error) {
+func (r *countingCardRepo) FoldFrontCaseToTx(_ context.Context, _ repository.Tx, _ string, _ []string) (int64, error) {
 	panic("countingCardRepo.FoldFrontCaseToTx not configured")
 }
 func (r *countingCardRepo) FindByCardgroupAndFront(_ context.Context, _, _ string) (*domain.Card, error) {
@@ -180,7 +179,7 @@ func (r *countingRepo) Update(ctx context.Context, id string, patch repository.U
 	return r.update(ctx, id, patch)
 }
 
-func (r *countingRepo) UpdateTxVersioned(_ context.Context, _ *gorm.DB, _ string, _ repository.UserUpdate, _ int64) error {
+func (r *countingRepo) UpdateTxVersioned(_ context.Context, _ repository.Tx, _ string, _ repository.UserUpdate, _ int64) error {
 	panic("countingRepo.UpdateTxVersioned not configured")
 }
 
@@ -202,7 +201,7 @@ func (r *countingRepo) CountMatching(ctx context.Context, search *string) (int64
 
 // DeleteAuthUserTx satisfies repository.UserRepository. Loader-layer tests never
 // invoke account deletion; panic if called so accidental coupling is surfaced.
-func (r *countingRepo) DeleteAuthUserTx(_ context.Context, _ *gorm.DB, _ string) error {
+func (r *countingRepo) DeleteAuthUserTx(_ context.Context, _ repository.Tx, _ string) error {
 	panic("countingRepo.DeleteAuthUserTx not configured")
 }
 

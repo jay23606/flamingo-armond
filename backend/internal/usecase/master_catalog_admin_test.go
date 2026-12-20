@@ -9,7 +9,6 @@ import (
 
 	"github.com/rotisserie/eris"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"backend/internal/domain"
 	"backend/internal/repository"
@@ -388,7 +387,7 @@ func TestMasterCatalog_PublishMaster_Success(t *testing.T) {
 func TestMasterCatalog_PublishMaster_CountsOnLockedTx(t *testing.T) {
 	t.Parallel()
 	mcg := masterCardgroup("id-1")
-	tx := &gorm.DB{}
+	tx := &fakeTx{}
 	var calls []string
 	repo := &mockMasterCatalogRepository{
 		findByIDForUpdateTxFn: func(gotTx repository.Tx, id string) (*domain.MasterCardgroup, error) {

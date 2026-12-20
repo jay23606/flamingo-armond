@@ -45,7 +45,7 @@ type RoleRepository interface {
 	// self-demotion guard, which must read role names so no other transaction
 	// can rename or delete them before the user_roles write that follows.
 	// An empty ids slice returns an empty map with no SQL and no lock acquired.
-	FindByIDsTx(ctx context.Context, tx *gorm.DB, ids []string) (map[string]*domain.Role, error)
+	FindByIDsTx(ctx context.Context, tx Tx, ids []string) (map[string]*domain.Role, error)
 
 	// Create inserts the supplied role. Returns ErrRoleDuplicate if its name already exists.
 	Create(ctx context.Context, role *domain.Role) error
@@ -81,11 +81,11 @@ func (r *roleRepo) FindByID(ctx context.Context, id string) (*domain.Role, error
 	return roleToDomain(row), nil
 }
 
-func (r *roleRepo) FindByIDsTx(ctx context.Context, tx *gorm.DB, ids []string) (map[string]*domain.Role, error) {
+func (r *roleRepo) FindByIDsTx(ctx context.Context, tx Tx, ids []string) (map[string]*domain.Role, error) {
 	if tx == nil {
 		return nil, eris.New("repository: find roles by ids tx is nil")
 	}
-	return findRolesByIDs(ctx, tx, ids)
+	return findRolesByIDs(ctx, tx.conn(), ids)
 }
 
 // findRolesByIDs backs FindByIDsTx: it acquires a FOR UPDATE row lock on the

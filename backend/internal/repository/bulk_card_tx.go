@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/rotisserie/eris"
-	"gorm.io/gorm"
 
 	"backend/internal/domain"
 )
@@ -40,7 +39,7 @@ type UpsertManyTxResult struct {
 // from Updated without a second query. It uses tx only, never r.db; inputs above
 // bulkStatementChunkRows run as several statements, so tx must be a transaction for a failed
 // chunk to roll back the earlier ones. Empty input returns a zero-valued result and no error.
-func (r *cardRepo) UpsertManyTx(ctx context.Context, tx *gorm.DB, cards []*domain.Card) (UpsertManyTxResult, error) {
+func (r *cardRepo) UpsertManyTx(ctx context.Context, tx Tx, cards []*domain.Card) (UpsertManyTxResult, error) {
 	rows := make([]upsertCardRow, len(cards))
 	for i, c := range cards {
 		rows[i] = upsertCardRow{
@@ -73,7 +72,7 @@ func (r *cardRepo) UpsertManyTx(ctx context.Context, tx *gorm.DB, cards []*domai
 // statement; an exact-front row a concurrent transaction commits after the statement's snapshot still collides, and that 23505 returns
 // ErrCardDuplicateFront. Stable ids preserve FSRS/swipes; the DB-owned updated_at trigger fires [#1112]. Runs bulkStatementChunkRows
 // fronts per statement on tx, which must be a transaction; LOWER-distinct input keeps chunks off each other's rows.
-func (r *cardRepo) FoldFrontCaseToTx(ctx context.Context, tx *gorm.DB, cardgroupID string, fronts []string) (int64, error) {
+func (r *cardRepo) FoldFrontCaseToTx(ctx context.Context, tx Tx, cardgroupID string, fronts []string) (int64, error) {
 	if len(fronts) == 0 {
 		return 0, nil
 	}
@@ -89,7 +88,7 @@ func (r *cardRepo) FoldFrontCaseToTx(ctx context.Context, tx *gorm.DB, cardgroup
 	return total, nil
 }
 
-func foldFrontCaseChunkTx(ctx context.Context, tx *gorm.DB, cardgroupID string, fronts []string) (int64, error) {
+func foldFrontCaseChunkTx(ctx context.Context, tx Tx, cardgroupID string, fronts []string) (int64, error) {
 	var sb strings.Builder
 	sb.WriteString("WITH incoming(front) AS (VALUES ")
 	args := make([]any, 0, len(fronts)+1)
@@ -116,7 +115,7 @@ targets AS (
 UPDATE cards SET front = t.new_front FROM targets t WHERE cards.id = t.id`)
 	args = append(args, cardgroupID)
 
-	res := tx.WithContext(ctx).Exec(sb.String(), args...)
+	res := tx.conn().WithContext(ctx).Exec(sb.String(), args...)
 	if res.Error != nil {
 		if errors.Is(res.Error, context.Canceled) || errors.Is(res.Error, context.DeadlineExceeded) {
 			return 0, res.Error
@@ -149,7 +148,7 @@ type upsertCardRow struct {
 // transaction so a failed chunk rolls back the earlier ones. A key repeated across two chunks
 // counts as Updated in the later chunk; callers pass key-unique input (imports dedupe, master-deck
 // copies inherit master_cards' unique front). Each table wrapper owns its "repository: <table>:" prefix.
-func upsertManyTx(ctx context.Context, tx *gorm.DB, rows []upsertCardRow, tableName, fkColumn string) (UpsertManyTxResult, error) {
+func upsertManyTx(ctx context.Context, tx Tx, rows []upsertCardRow, tableName, fkColumn string) (UpsertManyTxResult, error) {
 	if len(rows) == 0 {
 		return UpsertManyTxResult{}, nil
 	}
@@ -179,7 +178,7 @@ func upsertManyTx(ctx context.Context, tx *gorm.DB, rows []upsertCardRow, tableN
 	return res, nil
 }
 
-func upsertChunkTx(ctx context.Context, tx *gorm.DB, rows []upsertCardRow, tableName, fkColumn string) (UpsertManyTxResult, error) {
+func upsertChunkTx(ctx context.Context, tx Tx, rows []upsertCardRow, tableName, fkColumn string) (UpsertManyTxResult, error) {
 	columns := "(id, " + fkColumn + ", front, back, created_at, position)"
 
 	var sb strings.Builder
@@ -211,7 +210,7 @@ func upsertChunkTx(ctx context.Context, tx *gorm.DB, rows []upsertCardRow, table
 		Inserted bool `gorm:"column:inserted"`
 	}
 	var returned []returnedRow
-	if err := tx.WithContext(ctx).Raw(sb.String(), args...).Scan(&returned).Error; err != nil {
+	if err := tx.conn().WithContext(ctx).Raw(sb.String(), args...).Scan(&returned).Error; err != nil {
 		return UpsertManyTxResult{}, eris.Wrap(err, "upsert many")
 	}
 
@@ -237,9 +236,9 @@ func upsertChunkTx(ctx context.Context, tx *gorm.DB, rows []upsertCardRow, table
 // the given group, scoped by fkColumn = groupID, ordered front ASC. Used by
 // masterCardRepo; kept table-parameterized alongside upsertManyTx. The caller
 // owns the layer-prefix wrap.
-func listFrontsByGroupTx(ctx context.Context, tx *gorm.DB, groupID, tableName, fkColumn string) ([]string, error) {
+func listFrontsByGroupTx(ctx context.Context, tx Tx, groupID, tableName, fkColumn string) ([]string, error) {
 	var fronts []string
-	if err := tx.WithContext(ctx).
+	if err := tx.conn().WithContext(ctx).
 		Table(tableName).
 		Where(fkColumn+" = ?", groupID).
 		Order("front ASC").
@@ -254,13 +253,13 @@ func listFrontsByGroupTx(ctx context.Context, tx *gorm.DB, groupID, tableName, f
 // chunk rolls back the earlier ones. Used by masterCardRepo; the caller owns the
 // layer-prefix wrap. Empty fronts returns (0, nil) without a query: GORM v2 drops an empty `IN ?`,
 // deleting every row in the group (`.claude/rules/go-library-gotchas.md`).
-func deleteByGroupAndFrontsTx(ctx context.Context, tx *gorm.DB, groupID string, fronts []string, tableName, fkColumn string) (int64, error) {
+func deleteByGroupAndFrontsTx(ctx context.Context, tx Tx, groupID string, fronts []string, tableName, fkColumn string) (int64, error) {
 	if len(fronts) == 0 {
 		return 0, nil
 	}
 	var total int64
 	for chunk := range slices.Chunk(fronts, bulkStatementChunkRows) {
-		res := tx.WithContext(ctx).
+		res := tx.conn().WithContext(ctx).
 			Table(tableName).
 			Where(fkColumn+" = ? AND front IN ?", groupID, chunk).
 			Delete(nil)

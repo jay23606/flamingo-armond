@@ -121,7 +121,7 @@ func TestCopyMasterToUser_TextLengthViolation_BecomesValidationError(t *testing.
 			Constraint: "cardgroups_name_length",
 			Field:      "name",
 		}}
-		uc, _, _ := newSeedUsecase(t, cg, card, &fakeUserCardRepo{}, userCG)
+		uc, _ := newSeedUsecase(t, cg, card, &fakeUserCardRepo{}, userCG)
 
 		copyRes, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-textlen")
 		got := copyRes.Cardgroup
@@ -136,7 +136,7 @@ func TestCopyMasterToUser_TextLengthViolation_BecomesValidationError(t *testing.
 			Constraint: "cards_back_length",
 			Field:      "back",
 		}}
-		uc, _, _ := newSeedUsecase(t, cg, card, user, &fakeUserCG{})
+		uc, _ := newSeedUsecase(t, cg, card, user, &fakeUserCG{})
 
 		copyRes, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-textlen-2")
 		got := copyRes.Cardgroup

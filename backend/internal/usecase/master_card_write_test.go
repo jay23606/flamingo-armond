@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/rotisserie/eris"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"backend/internal/domain"
 	"backend/internal/repository"
@@ -100,7 +99,7 @@ func (m *mockMasterCardWriteRepo) DeleteMany(_ context.Context, ids []string) (i
 	return m.deleteManyResult, nil
 }
 
-func (m *mockMasterCardWriteRepo) UpsertManyTx(_ context.Context, _ *gorm.DB, cards []*domain.MasterCard) (repository.UpsertManyTxResult, error) {
+func (m *mockMasterCardWriteRepo) UpsertManyTx(_ context.Context, _ repository.Tx, cards []*domain.MasterCard) (repository.UpsertManyTxResult, error) {
 	m.upsertCalls++
 	for _, c := range cards {
 		clone := *c

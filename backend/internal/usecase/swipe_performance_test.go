@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"backend/internal/domain"
 	"backend/internal/domain/service"
@@ -26,7 +25,7 @@ type mockSwipeRecordRepoForSwipe struct {
 	stabilityBeforeAtCreate float64
 }
 
-func (m *mockSwipeRecordRepoForSwipe) SaveReviewTx(_ context.Context, _ *gorm.DB, review domain.CardReview) error {
+func (m *mockSwipeRecordRepoForSwipe) SaveReviewTx(_ context.Context, _ repository.Tx, review domain.CardReview) error {
 	sr := review.Record
 	m.schedule = review.Schedule
 	if m.saveErr != nil {

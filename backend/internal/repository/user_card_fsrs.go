@@ -28,7 +28,7 @@ func (gormUserCardFSRS) TableName() string { return "user_card_fsrs" }
 
 type UserCardFSRSRepository interface {
 	FindByUserAndCardIDs(ctx context.Context, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
-	FindByUserAndCardIDsTx(ctx context.Context, tx *gorm.DB, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
+	FindByUserAndCardIDsTx(ctx context.Context, tx Tx, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
 	// TallyMasteryByUser returns one row per non-empty combination of deck and tier.
 	TallyMasteryByUser(ctx context.Context, userID string) ([]domain.MasteryTally, error)
 	// ListStrugglingCards returns up to limit lapsed cards ordered by lapses
@@ -128,8 +128,8 @@ func (r *userCardFSRSRepo) FindByUserAndCardIDs(ctx context.Context, userID stri
 	return out, nil
 }
 
-func (r *userCardFSRSRepo) FindByUserAndCardIDsTx(ctx context.Context, tx *gorm.DB, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error) {
-	out, err := findUserCardFSRSByUserAndCardIDs(ctx, tx, userID, cardIDs)
+func (r *userCardFSRSRepo) FindByUserAndCardIDsTx(ctx context.Context, tx Tx, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error) {
+	out, err := findUserCardFSRSByUserAndCardIDs(ctx, tx.conn(), userID, cardIDs)
 	if err != nil {
 		return nil, eris.Wrap(err, "repository: user card fsrs: find by user and card ids tx")
 	}

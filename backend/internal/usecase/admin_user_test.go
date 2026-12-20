@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"backend/internal/cursor"
 	"backend/internal/domain"
@@ -63,7 +62,7 @@ func (m *mockAdminUserRepository) FindByID(_ context.Context, id string) (*domai
 	return nil, repository.ErrNotFound
 }
 
-func (m *mockAdminUserRepository) UpdateTxVersioned(_ context.Context, _ *gorm.DB, id string, patch repository.UserUpdate, expectedVersion int64) error {
+func (m *mockAdminUserRepository) UpdateTxVersioned(_ context.Context, _ repository.Tx, id string, patch repository.UserUpdate, expectedVersion int64) error {
 	m.updateTxCalls++
 	m.lastUpdateTxID = id
 	m.capturedTxPatch = patch
@@ -100,7 +99,7 @@ func (m *mockAdminUserRepository) CountMatching(ctx context.Context, search *str
 	return m.listTotal, nil
 }
 
-func (m *mockAdminUserRepository) DeleteAuthUserTx(_ context.Context, _ *gorm.DB, id string) error {
+func (m *mockAdminUserRepository) DeleteAuthUserTx(_ context.Context, _ repository.Tx, id string) error {
 	m.deleteAuthCalls++
 	m.lastDeleteAuthID = id
 	return m.deleteAuthErr
@@ -108,7 +107,7 @@ func (m *mockAdminUserRepository) DeleteAuthUserTx(_ context.Context, _ *gorm.DB
 
 // mockAdminRoleRepository implements the narrow adminRoleRepository surface.
 // The lookup is the tx-scoped, row-locking FindByIDsTx; the fake tx runner
-// passes a non-nil *gorm.DB into the callback so the stub is reached on the
+// passes a non-nil repository.Tx into the callback so the stub is reached on the
 // in-transaction self-demotion-guard path.
 type mockAdminRoleRepository struct {
 	// FindByIDsTx
@@ -118,7 +117,7 @@ type mockAdminRoleRepository struct {
 	lastFindIDs []string
 }
 
-func (m *mockAdminRoleRepository) FindByIDsTx(_ context.Context, _ *gorm.DB, ids []string) (map[string]*domain.Role, error) {
+func (m *mockAdminRoleRepository) FindByIDsTx(_ context.Context, _ repository.Tx, ids []string) (map[string]*domain.Role, error) {
 	m.findCalls++
 	m.lastFindIDs = append([]string(nil), ids...)
 	if m.findErr != nil {
@@ -163,14 +162,14 @@ type mockAdminUserRoleRepository struct {
 	lockCallsAtCount int
 }
 
-func (m *mockAdminUserRoleRepository) SetUserRolesTx(_ context.Context, _ *gorm.DB, userID string, roleIDs []string) error {
+func (m *mockAdminUserRoleRepository) SetUserRolesTx(_ context.Context, _ repository.Tx, userID string, roleIDs []string) error {
 	m.setCalls++
 	m.lastSetUID = userID
 	m.lastSetRoleIDs = append([]string(nil), roleIDs...)
 	return m.setErr
 }
 
-func (m *mockAdminUserRoleRepository) HasRoleTx(_ context.Context, _ *gorm.DB, userID string, _ domain.RoleName) (bool, error) {
+func (m *mockAdminUserRoleRepository) HasRoleTx(_ context.Context, _ repository.Tx, userID string, _ domain.RoleName) (bool, error) {
 	m.hasRoleCalls++
 	m.lockCallsAtHasRole = m.lockCalls
 	if err := m.hasRoleErr[userID]; err != nil {
@@ -179,12 +178,12 @@ func (m *mockAdminUserRoleRepository) HasRoleTx(_ context.Context, _ *gorm.DB, u
 	return m.hasRoleByUser[userID], nil
 }
 
-func (m *mockAdminUserRoleRepository) AcquireAdminRoleLockTx(_ context.Context, _ *gorm.DB) error {
+func (m *mockAdminUserRoleRepository) AcquireAdminRoleLockTx(_ context.Context, _ repository.Tx) error {
 	m.lockCalls++
 	return m.lockErr
 }
 
-func (m *mockAdminUserRoleRepository) CountAdminsTx(_ context.Context, _ *gorm.DB) (int64, error) {
+func (m *mockAdminUserRoleRepository) CountAdminsTx(_ context.Context, _ repository.Tx) (int64, error) {
 	m.countCalls++
 	m.lockCallsAtCount = m.lockCalls
 	return m.adminCount, m.countErr
@@ -250,8 +249,8 @@ func buildAdminUC(
 }
 
 func adminUserTxRunner() repository.TxRunner {
-	return func(_ context.Context, fn func(tx *gorm.DB) error) error {
-		return fn(&gorm.DB{})
+	return func(_ context.Context, fn func(tx repository.Tx) error) error {
+		return fn(&fakeTx{})
 	}
 }
 

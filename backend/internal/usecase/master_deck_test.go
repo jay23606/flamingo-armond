@@ -3,7 +3,6 @@ package usecase
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"errors"
 	"log/slog"
 	"strings"
@@ -13,8 +12,6 @@ import (
 	"github.com/rotisserie/eris"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
 
 	"backend/internal/domain"
 	"backend/internal/repository"
@@ -34,13 +31,13 @@ type fakeMasterCGRepo struct {
 	startersErr   error
 	findCalls     int
 	startersCall  int
-	startersTx    *gorm.DB
+	startersTx    repository.Tx
 
-	// pooledCalls counts FindPublishedByID; txHandles records the *gorm.DB handed
+	// pooledCalls counts FindPublishedByID; txHandles records the repository.Tx handed
 	// to each FindPublishedByIDTx call. Together they let a test prove a write
 	// path probed on its own transaction rather than on a pooled connection.
 	pooledCalls int
-	txHandles   []*gorm.DB
+	txHandles   []repository.Tx
 }
 
 // FindPublishedByID models the published-scoped master read on a pooled
@@ -57,7 +54,7 @@ func (f *fakeMasterCGRepo) FindPublishedByID(_ context.Context, id string) (*dom
 // write paths take. It answers from the same published set as the pooled variant
 // (mirroring the shared repository helper) and records the transaction handle it
 // was given so a test can assert the probe ran on the write's own transaction.
-func (f *fakeMasterCGRepo) FindPublishedByIDTx(_ context.Context, tx *gorm.DB, id string) (*domain.MasterCardgroup, error) {
+func (f *fakeMasterCGRepo) FindPublishedByIDTx(_ context.Context, tx repository.Tx, id string) (*domain.MasterCardgroup, error) {
 	f.txHandles = append(f.txHandles, tx)
 	return f.findPublished(id)
 }
@@ -74,7 +71,7 @@ func (f *fakeMasterCGRepo) findPublished(id string) (*domain.MasterCardgroup, er
 	return m, nil
 }
 
-func (f *fakeMasterCGRepo) ListPublishedDefaultStartersTx(_ context.Context, tx *gorm.DB) ([]*domain.MasterCardgroup, error) {
+func (f *fakeMasterCGRepo) ListPublishedDefaultStartersTx(_ context.Context, tx repository.Tx) ([]*domain.MasterCardgroup, error) {
 	f.startersCall++
 	f.startersTx = tx
 	return f.starters, f.startersErr
@@ -84,7 +81,7 @@ type fakeMasterCardRepo struct {
 	byMaster    map[string][]*domain.MasterCard
 	listErr     error
 	pooledCalls int
-	txHandles   []*gorm.DB
+	txHandles   []repository.Tx
 }
 
 func (f *fakeMasterCardRepo) ListByMasterCardgroup(_ context.Context, masterID string) ([]*domain.MasterCard, error) {
@@ -92,7 +89,7 @@ func (f *fakeMasterCardRepo) ListByMasterCardgroup(_ context.Context, masterID s
 	return f.listByMaster(masterID)
 }
 
-func (f *fakeMasterCardRepo) ListByMasterCardgroupTx(_ context.Context, tx *gorm.DB, masterID string) ([]*domain.MasterCard, error) {
+func (f *fakeMasterCardRepo) ListByMasterCardgroupTx(_ context.Context, tx repository.Tx, masterID string) ([]*domain.MasterCard, error) {
 	f.txHandles = append(f.txHandles, tx)
 	return f.listByMaster(masterID)
 }
@@ -123,11 +120,11 @@ type fakeUserCardRepo struct {
 	foldErr           error
 	foldCalls         int
 	foldFronts        [][]string
-	foldTxHandles     []*gorm.DB
+	foldTxHandles     []repository.Tx
 	writeEvents       []string
-	// upsertTxHandles records the *gorm.DB each UpsertManyTx call received, so a
+	// upsertTxHandles records the repository.Tx each UpsertManyTx call received, so a
 	// test can compare it against the handle the published probe was given.
-	upsertTxHandles []*gorm.DB
+	upsertTxHandles []repository.Tx
 }
 
 func (f *fakeUserCardRepo) CountMatchingFrontsFold(_ context.Context, cardgroupID string, loweredFronts []string) (int64, error) {
@@ -146,7 +143,7 @@ func (f *fakeUserCardRepo) CountMatchingFrontsFold(_ context.Context, cardgroupI
 	return n, nil
 }
 
-func (f *fakeUserCardRepo) FoldFrontCaseToTx(_ context.Context, tx *gorm.DB, _ string, fronts []string) (int64, error) {
+func (f *fakeUserCardRepo) FoldFrontCaseToTx(_ context.Context, tx repository.Tx, _ string, fronts []string) (int64, error) {
 	f.foldCalls++
 	f.writeEvents = append(f.writeEvents, "fold")
 	f.foldTxHandles = append(f.foldTxHandles, tx)
@@ -157,7 +154,7 @@ func (f *fakeUserCardRepo) FoldFrontCaseToTx(_ context.Context, tx *gorm.DB, _ s
 	return 0, nil
 }
 
-func (f *fakeUserCardRepo) UpsertManyTx(_ context.Context, tx *gorm.DB, cards []*domain.Card) (repository.UpsertManyTxResult, error) {
+func (f *fakeUserCardRepo) UpsertManyTx(_ context.Context, tx repository.Tx, cards []*domain.Card) (repository.UpsertManyTxResult, error) {
 	f.upsertCall++
 	f.writeEvents = append(f.writeEvents, "upsert")
 	f.upsertTxHandles = append(f.upsertTxHandles, tx)
@@ -203,8 +200,8 @@ type fakeUserCG struct {
 	onLock            func()
 	lockUser          string
 	lockCountAtCall   int // snapshot of CountByOwnerTx calls when the lock was taken (0 ⇒ lock before count)
-	lockTx            *gorm.DB
-	countTx           *gorm.DB
+	lockTx            repository.Tx
+	countTx           repository.Tx
 }
 
 func (f *fakeUserCG) FindByID(_ context.Context, id string) (*domain.Cardgroup, error) {
@@ -219,7 +216,7 @@ func (f *fakeUserCG) FindByID(_ context.Context, id string) (*domain.Cardgroup, 
 	return cg, nil
 }
 
-func (f *fakeUserCG) CountByOwnerTx(_ context.Context, tx *gorm.DB, ownerID string) (int64, error) {
+func (f *fakeUserCG) CountByOwnerTx(_ context.Context, tx repository.Tx, ownerID string) (int64, error) {
 	f.calls++
 	f.lastUser = ownerID
 	f.countTx = tx
@@ -229,7 +226,7 @@ func (f *fakeUserCG) CountByOwnerTx(_ context.Context, tx *gorm.DB, ownerID stri
 // AcquireUserCardgroupLockTx records that the per-owner advisory lock was taken
 // and snapshots how many CountByOwnerTx calls had run at that point, so tests
 // can assert the lock is taken before the count.
-func (f *fakeUserCG) AcquireUserCardgroupLockTx(_ context.Context, tx *gorm.DB, userID string) error {
+func (f *fakeUserCG) AcquireUserCardgroupLockTx(_ context.Context, tx repository.Tx, userID string) error {
 	f.lockCalls++
 	f.lockUser = userID
 	f.lockCountAtCall = f.calls
@@ -240,7 +237,7 @@ func (f *fakeUserCG) AcquireUserCardgroupLockTx(_ context.Context, tx *gorm.DB, 
 	return f.lockErr
 }
 
-func (f *fakeUserCG) CreateTx(_ context.Context, _ *gorm.DB, cg *domain.Cardgroup) error {
+func (f *fakeUserCG) CreateTx(_ context.Context, _ repository.Tx, cg *domain.Cardgroup) error {
 	f.createCalls++
 	clone := *cg
 	f.createdCGs = append(f.createdCGs, &clone)
@@ -252,64 +249,14 @@ func (f *fakeUserCG) CreateTx(_ context.Context, _ *gorm.DB, cg *domain.Cardgrou
 
 // --- in-memory tx harness --------------------------------------------------
 
-// fakeResult is a no-op sql.Result for the recording ConnPool.
-type fakeResult struct{}
-
-func (fakeResult) LastInsertId() (int64, error) { return 0, nil }
-func (fakeResult) RowsAffected() (int64, error) { return 1, nil }
-
-// recordPool is a gorm.ConnPool that records ExecContext / QueryContext SQL
-// without a real database connection. Paired with WithoutReturning so the
-// cardgroup INSERT goes through ExecContext (no RETURNING → no *sql.Rows to
-// fabricate). This lets the production copy path run end-to-end — the inline
-// tx.Create for the cardgroup executes against the recorder, while the card
-// batch is captured at the userCard mock boundary. (The advisory lock now lives
-// in the repository, so it is recorded at the fakeUserCG boundary instead.)
-type recordPool struct {
-	sqls []string
-	args [][]any
-}
-
-func (p *recordPool) PrepareContext(_ context.Context, _ string) (*sql.Stmt, error) { return nil, nil }
-
-func (p *recordPool) ExecContext(_ context.Context, q string, args ...any) (sql.Result, error) {
-	p.sqls = append(p.sqls, q)
-	p.args = append(p.args, args)
-	return fakeResult{}, nil
-}
-
-func (p *recordPool) QueryContext(_ context.Context, q string, _ ...any) (*sql.Rows, error) {
-	p.sqls = append(p.sqls, q)
-	return nil, nil
-}
-
-func (p *recordPool) QueryRowContext(_ context.Context, _ string, _ ...any) *sql.Row { return nil }
-
-// newRecordingDB returns a *gorm.DB whose ConnPool records statements instead of
-// touching a database, plus the recorder for assertions.
-func newRecordingDB(t *testing.T) (*gorm.DB, *recordPool) {
-	t.Helper()
-	pool := &recordPool{}
-	db, err := gorm.Open(
-		postgres.New(postgres.Config{Conn: pool, WithoutQuotingCheck: true, WithoutReturning: true}),
-		&gorm.Config{DisableAutomaticPing: true},
-	)
-	require.NoError(t, err)
-	return db, pool
-}
-
-// recordingTxRunner returns a repository.TxRunner that runs fn against a recording *gorm.DB
-// session, plus the recorder and a pointer to the number of times the runner was
-// invoked.
-func recordingTxRunner(t *testing.T) (repository.TxRunner, *recordPool, *int) {
-	t.Helper()
-	db, pool := newRecordingDB(t)
+// recordingTxRunner counts invocations and gives each callback a distinct handle.
+func recordingTxRunner() (repository.TxRunner, *int) {
 	calls := 0
-	runner := func(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	runner := func(_ context.Context, fn func(repository.Tx) error) error {
 		calls++
-		return fn(db.WithContext(ctx))
+		return fn(&fakeTx{})
 	}
-	return runner, pool, &calls
+	return runner, &calls
 }
 
 // --- fixtures --------------------------------------------------------------
@@ -341,11 +288,11 @@ func newSeedUsecase(
 	card masterDeckCardRepo,
 	user masterDeckUserCardRepo,
 	userCG masterDeckUserCardgroupRepo,
-) (*masterDeckUsecase, *recordPool, *int) {
+) (*masterDeckUsecase, *int) {
 	t.Helper()
-	runner, pool, calls := recordingTxRunner(t)
+	runner, calls := recordingTxRunner()
 	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, newTestLogger())
-	return uc, pool, calls
+	return uc, calls
 }
 
 // --- constructor panic tests -----------------------------------------------
@@ -400,7 +347,7 @@ func TestCopyMasterToUser_CopiesContentWithFreshIDsAndPositions(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{}
 
-	uc, _, calls := newSeedUsecase(t, cg, card, user, userCG)
+	uc, calls := newSeedUsecase(t, cg, card, user, userCG)
 
 	copyRes, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-1")
 	got := copyRes.Cardgroup
@@ -452,7 +399,7 @@ func TestCopyMasterToUser_EmptyDeck_ReturnsNotFoundWithoutWriting(t *testing.T) 
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{}
 
-	uc, _, calls := newSeedUsecase(t, cg, card, user, userCG)
+	uc, calls := newSeedUsecase(t, cg, card, user, userCG)
 
 	copyRes, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-2")
 	got := copyRes.Cardgroup
@@ -476,7 +423,7 @@ func TestCopyMasterToUser_MasterNotFound_ReturnsInternalChain(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	copyRes, err := uc.CopyMasterToUser(context.Background(), "missing", "owner-3")
 	got := copyRes.Cardgroup
@@ -497,7 +444,7 @@ func TestMasterDeckUsecase_CopyMasterToUser_DemotedOwnerAtLimit_ReturnsLimitReac
 	userCG := &fakeUserCG{count: 5}
 
 	roles := &mockAdminRoleTxReader{isAdmin: true}
-	runner, _, _ := recordingTxRunner(t)
+	runner, _ := recordingTxRunner()
 	uc := NewMasterDeckUsecase(cg, card, user, userCG, roles, runner, newTestLogger())
 	userCG.onLock = func() { roles.isAdmin = false }
 
@@ -526,7 +473,7 @@ func TestMasterDeckUsecase_CopyMasterToUser_AdminReadInsideTx(t *testing.T) {
 		require.Zero(t, userCG.calls)
 		require.Zero(t, cg.findCalls)
 	}}
-	runner, _, calls := recordingTxRunner(t)
+	runner, calls := recordingTxRunner()
 	uc := NewMasterDeckUsecase(cg, card, user, userCG, roles, runner, newTestLogger())
 
 	res, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-under")
@@ -551,7 +498,7 @@ func TestCopyMasterToUser_ReadsRunOnLockTx(t *testing.T) {
 	card := &fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: {masterCard("mc1", masterID, "f", "b", 0)}}}
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{count: 4}
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	res, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-under")
 	require.NoError(t, err)
@@ -573,7 +520,7 @@ func TestCopyMasterToUser_LockError_Wrapped(t *testing.T) {
 	card := &fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: {masterCard("mc1", masterID, "f", "b", 0)}}}
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{lockErr: errors.New("db: lock failed")}
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	res, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-error")
 	assertInternalChain(t, err, "usecase: master deck: copy master to user")
@@ -593,7 +540,7 @@ func TestCopyMasterToUser_CountError_Wrapped(t *testing.T) {
 	card := &fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: {masterCard("mc1", masterID, "f", "b", 0)}}}
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{countErr: errors.New("db down")}
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	res, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-error")
 	assertInternalChain(t, err, "usecase: master deck: copy master to user")
@@ -613,7 +560,7 @@ func TestCopyMasterToUser_CountCancelled_IdentityPreserved(t *testing.T) {
 	card := &fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: {masterCard("mc1", masterID, "f", "b", 0)}}}
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{countErr: context.Canceled}
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	res, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-error")
 	require.Equal(t, context.Canceled, err)
@@ -632,7 +579,7 @@ func TestCopyMasterToUser_LockCancelled_IdentityPreserved(t *testing.T) {
 	card := &fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: {masterCard("mc1", masterID, "f", "b", 0)}}}
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{lockErr: context.Canceled}
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	res, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-error")
 	require.Equal(t, context.Canceled, err)
@@ -652,7 +599,7 @@ func TestCopyMasterToUser_AdminAtLimit_StillLocksAndCounts(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{count: 5}
 
-	runner, _, _ := recordingTxRunner(t)
+	runner, _ := recordingTxRunner()
 	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{isAdmin: true}, runner, newTestLogger())
 
 	res, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-admin")
@@ -682,7 +629,7 @@ func TestSeedForNewUser_CopiesAllDefaultStarters(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{count: 0} // brand-new user
 
-	uc, _, calls := newSeedUsecase(t, cg, card, user, userCG)
+	uc, calls := newSeedUsecase(t, cg, card, user, userCG)
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "new-user")
 	require.NoError(t, err)
@@ -723,7 +670,7 @@ func TestSeedForNewUser_ReadsRunOnLockTx(t *testing.T) {
 	}}
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{}
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "new-user")
 	require.NoError(t, err)
@@ -753,7 +700,7 @@ func TestSeedForNewUser_SecondCall_NoOps(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{count: 3} // user already owns cardgroups
 
-	uc, _, calls := newSeedUsecase(t, cg, card, user, userCG)
+	uc, calls := newSeedUsecase(t, cg, card, user, userCG)
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "returning-user")
 	require.NoError(t, err)
@@ -777,7 +724,7 @@ func TestSeedForNewUser_TakesAdvisoryLockBeforeCounting(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{count: 5} // short-circuit after the lock
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	_, err := uc.SeedForNewUser(context.Background(), "lock-user")
 	require.NoError(t, err)
@@ -815,7 +762,7 @@ func TestSeedForNewUser_StopsAtGeneralUserLimit(t *testing.T) {
 
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	runner, _, _ := recordingTxRunner(t)
+	runner, _ := recordingTxRunner()
 	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, logger)
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "six-starters-user")
@@ -854,7 +801,7 @@ func TestSeedForNewUser_ExactlyLimitStarters_NoWarning(t *testing.T) {
 
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	runner, _, _ := recordingTxRunner(t)
+	runner, _ := recordingTxRunner()
 	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, logger)
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "five-starters-user")
@@ -872,7 +819,7 @@ func TestSeedForNewUser_NoStarters_NoCopies(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{count: 0}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "no-starter-user")
 	require.NoError(t, err)
@@ -890,7 +837,7 @@ func TestSeedForNewUser_CountError_Propagates(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{countErr: errors.New("db down")}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	_, err := uc.SeedForNewUser(context.Background(), "err-user")
 	require.Error(t, err)
@@ -906,7 +853,7 @@ func TestSeedForNewUser_ListStartersError_PropagatesChain(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{count: 0} // brand-new user → guard passes, then list fails
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	_, err := uc.SeedForNewUser(context.Background(), "starter-err-user")
 	require.Error(t, err)
@@ -937,7 +884,7 @@ func TestSeedForNewUser_StarterLeftCatalog_SkipsAndSeedsTheRest(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{count: 0}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "mid-loop-user")
 	require.NoError(t, err, "one starter leaving the catalog must not fail the whole seed")
@@ -967,7 +914,7 @@ func TestSeedForNewUser_StarterEmptied_IsSkipped(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{count: 0}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "emptied-starter-user")
 	require.NoError(t, err)
@@ -995,7 +942,7 @@ func TestSeedForNewUser_MidLoopInfraFailure_AbortsBatch(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{count: 0}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 	// Fail the SECOND starter's master lookup with a non-sentinel error.
 	cg.findErrOnCall = 2
 	cg.findErr = boom
@@ -1014,7 +961,7 @@ func TestSeedForNewUser_ContextCancelled_PassesThrough(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{countErr: context.Canceled}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	_, err := uc.SeedForNewUser(context.Background(), "cancelled-user")
 	require.Error(t, err)
@@ -1029,7 +976,7 @@ func TestCopyMasterToUser_ContextCancelled_PassesThrough(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	copyRes, err := uc.CopyMasterToUser(context.Background(), "any-master", "owner-cancel")
 	got := copyRes.Cardgroup
@@ -1047,7 +994,7 @@ func TestCopyMasterToUser_ListCardsError_ReturnsInternalChain(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	copyRes, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-listerr")
 	got := copyRes.Cardgroup
@@ -1069,7 +1016,7 @@ func TestCopyMasterToUser_CreateCGError_PropagatesChain(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{createErr: errors.New("db constraint violation")}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	copyRes, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-createerr")
 	got := copyRes.Cardgroup
@@ -1093,7 +1040,7 @@ func TestCopyMasterToUser_UpsertCardsError_PropagatesChain(t *testing.T) {
 	user := &fakeUserCardRepo{upsertErr: errors.New("upsert failed")}
 	userCG := &fakeUserCG{}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	copyRes, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-upserterr")
 	got := copyRes.Cardgroup
@@ -1108,8 +1055,8 @@ func TestCopyMasterToUser_UpsertCardsError_PropagatesChain(t *testing.T) {
 // --- MergeMasterIntoCardgroup helpers and tests ----------------------------
 
 // stubTxRunner is a minimal repository.TxRunner for merge tests: it calls fn with a nil
-// *gorm.DB. All fakes ignore the *gorm.DB argument so nil is safe here.
-var stubTxRunner = repository.TxRunner(func(ctx context.Context, fn func(tx *gorm.DB) error) error {
+// repository.Tx. All fakes ignore the repository.Tx argument so nil is safe here.
+var stubTxRunner = repository.TxRunner(func(ctx context.Context, fn func(tx repository.Tx) error) error {
 	return fn(nil)
 })
 
@@ -1224,7 +1171,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_NotOwned_Unauthenticated(t *
 
 // TestMasterDeckUsecase_MergeMasterIntoCardgroup_PublishedProbeRunsOnTxHandle
 // pins the wiring the unpublish fix rests on: the merge's published probe goes
-// through FindPublishedByIDTx on the SAME *gorm.DB the card upsert writes
+// through FindPublishedByIDTx on the SAME repository.Tx the card upsert writes
 // through, never through the pooled FindPublishedByID. Handle identity is what
 // puts the repository's FOR SHARE lock inside the write's transaction; a probe on
 // a pooled connection would release its lock immediately and leave the window
@@ -1241,7 +1188,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PublishedProbeRunsOnTxHandle
 	}}
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{byID: map[string]*domain.Cardgroup{destID: mustCardgroup(t, destID, ownerID, "My Deck")}}
-	runner, _, _ := recordingTxRunner(t)
+	runner, _ := recordingTxRunner()
 
 	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, newTestLogger())
 
@@ -1275,7 +1222,7 @@ func TestMasterDeckUsecase_CopyMasterToUser_PublishedProbeRunsOnTxHandle(t *test
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{}
 
-	uc, _, _ := newSeedUsecase(t, cg, card, user, userCG)
+	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	_, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-txhandle")
 	require.NoError(t, err)
@@ -1718,7 +1665,7 @@ func TestMasterDeckUsecase_SeedForNewUser_DoesNotReadAdminRole(t *testing.T) {
 	userCG := &fakeUserCG{count: 0}
 
 	roles := &mockAdminRoleTxReader{isAdmin: true}
-	runner, _, _ := recordingTxRunner(t)
+	runner, _ := recordingTxRunner()
 	uc := NewMasterDeckUsecase(cg, card, user, userCG, roles, runner, newTestLogger())
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "admin-starter-user")

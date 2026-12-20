@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"backend/internal/domain"
 	"backend/internal/repository"
@@ -88,7 +87,7 @@ type mockDictCardRepo struct {
 	upsertCalls int
 }
 
-func (m *mockDictCardRepo) UpsertManyTx(_ context.Context, _ *gorm.DB, cards []*domain.Card) (repository.UpsertManyTxResult, error) {
+func (m *mockDictCardRepo) UpsertManyTx(_ context.Context, _ repository.Tx, cards []*domain.Card) (repository.UpsertManyTxResult, error) {
 	m.upsertCalls++
 	for _, c := range cards {
 		// Defensive deep copy so subsequent caller-side mutation cannot alter
@@ -120,12 +119,12 @@ func ownedCardImportCardgroupRepo(ownerID string) *mockCardImportCardgroupRepo {
 }
 
 // dictTxRunner returns a repository.TxRunner that invokes fn with a non-nil sentinel
-// *gorm.DB. The mock repository ignores the value, so an empty &gorm.DB{} is
+// repository.Tx. The mock repository ignores the value, so an empty &fakeTx{} is
 // sufficient to prove the closure ran inside the helper.
 func dictTxRunner() (repository.TxRunner, *int) {
 	calls := 0
-	sentinel := &gorm.DB{}
-	return func(_ context.Context, fn func(tx *gorm.DB) error) error {
+	sentinel := &fakeTx{}
+	return func(_ context.Context, fn func(tx repository.Tx) error) error {
 		calls++
 		return fn(sentinel)
 	}, &calls

@@ -6,11 +6,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// Tx is the transaction handle repositories accept. It is a type ALIAS (not a
-// defined type) so every existing *gorm.DB value, closure, and test fixture
-// stays assignable with zero behavior change; the usecase layer names
-// repository.Tx and stops importing gorm directly.
-type Tx = *gorm.DB
+// Tx is an open transaction. Only this package can reach the connection behind it.
+type Tx interface{ conn() *gorm.DB }
+
+type gormTx struct{ db *gorm.DB }
+
+func (tx gormTx) conn() *gorm.DB { return tx.db }
 
 // TxRunner runs fn inside one database transaction: a non-nil error rolls back.
 type TxRunner func(ctx context.Context, fn func(tx Tx) error) error
@@ -21,6 +22,8 @@ func NewTxRunner(db *gorm.DB) TxRunner {
 		return nil
 	}
 	return func(ctx context.Context, fn func(tx Tx) error) error {
-		return db.WithContext(ctx).Transaction(fn)
+		return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			return fn(gormTx{db: tx})
+		})
 	}
 }

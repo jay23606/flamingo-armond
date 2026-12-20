@@ -51,8 +51,8 @@ func (r *masterCardgroupRepo) CountCards(ctx context.Context, masterCardgroupID 
 }
 
 // CountCardsTx counts the deck's cards using the caller's transaction.
-func (r *masterCardgroupRepo) CountCardsTx(ctx context.Context, tx *gorm.DB, masterCardgroupID string) (int64, error) {
-	return countMasterCards(tx.WithContext(ctx), masterCardgroupID)
+func (r *masterCardgroupRepo) CountCardsTx(ctx context.Context, tx Tx, masterCardgroupID string) (int64, error) {
+	return countMasterCards(tx.conn().WithContext(ctx), masterCardgroupID)
 }
 
 func countMasterCards(db *gorm.DB, masterCardgroupID string) (int64, error) {

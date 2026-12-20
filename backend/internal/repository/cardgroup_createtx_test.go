@@ -28,7 +28,7 @@ func TestCardgroupRepository_CreateTx(t *testing.T) {
 	cg.UpdatedAt = time.Unix(1, 0).UTC()
 
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.CreateTx(ctx, tx, cg)
+		return repo.CreateTx(ctx, repository.NewTxForTest(tx), cg)
 	}))
 
 	got, err := repo.FindByID(ctx, string(cg.ID))
@@ -53,7 +53,7 @@ func TestCardgroupRepository_CreateTx_DeletedOwner_ReturnsOwnerNotFound(t *testi
 	require.NoError(t, deleteAuthUserInTx(ctx, userRepo, ownerID))
 
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.CreateTx(ctx, tx, newCardgroup(ownerID, "Imported deck for a deleted account"))
+		return repo.CreateTx(ctx, repository.NewTxForTest(tx), newCardgroup(ownerID, "Imported deck for a deleted account"))
 	})
 	require.ErrorIs(t, err, repository.ErrCardgroupOwnerNotFound)
 	// Standalone sentinel: a missing owner must not read as a missing cardgroup,
@@ -76,7 +76,7 @@ func TestCardgroupRepository_CreateTx_RollsBackOnError(t *testing.T) {
 
 	wantErr := context.Canceled
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := repo.CreateTx(ctx, tx, cg); err != nil {
+		if err := repo.CreateTx(ctx, repository.NewTxForTest(tx), cg); err != nil {
 			return err
 		}
 		// Force a rollback after the insert.

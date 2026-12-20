@@ -133,7 +133,7 @@ func TestClassifyMalformedClientIDAtRepositoryLookups(t *testing.T) {
 		{
 			name: "master cardgroup FindPublishedByIDTx",
 			run: func(ctx context.Context, db *gorm.DB) error {
-				_, err := NewMasterCardgroupRepository(db).FindPublishedByIDTx(ctx, db, "malformed")
+				_, err := NewMasterCardgroupRepository(db).FindPublishedByIDTx(ctx, gormTx{db: db}, "malformed")
 				return err
 			},
 			want: ErrNotFound,
@@ -164,14 +164,14 @@ func TestClassifyMalformedClientIDAtRepositoryLookups(t *testing.T) {
 		{
 			name: "user UpdateTxVersioned",
 			run: func(ctx context.Context, db *gorm.DB) error {
-				return NewUserRepository(db).UpdateTxVersioned(ctx, db, "malformed", UserUpdate{}, 1)
+				return NewUserRepository(db).UpdateTxVersioned(ctx, gormTx{db: db}, "malformed", UserUpdate{}, 1)
 			},
 			want: ErrNotFound,
 		},
 		{
 			name: "user DeleteAuthUserTx",
 			run: func(ctx context.Context, db *gorm.DB) error {
-				return NewUserRepository(db).DeleteAuthUserTx(ctx, db, "malformed")
+				return NewUserRepository(db).DeleteAuthUserTx(ctx, gormTx{db: db}, "malformed")
 			},
 			want: ErrNotFound,
 		},
@@ -201,7 +201,7 @@ func TestClassifyMalformedClientIDAtRepositoryLookups(t *testing.T) {
 		{
 			name: "user role HasRoleTx",
 			run: func(ctx context.Context, db *gorm.DB) error {
-				_, err := NewUserRoleRepository(db).HasRoleTx(ctx, db, "malformed", domain.AdminRoleName)
+				_, err := NewUserRoleRepository(db).HasRoleTx(ctx, gormTx{db: db}, "malformed", domain.AdminRoleName)
 				return err
 			},
 			want: ErrUserNotFound,
@@ -209,7 +209,7 @@ func TestClassifyMalformedClientIDAtRepositoryLookups(t *testing.T) {
 		{
 			name: "user role SetUserRolesTx user",
 			run: func(ctx context.Context, db *gorm.DB) error {
-				return NewUserRoleRepository(db).SetUserRolesTx(ctx, db, "malformed", nil)
+				return NewUserRoleRepository(db).SetUserRolesTx(ctx, gormTx{db: db}, "malformed", nil)
 			},
 			want: ErrUserNotFound,
 		},
@@ -235,7 +235,7 @@ func TestFindRolesByIDs_DropsMalformedIDsWithoutQuerying(t *testing.T) {
 	t.Parallel()
 
 	db := newInvalidTextRepresentationDB(t)
-	got, err := NewRoleRepository(db).FindByIDsTx(context.Background(), db, []string{
+	got, err := NewRoleRepository(db).FindByIDsTx(context.Background(), gormTx{db: db}, []string{
 		"malformed", "urn:uuid:0190a3c4-7d2e-7b1a-9c3f-4e5d6a7b8c9d",
 	})
 	if err != nil {

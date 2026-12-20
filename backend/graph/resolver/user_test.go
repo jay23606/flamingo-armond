@@ -10,7 +10,6 @@ import (
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
-	"gorm.io/gorm"
 
 	"backend/graph/generated"
 	"backend/graph/resolver"
@@ -38,7 +37,7 @@ func (m *mockUserRepository) Update(_ context.Context, _ string, patch repositor
 	return m.updateResult, nil
 }
 
-func (m *mockUserRepository) DeleteAuthUserTx(_ context.Context, _ *gorm.DB, _ string) error {
+func (m *mockUserRepository) DeleteAuthUserTx(_ context.Context, _ repository.Tx, _ string) error {
 	return m.deleteAuthErr
 }
 
