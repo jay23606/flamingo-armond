@@ -12,11 +12,7 @@ import (
 	"backend/internal/domain/service"
 )
 
-// newSwipeLearnDayFixture builds a swipe usecase whose card and cardgroup
-// repositories resolve "card-1" in "cg-1" owned by "user-1". existing is the
-// FSRS row FindByUserAndCardIDsTx returns; pass nil for the brand-new-card path
-// where no row exists yet. The concrete usecase receives the fixed clock after
-// construction so the public constructor signatures remain unchanged.
+// Inject the clock after construction to keep public constructor signatures unchanged.
 func newSwipeLearnDayFixture(existing *domain.UserCardFSRS, now time.Time, logger *slog.Logger) (SwipeUsecase, *mockSwipeRecordRepoForSwipe) {
 	byCardID := map[string]*domain.UserCardFSRS{}
 	if existing != nil {
@@ -48,11 +44,7 @@ func newSwipeLearnDayFixture(existing *domain.UserCardFSRS, now time.Time, logge
 	return uc, swipeRepo
 }
 
-// reviewedCardFSRS returns an already-reviewed FSRS row for "card-1" whose
-// LastReview is lastReview and whose Due is one day later, with non-zero counters.
-// A same-learn-day fixture is therefore also not due before the learn-day end, so
-// the same-learn-day repeat test checks the log to pin that the replay guard
-// runs first.
+// Both guards apply to a same-day repeat, so only the log distinguishes which ran first.
 func reviewedCardFSRS(lastReview time.Time) *domain.UserCardFSRS {
 	return &domain.UserCardFSRS{
 		UserID: domain.UserID("user-1"),
@@ -78,11 +70,7 @@ func swipeCard1WithRating(uc SwipeUsecase, rating domain.Rating) (HandleSwipeOut
 	})
 }
 
-// TestSwipeUsecase_HandleSwipe_SameLearnDayRepeat_IsSuccessShapedNoOp pins the
-// write-side complement of the learn-queue invariant: a second review of the
-// same card within the same JST learn day neither advances the schedule nor
-// writes a second swipe record, yet still returns the success outcome so a
-// replayed request needs no special client handling.
+// Success spares clients special handling for replayed requests.
 func TestSwipeUsecase_HandleSwipe_SameLearnDayRepeat_IsSuccessShapedNoOp(t *testing.T) {
 	t.Parallel()
 
@@ -94,7 +82,6 @@ func TestSwipeUsecase_HandleSwipe_SameLearnDayRepeat_IsSuccessShapedNoOp(t *test
 	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	uc, swipeRepo := newSwipeLearnDayFixture(existing, now, logger)
 
-	// The schedule map is keyed by the stored spelling of the locked ID.
 	outcome, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{CardID: "CARD-1", CardgroupID: "cg-1", Rating: int(domain.RatingEasy)})
 
 	require.NoError(t, err)
@@ -111,15 +98,10 @@ func TestSwipeUsecase_HandleSwipe_SameLearnDayRepeat_IsSuccessShapedNoOp(t *test
 	require.InDelta(t, 12.5, existing.State.Stability, 0)
 }
 
-// TestSwipeUsecase_HandleSwipe_StaleTabNextMorning_NotDueIgnored replays the
-// stale-tab counterexample: a Hard at 21:00 JST schedules the card two days out,
-// and a second rating from the same tab at 09:00 JST the next morning passes
-// both replay rules yet targets a card the learn queue does not serve. It must
-// be ignored without rescheduling the card.
 func TestSwipeUsecase_HandleSwipe_StaleTabNextMorning_NotDueIgnored(t *testing.T) {
 	t.Parallel()
 
-	day0 := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC) // 21:00 JST
+	day0 := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	uc0, repo0 := newSwipeLearnDayFixture(nil, day0, nil)
 	_, err := swipeCard1WithRating(uc0, domain.RatingHard)
 	require.NoError(t, err)
@@ -129,7 +111,7 @@ func TestSwipeUsecase_HandleSwipe_StaleTabNextMorning_NotDueIgnored(t *testing.T
 		"a first Hard at 21:00 JST must schedule the card two days out, got %s", existing.State.Due)
 	before := existing.State
 
-	day1 := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC) // 09:00 JST
+	day1 := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	uc1, swipe1 := newSwipeLearnDayFixture(existing, day1, logger)

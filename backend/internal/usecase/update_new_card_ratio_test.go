@@ -11,8 +11,6 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// mockNewCardRatioPrefRepo stubs updateNewCardRatioPrefsRepo for
-// UpsertNewCardRatio calls.
 type mockNewCardRatioPrefRepo struct {
 	err       error
 	called    int
@@ -29,8 +27,6 @@ func (m *mockNewCardRatioPrefRepo) UpsertNewCardRatio(_ context.Context, userID 
 	return m.err
 }
 
-// mockNewCardRatioUserRepo stubs updateNewCardRatioUsersRepo for the
-// post-write user refetch step.
 type mockNewCardRatioUserRepo struct {
 	user  *domain.User
 	err   error
@@ -71,8 +67,6 @@ func TestUpdateNewCardRatio_Unauthenticated(t *testing.T) {
 func TestUpdateNewCardRatio_Success(t *testing.T) {
 	t.Parallel()
 
-	// 6/10 reduces to 3/5; the usecase parses the raw ints and persists the
-	// reduced fraction.
 	want := &domain.User{ID: "u1"}
 	prefs := &mockNewCardRatioPrefRepo{}
 	users := &mockNewCardRatioUserRepo{user: want}
@@ -99,9 +93,6 @@ func TestUpdateNewCardRatio_Success(t *testing.T) {
 	}
 }
 
-// TestUpdateNewCardRatio_PrefsWriteError verifies that a generic prefs repo
-// error is eris-wrapped (not the bare UNAUTHENTICATED sentinel) and that the
-// user refetch is skipped after a write failure.
 func TestUpdateNewCardRatio_PrefsWriteError(t *testing.T) {
 	t.Parallel()
 
@@ -122,9 +113,6 @@ func TestUpdateNewCardRatio_PrefsWriteError(t *testing.T) {
 	}
 }
 
-// TestUpdateNewCardRatio_PrefsWriteCancelled verifies that context.Canceled
-// from the prefs repo is returned as-is (identity preserved, not eris-wrapped
-// as INTERNAL).
 func TestUpdateNewCardRatio_PrefsWriteCancelled(t *testing.T) {
 	t.Parallel()
 
@@ -138,8 +126,6 @@ func TestUpdateNewCardRatio_PrefsWriteCancelled(t *testing.T) {
 	}
 }
 
-// TestUpdateNewCardRatio_RefetchError verifies that a generic error from the
-// user refetch step is eris-wrapped (not the bare UNAUTHENTICATED sentinel).
 func TestUpdateNewCardRatio_RefetchError(t *testing.T) {
 	t.Parallel()
 
@@ -157,8 +143,6 @@ func TestUpdateNewCardRatio_RefetchError(t *testing.T) {
 	}
 }
 
-// TestUpdateNewCardRatio_RefetchCancelled verifies that context.DeadlineExceeded
-// from the user refetch step is returned as-is (identity preserved).
 func TestUpdateNewCardRatio_RefetchCancelled(t *testing.T) {
 	t.Parallel()
 
@@ -172,11 +156,6 @@ func TestUpdateNewCardRatio_RefetchCancelled(t *testing.T) {
 	}
 }
 
-// TestUpdateNewCardRatio_InvalidRatio_FieldAttribution pins wire attribution:
-// an invalid or over-cap share faults the numerator; a non-positive, over-cap, or
-// non-dividing reduced denominator faults the denominator. The "3/303" case
-// exposes an over-cap denominator only after reduction. No write runs for any
-// invalid ratio.
 func TestUpdateNewCardRatio_InvalidRatio_FieldAttribution(t *testing.T) {
 	t.Parallel()
 
@@ -251,9 +230,6 @@ func TestUpdateNewCardRatio_BoundaryAndLowNewShareSucceed(t *testing.T) {
 	}
 }
 
-// TestTranslateNewCardRatioErr_NilAndDefaultArm covers the two branches
-// domain.ParseNewCardRatio can never drive: a nil error passes through, and an
-// unexpected non-domain error maps to INTERNAL rather than a validation error.
 func TestTranslateNewCardRatioErr_NilAndDefaultArm(t *testing.T) {
 	t.Parallel()
 
