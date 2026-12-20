@@ -23,134 +23,56 @@ func (m *mockOwnershipFinder) FindByID(_ context.Context, _ string) (*domain.Car
 	return m.result, m.err
 }
 
-// TestAuthorizeCardgroupOrBadInput_PropagatesCancelled verifies that
-// context.Canceled returned by the repository passes through unwrapped, so
-// the caller's errors.Is(err, context.Canceled) on the bare top-level error
-// works at the usecase boundary.
-func TestAuthorizeCardgroupOrBadInput_PropagatesCancelled(t *testing.T) {
+func TestAuthorizeCardgroup_ErrorContract(t *testing.T) {
 	t.Parallel()
-	repo := &mockOwnershipFinder{err: context.Canceled}
-	err := authorizeCardgroupOrBadInput(context.Background(), repo, "cg-1", "u-1")
 
-	assertCancelled(t, err)
-	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
-}
+	assertSuccess := func(t *testing.T, err error) {
+		t.Helper()
+		require.NoError(t, err)
+	}
+	assertNotFound := func(t *testing.T, err error) {
+		t.Helper()
+		assertValidationError(t, err, "cardgroupId", "cardgroup not found")
+	}
+	assertInfraError := func(t *testing.T, err error) {
+		t.Helper()
+		assertInternalChain(t, err, "usecase: authorize cardgroup: find by id")
+		require.EqualError(t, err, "usecase: authorize cardgroup: find by id: db down")
+	}
+	// Cancellation and deadline errors must preserve identity at the usecase boundary.
+	assertContextError := func(want error) func(*testing.T, error) {
+		return func(t *testing.T, err error) {
+			t.Helper()
+			assertCancelled(t, err)
+			require.Equal(t, want, err)
+		}
+	}
 
-// TestAuthorizeCardgroupOrBadInput_PropagatesDeadlineExceeded verifies the
-// same contract for context.DeadlineExceeded, exercising the second arm of
-// isContextDone so a future regression that drops DeadlineExceeded support
-// from the guard is detected here as well as in swipe.go / learn.go.
-func TestAuthorizeCardgroupOrBadInput_PropagatesDeadlineExceeded(t *testing.T) {
-	t.Parallel()
-	repo := &mockOwnershipFinder{err: context.DeadlineExceeded}
-	err := authorizeCardgroupOrBadInput(context.Background(), repo, "cg-1", "u-1")
+	cases := []struct {
+		name                string
+		repo                mockOwnershipFinder
+		wantBadInput        func(*testing.T, error)
+		wantUnauthenticated func(*testing.T, error)
+	}{
+		{"owner", mockOwnershipFinder{result: &domain.Cardgroup{ID: "cg-1", OwnerID: "u-1"}}, assertSuccess, assertSuccess},
+		{"non-owner", mockOwnershipFinder{result: &domain.Cardgroup{ID: "cg-1", OwnerID: "other-user"}}, assertUnauthenticated, assertUnauthenticated},
+		{"not found", mockOwnershipFinder{err: repository.ErrNotFound}, assertNotFound, assertUnauthenticated},
+		{"database failure", mockOwnershipFinder{err: errors.New("db down")}, assertInfraError, assertInfraError},
+		{"canceled", mockOwnershipFinder{err: context.Canceled}, assertContextError(context.Canceled), assertContextError(context.Canceled)},
+		{"deadline exceeded", mockOwnershipFinder{err: context.DeadlineExceeded}, assertContextError(context.DeadlineExceeded), assertContextError(context.DeadlineExceeded)},
+	}
 
-	assertCancelled(t, err)
-	require.Equal(t, context.DeadlineExceeded, err, "expected unwrapped context.DeadlineExceeded, got %v", err)
-}
-
-// TestAuthorizeCardgroupOrUnauthenticated_PropagatesCancelled verifies that
-// context.Canceled returned by the repository passes through unwrapped from
-// the unauthenticated-on-missing variant as well.
-func TestAuthorizeCardgroupOrUnauthenticated_PropagatesCancelled(t *testing.T) {
-	t.Parallel()
-	repo := &mockOwnershipFinder{err: context.Canceled}
-	err := authorizeCardgroupOrUnauthenticated(context.Background(), repo, "cg-1", "u-1")
-
-	assertCancelled(t, err)
-	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
-}
-
-// TestAuthorizeCardgroupOrBadInput_NotFound_ReturnsValidationError pins the
-// pre-existing ErrNotFound branch so the new isContextDone guard cannot
-// silently shadow it.
-func TestAuthorizeCardgroupOrBadInput_NotFound_ReturnsValidationError(t *testing.T) {
-	t.Parallel()
-	repo := &mockOwnershipFinder{err: repository.ErrNotFound}
-	err := authorizeCardgroupOrBadInput(context.Background(), repo, "cg-1", "u-1")
-	assertValidationError(t, err, "cardgroupId", "cardgroup not found")
-}
-
-// TestAuthorizeCardgroupOrUnauthenticated_NotFound_ReturnsUnauthenticated
-// pins the pre-existing ErrNotFound branch for the unauthenticated variant.
-func TestAuthorizeCardgroupOrUnauthenticated_NotFound_ReturnsUnauthenticated(t *testing.T) {
-	t.Parallel()
-	repo := &mockOwnershipFinder{err: repository.ErrNotFound}
-	err := authorizeCardgroupOrUnauthenticated(context.Background(), repo, "cg-1", "u-1")
-	assertUnauthenticated(t, err)
-}
-
-// TestAuthorizeCardgroupOrBadInput_NonOwner_ReturnsUnauthenticated pins the
-// happy-path-with-non-owner branch so the guard insertion cannot perturb
-// the post-lookup ownership check.
-func TestAuthorizeCardgroupOrBadInput_NonOwner_ReturnsUnauthenticated(t *testing.T) {
-	t.Parallel()
-	repo := &mockOwnershipFinder{result: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "other-user"}}
-	err := authorizeCardgroupOrBadInput(context.Background(), repo, "cg-1", "u-1")
-	assertUnauthenticated(t, err)
-}
-
-// TestAuthorizeCardgroupOrUnauthenticated_PropagatesDeadlineExceeded verifies
-// the same contract for context.DeadlineExceeded in the unauthenticated-on-
-// missing variant, exercising the second arm of isContextDone so a future
-// regression that drops DeadlineExceeded support from the guard is detected
-// here as well as in swipe.go / learn.go.
-func TestAuthorizeCardgroupOrUnauthenticated_PropagatesDeadlineExceeded(t *testing.T) {
-	t.Parallel()
-	repo := &mockOwnershipFinder{err: context.DeadlineExceeded}
-	err := authorizeCardgroupOrUnauthenticated(context.Background(), repo, "cg-1", "u-1")
-
-	assertCancelled(t, err)
-	require.Equal(t, context.DeadlineExceeded, err, "expected unwrapped context.DeadlineExceeded, got %v", err)
-}
-
-// TestAuthorizeCardgroupOrUnauthenticated_NonOwner_ReturnsUnauthenticated pins
-// the post-lookup ownership check for the unauthenticated variant so the
-// isContextDone guard insertion cannot perturb it.
-func TestAuthorizeCardgroupOrUnauthenticated_NonOwner_ReturnsUnauthenticated(t *testing.T) {
-	t.Parallel()
-	repo := &mockOwnershipFinder{result: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "other-user"}}
-	err := authorizeCardgroupOrUnauthenticated(context.Background(), repo, "cg-1", "u-1")
-	assertUnauthenticated(t, err)
-}
-
-// TestAuthorizeCardgroupOrBadInput_Success_ReturnsNil verifies that the helper
-// returns nil when the repository finds the cardgroup and the caller is its owner.
-func TestAuthorizeCardgroupOrBadInput_Success_ReturnsNil(t *testing.T) {
-	t.Parallel()
-	repo := &mockOwnershipFinder{result: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "u-1"}}
-	err := authorizeCardgroupOrBadInput(context.Background(), repo, "cg-1", "u-1")
-	require.NoError(t, err)
-}
-
-// TestAuthorizeCardgroupOrBadInput_InfraError_WrappedAsInternal verifies that a
-// non-sentinel, non-context infrastructure error is wrapped by eris and that the
-// chain contains the canonical prefix so structured logging surfaces the right
-// operation name.
-func TestAuthorizeCardgroupOrBadInput_InfraError_WrappedAsInternal(t *testing.T) {
-	t.Parallel()
-	repo := &mockOwnershipFinder{err: errors.New("db down")}
-	err := authorizeCardgroupOrBadInput(context.Background(), repo, "cg-1", "u-1")
-	assertInternalChain(t, err, "usecase: authorize cardgroup: find by id")
-}
-
-// TestAuthorizeCardgroupOrUnauthenticated_Success_ReturnsNil verifies that the
-// helper returns nil when the repository finds the cardgroup and the caller is
-// its owner.
-func TestAuthorizeCardgroupOrUnauthenticated_Success_ReturnsNil(t *testing.T) {
-	t.Parallel()
-	repo := &mockOwnershipFinder{result: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "u-1"}}
-	err := authorizeCardgroupOrUnauthenticated(context.Background(), repo, "cg-1", "u-1")
-	require.NoError(t, err)
-}
-
-// TestAuthorizeCardgroupOrUnauthenticated_InfraError_WrappedAsInternal verifies
-// that a non-sentinel, non-context infrastructure error is wrapped by eris and
-// that the chain contains the canonical prefix in the unauthenticated-on-missing
-// variant.
-func TestAuthorizeCardgroupOrUnauthenticated_InfraError_WrappedAsInternal(t *testing.T) {
-	t.Parallel()
-	repo := &mockOwnershipFinder{err: errors.New("db down")}
-	err := authorizeCardgroupOrUnauthenticated(context.Background(), repo, "cg-1", "u-1")
-	assertInternalChain(t, err, "usecase: authorize cardgroup: find by id")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			t.Run("bad input", func(t *testing.T) {
+				err := authorizeCardgroupOrBadInput(context.Background(), &tc.repo, "cg-1", "u-1")
+				tc.wantBadInput(t, err)
+			})
+			t.Run("unauthenticated", func(t *testing.T) {
+				err := authorizeCardgroupOrUnauthenticated(context.Background(), &tc.repo, "cg-1", "u-1")
+				tc.wantUnauthenticated(t, err)
+			})
+		})
+	}
 }

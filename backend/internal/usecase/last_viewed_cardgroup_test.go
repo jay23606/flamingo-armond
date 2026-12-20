@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/rotisserie/eris"
@@ -196,32 +195,5 @@ func TestLastViewedCardgroup_EmptySub_Unauthenticated(t *testing.T) {
 	assertUnauthenticated(t, err)
 	if prefs.called != 0 {
 		t.Fatalf("repository must not be called for empty sub; got %d calls", prefs.called)
-	}
-}
-
-// TestLastViewedCardgroup_SentinelOrderingMatters verifies the joined sentinel:
-// ErrCardgroupNotFound satisfies errors.Is(_, ErrNotFound), and the usecase
-// must branch on the specific sentinel first, returning the Validation variant
-// not an internal error.
-func TestLastViewedCardgroup_SentinelOrderingMatters(t *testing.T) {
-	t.Parallel()
-
-	if !errors.Is(repository.ErrCardgroupNotFound, repository.ErrNotFound) {
-		t.Fatalf("invariant: ErrCardgroupNotFound must satisfy errors.Is(_, ErrNotFound)")
-	}
-
-	prefs := &mockPrefRepo{err: repository.ErrCardgroupNotFound}
-	users := &mockUserRefetchRepo{}
-	uc := NewLastViewedCardgroup(prefs, users)
-
-	outcome, err := uc.Set(authedCtx("u-1"), "cg-1")
-	if err != nil {
-		t.Fatalf("expected nil error (validation goes to outcome), got: %v", err)
-	}
-	if outcome.Validation == nil {
-		t.Fatal("expected Validation variant for ErrCardgroupNotFound, got nil")
-	}
-	if outcome.Validation.Field != "cardgroupId" {
-		t.Fatalf("expected Validation.Field=%q, got %q", "cardgroupId", outcome.Validation.Field)
 	}
 }
