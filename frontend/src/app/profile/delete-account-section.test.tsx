@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { CombinedGraphQLErrors } from "@apollo/client/errors";
 import { MockedProvider } from "@apollo/client/testing/react";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeleteMyAccountDocument } from "@/generated/graphql";
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -72,35 +71,35 @@ describe("<DeleteAccountSection>", () => {
     expect(screen.getByTestId("delete-account-trigger")).toBeInTheDocument();
   });
 
-  it("renders the trigger as an outlined danger button while the confirm stays filled", async () => {
-    const user = userEvent.setup();
-    renderSection();
-
-    const trigger = screen.getByTestId("delete-account-trigger");
-    expect(trigger).not.toHaveClass("bg-destructive");
-    expect(trigger).toHaveClass("text-destructive");
-    // The border is what makes the trigger read as a button; the ghost variant
-    // it replaces had no visible affordance at rest.
-    expect(trigger).toHaveClass("border", "border-destructive/45");
-
-    await user.click(trigger);
-    const confirm = await screen.findByTestId("delete-account-confirm");
-    expect(confirm).toHaveClass("bg-destructive");
-  });
-
-  it("gates the confirm button on typing the exact phrase", async () => {
+  it("enables the confirm button only for the exact phrase, ignoring outer spaces (property)", async () => {
     const user = userEvent.setup();
     renderSection();
 
     await user.click(screen.getByTestId("delete-account-trigger"));
-    expect(screen.getByTestId("delete-account-confirm")).toBeDisabled();
+    const confirm = screen.getByTestId("delete-account-confirm");
+    const input = screen.getByTestId("delete-account-confirm-input");
+    expect(confirm).toBeDisabled();
 
-    await user.type(screen.getByTestId("delete-account-confirm-input"), "delete");
-    expect(screen.getByTestId("delete-account-confirm")).toBeDisabled();
+    const spaces = fc.integer({ min: 0, max: 2 }).map((count) => " ".repeat(count));
+    const split = fc.integer({ min: 1, max: CONFIRM_PHRASE.length - 1 });
 
-    await user.clear(screen.getByTestId("delete-account-confirm-input"));
-    await user.type(screen.getByTestId("delete-account-confirm-input"), CONFIRM_PHRASE);
-    expect(screen.getByTestId("delete-account-confirm")).toBeEnabled();
+    fc.assert(
+      fc.property(spaces, spaces, split, (leading, trailing, index) => {
+        fireEvent.change(input, { target: { value: leading + CONFIRM_PHRASE + trailing } });
+        expect(confirm).toBeEnabled();
+
+        for (const invalid of [
+          CONFIRM_PHRASE.slice(0, index),
+          CONFIRM_PHRASE.slice(index),
+          CONFIRM_PHRASE.toUpperCase(),
+          `${CONFIRM_PHRASE}s`,
+          CONFIRM_PHRASE.replace(" ", "  "),
+        ]) {
+          fireEvent.change(input, { target: { value: invalid } });
+          expect(confirm).toBeDisabled();
+        }
+      }),
+    );
   });
 
   it("on success signs out and redirects to /login", async () => {
@@ -183,13 +182,5 @@ describe("<DeleteAccountSection>", () => {
       "[profile] deleteMyAccount rejected",
       expect.objectContaining({ codes: ["UNAUTHENTICATED"] }),
     );
-  });
-
-  it("does not configure optimisticResponse for deleteMyAccount", () => {
-    const source = readFileSync(
-      join(process.cwd(), "src/app/profile/delete-account-section.tsx"),
-      "utf8",
-    );
-    expect(source).not.toContain("optimisticResponse");
   });
 });

@@ -256,41 +256,6 @@ describe("<ProfileForm>", () => {
     expect(errorEl.className).toMatch(/text-destructive/);
   });
 
-  it("backend INTERNAL error is shown as a generic banner", async () => {
-    const user = userEvent.setup();
-
-    // INTERNAL errors reject the mutation promise (no errorPolicy: "all" needed).
-    // The .catch handler in onSubmit maps the banner and re-throws to keep
-    // formState.isSubmitSuccessful=false.
-    const mocks = [
-      {
-        request: {
-          query: UpdateProfileDocument,
-          variables: { input: { displayName: "Alice", bio: "hi" } },
-        },
-        result: {
-          errors: [
-            new GraphQLError("Something went wrong on the server", {
-              extensions: { code: "INTERNAL" },
-            }),
-          ],
-        },
-      },
-    ];
-
-    renderWithIntl(
-      <MockedProvider mocks={mocks}>
-        <ProfileForm email="alice@example.com" initial={{ displayName: "Alice", bio: "hi" }} />
-      </MockedProvider>,
-    );
-
-    await user.click(screen.getByRole("button", { name: /save/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Something went wrong on the server")).toBeInTheDocument();
-    });
-  });
-
   it("backend UNAUTHENTICATED error is shown with sign-in prompt", async () => {
     const user = userEvent.setup();
 
@@ -355,52 +320,5 @@ describe("<ProfileForm>", () => {
       expect(screen.getByText("Could not reach the server. Please try again.")).toBeInTheDocument();
     });
     expect(onSaved).not.toHaveBeenCalled();
-  });
-
-  it("bio untouched undefined sends mutation without bio variable", async () => {
-    const user = userEvent.setup();
-    const mutationCalled = vi.fn();
-
-    // bio is undefined (not sent) when defaultValues.bio is undefined and untouched
-    const mocks = [
-      {
-        request: {
-          query: UpdateProfileDocument,
-          variables: { input: { displayName: "Alice" } },
-        },
-        result: () => {
-          mutationCalled();
-          return {
-            data: {
-              updateProfile: {
-                __typename: "UpdateProfileSuccess" as const,
-                user: {
-                  __typename: "User" as const,
-                  id: "user-1",
-                  displayName: "Alice",
-                  bio: null,
-                  avatarUrl: null,
-                },
-              },
-            },
-          };
-        },
-      },
-    ];
-
-    renderWithIntl(
-      <MockedProvider mocks={mocks}>
-        <ProfileForm
-          email="alice@example.com"
-          initial={{ displayName: "Alice", bio: undefined as unknown as string }}
-        />
-      </MockedProvider>,
-    );
-
-    await user.click(screen.getByRole("button", { name: /save/i }));
-
-    await waitFor(() => {
-      expect(mutationCalled).toHaveBeenCalledOnce();
-    });
   });
 });

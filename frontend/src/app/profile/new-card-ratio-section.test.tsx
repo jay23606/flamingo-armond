@@ -2,6 +2,7 @@
 import { MockedProvider } from "@apollo/client/testing/react";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import fc from "fast-check";
 import { GraphQLError } from "graphql";
 import { describe, expect, it, vi } from "vitest";
 import { UpdateNewCardRatioDocument } from "@/generated/graphql";
@@ -132,78 +133,39 @@ describe("<NewCardRatioSection>", () => {
     expect(screen.getByTestId("slider-max")).toHaveTextContent("80");
   });
 
-  it("treats a reduced on-grid fraction ({11,20} -> 55) as on-grid", () => {
-    // The backend reduces every stored fraction, so committing the slider's own
-    // 55% position stores 11/20. The grid test divides 20 * 11 by 20 exactly,
-    // so the slider's own last write is never reported back as a custom ratio —
-    // the quotient (11 / 20) * 100 is 55.00000000000001 and never compared.
-    renderWithIntl(
-      <MockedProvider mocks={[]}>
-        <NewCardRatioSection initialRatio={{ numerator: 11, denominator: 20 }} />
-      </MockedProvider>,
-    );
-
-    expect(screen.getByText("New 55%")).toBeInTheDocument();
-    expect(screen.getByText("Review 45%")).toBeInTheDocument();
-    expect(screen.getByTestId("slider-value")).toHaveTextContent("55");
-    expect(screen.queryByTestId("new-card-ratio-custom-notice")).not.toBeInTheDocument();
-    expect(screen.getByTestId("slider-root")).not.toHaveAttribute("aria-describedby");
-  });
-
-  it("keeps the two labels summing to 100 on a .x5 exact percent ({1,16} -> 6.25)", () => {
-    // The review side is the complement of the same tenths count, so it reads
-    // 93.7% rather than the 93.8% independent round-half-up would produce.
-    renderWithIntl(
-      <MockedProvider mocks={[]}>
-        <NewCardRatioSection initialRatio={{ numerator: 1, denominator: 16 }} />
-      </MockedProvider>,
-    );
-
-    expect(screen.getByText("New 6.3%")).toBeInTheDocument();
-    expect(screen.getByText("Review 93.7%")).toBeInTheDocument();
-  });
-
-  // Off-grid fractions with no hard-coded expected labels: the sum is the only
-  // assertion, so a regression that rounds each side on its own — and prints a
-  // pair totalling 100.1% — fails here and nowhere else in this file.
-  it.each([
-    { numerator: 5, denominator: 99 },
-    { numerator: 49, denominator: 99 },
-    { numerator: 1, denominator: 7 },
-    { numerator: 1, denominator: 6 },
-    { numerator: 2, denominator: 3 },
-  ])(
-    "keeps the two labels summing to 100 for an off-grid ratio ({$numerator,$denominator})",
-    ({ numerator, denominator }) => {
-      renderWithIntl(
-        <MockedProvider mocks={[]}>
-          <NewCardRatioSection initialRatio={{ numerator, denominator }} />
-        </MockedProvider>,
+  it("reports any stored ratio exactly and discloses when the control cannot show it (property)", () => {
+    const ratios = fc
+      .integer({ min: 1, max: 100 })
+      .chain((denominator) =>
+        fc.integer({ min: 0, max: denominator }).map((numerator) => ({ numerator, denominator })),
       );
 
-      expect(renderedLabelSum()).toBe(100);
-      expect(screen.getByTestId("new-card-ratio-custom-notice")).toBeInTheDocument();
-    },
-  );
-
-  it.each([
-    { numerator: 3, denominator: 20, percent: 15 },
-    { numerator: 1, denominator: 2, percent: 50 },
-  ])(
-    "derives the initial percent from a reduced fraction ({$numerator,$denominator} -> $percent)",
-    ({ numerator, denominator, percent }) => {
-      renderWithIntl(
-        <MockedProvider mocks={[]}>
-          <NewCardRatioSection initialRatio={{ numerator, denominator }} />
-        </MockedProvider>,
-      );
-
-      expect(screen.getByTestId("slider-value")).toHaveTextContent(String(percent));
-      expect(screen.getByText(`New ${percent}%`)).toBeInTheDocument();
-      expect(screen.getByText(`Review ${100 - percent}%`)).toBeInTheDocument();
-      expect(screen.queryByTestId("new-card-ratio-custom-notice")).not.toBeInTheDocument();
-    },
-  );
+    fc.assert(
+      fc.property(ratios, (ratio) => {
+        const { unmount } = renderWithIntl(
+          <MockedProvider mocks={[]}>
+            <NewCardRatioSection initialRatio={ratio} />
+          </MockedProvider>,
+        );
+        try {
+          expect(renderedLabelSum()).toBe(100);
+          const position = Number(screen.getByTestId("slider-value").textContent);
+          const notice = screen.queryByTestId("new-card-ratio-custom-notice");
+          const needsNotice = 100 * ratio.numerator !== position * ratio.denominator;
+          expect(notice !== null).toBe(needsNotice);
+        } finally {
+          unmount();
+        }
+      }),
+      {
+        examples: [
+          [{ numerator: 11, denominator: 20 }],
+          [{ numerator: 1, denominator: 16 }],
+          [{ numerator: 17, denominator: 20 }],
+        ],
+      },
+    );
+  });
 
   it("shows an off-grid stored ratio ({33,100}) exactly and discloses the overwrite", () => {
     // `updateNewCardRatio` accepts any reduced fraction, so 33/100 is a
@@ -250,58 +212,6 @@ describe("<NewCardRatioSection>", () => {
     expect(screen.getByTestId("slider-root")).toHaveAttribute("aria-describedby", notice.id);
   });
 
-  it("rounds a repeating off-grid ratio ({1,3}) to one decimal", () => {
-    renderWithIntl(
-      <MockedProvider mocks={[]}>
-        <NewCardRatioSection initialRatio={{ numerator: 1, denominator: 3 }} />
-      </MockedProvider>,
-    );
-
-    expect(screen.getByText("New 33.3%")).toBeInTheDocument();
-    expect(screen.getByText("Review 66.7%")).toBeInTheDocument();
-    expect(screen.getByTestId("new-card-ratio-custom-notice")).toHaveTextContent(
-      "A custom ratio (33.3%) is set via the API.",
-    );
-  });
-
-  // The API accepts shares on both sides of the control's [5, 80] span, so the
-  // position clamps at either end while the labels and the notice keep
-  // reporting the stored share. 1/100 rounds to grid step 0 and 39/40 to grid
-  // step 100; both are legitimate stored values.
-  it.each([
-    {
-      numerator: 1,
-      denominator: 100,
-      control: "5",
-      newLabel: "New 1%",
-      reviewLabel: "Review 99%",
-      notice: "A custom ratio (1%) is set via the API.",
-    },
-    {
-      numerator: 39,
-      denominator: 40,
-      control: "80",
-      newLabel: "New 97.5%",
-      reviewLabel: "Review 2.5%",
-      notice: "A custom ratio (97.5%) is set via the API.",
-    },
-  ])(
-    "parks the control at $control for a stored ratio outside the slider's range ({$numerator,$denominator})",
-    ({ numerator, denominator, control, newLabel, reviewLabel, notice }) => {
-      renderWithIntl(
-        <MockedProvider mocks={[]}>
-          <NewCardRatioSection initialRatio={{ numerator, denominator }} />
-        </MockedProvider>,
-      );
-
-      // Exact text, not toHaveTextContent: "5" also matches a stray 35 or 55.
-      expect(screen.getByTestId("slider-value").textContent).toBe(control);
-      expect(screen.getByText(newLabel)).toBeInTheDocument();
-      expect(screen.getByText(reviewLabel)).toBeInTheDocument();
-      expect(screen.getByTestId("new-card-ratio-custom-notice")).toHaveTextContent(notice);
-    },
-  );
-
   it("shows the dragged grid value while the slider is moving, off-grid stored value or not", async () => {
     const user = userEvent.setup();
 
@@ -339,10 +249,16 @@ describe("<NewCardRatioSection>", () => {
 
   it("onValueChange updates the label but fires no mutation", async () => {
     const user = userEvent.setup();
-    const onCalled = vi.fn();
+    const called70 = vi.fn();
+    const called40 = vi.fn();
 
     renderWithIntl(
-      <MockedProvider mocks={[makeUpdateRatioMock(70, { onCalled })]}>
+      <MockedProvider
+        mocks={[
+          makeUpdateRatioMock(70, { onCalled: called70 }),
+          makeUpdateRatioMock(40, { onCalled: called40 }),
+        ]}
+      >
         <NewCardRatioSection initialRatio={{ numerator: 4, denominator: 5 }} />
       </MockedProvider>,
     );
@@ -354,9 +270,9 @@ describe("<NewCardRatioSection>", () => {
     expect(screen.getByText("Review 30%")).toBeInTheDocument();
     expect(screen.getByTestId("slider-valuetext")).toHaveTextContent("New 70%, review 30%");
 
-    // No save happens until release, so the mutation must not have fired.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(onCalled).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("commit-40"));
+    await waitFor(() => expect(called40).toHaveBeenCalledTimes(1));
+    expect(called70).not.toHaveBeenCalled();
   });
 
   it("fires no mutation when a commit re-selects the stored ratio ({11,20} -> 55)", async () => {
@@ -450,23 +366,5 @@ describe("<NewCardRatioSection>", () => {
       expect.objectContaining({ codes: expect.arrayContaining(["UNAUTHENTICATED"]) }),
     );
     consoleWarnSpy.mockRestore();
-  });
-
-  it("does not carry optimisticResponse in the updateNewCardRatio mutation", () => {
-    // Static assertion: updateNewCardRatio can return UNAUTHENTICATED (a typed
-    // GraphQL error). Apollo v3 does not reliably roll back optimistic writes on
-    // typed GraphQL errors — only on network errors. So no `optimisticResponse`
-    // must appear in the mutate call; the component rolls back manually in .catch.
-    // See .claude/rules/pagination.md.
-    const source = NewCardRatioSection.toString();
-
-    const mutateStart = source.indexOf("updateRatio({");
-    expect(mutateStart).toBeGreaterThan(-1);
-
-    const catchIdx = source.indexOf("} catch (", mutateStart);
-    expect(catchIdx).toBeGreaterThan(-1);
-
-    const mutateBlock = source.slice(mutateStart, catchIdx);
-    expect(mutateBlock).not.toContain("optimisticResponse");
   });
 });

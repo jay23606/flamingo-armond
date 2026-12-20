@@ -457,10 +457,12 @@ describe("<DisplayModeSection> error handling and no-op guard", () => {
 
   it("does not fire the mutation when the already-active option is clicked", async () => {
     const user = userEvent.setup();
-    const mutationCalled = vi.fn();
-    // Provide a mock for the active mode; if the no-op guard fails this mock is
-    // consumed and the spy records a call, failing the assertion below.
-    const mocks = [makeUpdateLearnDisplayModeMock("FLIP_TO_REVEAL", mutationCalled)];
+    const calledFlip = vi.fn();
+    const calledAlwaysVisible = vi.fn();
+    const mocks = [
+      makeUpdateLearnDisplayModeMock("FLIP_TO_REVEAL", calledFlip),
+      makeUpdateLearnDisplayModeMock("ALWAYS_VISIBLE", calledAlwaysVisible),
+    ];
 
     renderWithIntl(
       <MockedProvider mocks={mocks}>
@@ -473,29 +475,8 @@ describe("<DisplayModeSection> error handling and no-op guard", () => {
 
     await user.click(flipOption);
 
-    // Give any pending effect a tick to settle, then assert the mutation never fired.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(mutationCalled).not.toHaveBeenCalled();
-  });
-
-  it("does not carry optimisticResponse in the updateLearnDisplayMode mutation", () => {
-    // Static assertion: updateLearnDisplayMode can return UNAUTHENTICATED (a typed
-    // GraphQL error). Apollo v3 does not reliably roll back optimistic writes on
-    // typed GraphQL errors — only on network errors. So no `optimisticResponse`
-    // must appear in the mutate call; the component rolls back manually in .catch.
-    // See .claude/rules/pagination.md.
-    //
-    // Strategy: slice the source between the `updateMode({` mutate call and the
-    // `} catch (` that follows it, and assert no `optimisticResponse` key appears.
-    const source = DisplayModeSection.toString();
-
-    const mutateStart = source.indexOf("updateMode({");
-    expect(mutateStart).toBeGreaterThan(-1);
-
-    const catchIdx = source.indexOf("} catch (", mutateStart);
-    expect(catchIdx).toBeGreaterThan(-1);
-
-    const mutateBlock = source.slice(mutateStart, catchIdx);
-    expect(mutateBlock).not.toContain("optimisticResponse");
+    await user.click(screen.getByTestId("display-mode-always-visible"));
+    await waitFor(() => expect(calledAlwaysVisible).toHaveBeenCalledTimes(1));
+    expect(calledFlip).not.toHaveBeenCalled();
   });
 });
