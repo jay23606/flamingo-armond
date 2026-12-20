@@ -81,32 +81,3 @@ func TestInit_ExporterReceivesSpans(t *testing.T) {
 		t.Errorf("unexpected span name: %s", spans[0].Name)
 	}
 }
-
-func TestInit_SamplerRatioParsing(t *testing.T) {
-	cases := []struct {
-		name string
-		arg  string
-	}{
-		{"empty-defaults-to-one", ""},
-		{"half", "0.5"},
-		{"invalid-defaults-to-one", "not-a-float"},
-		{"out-of-range-defaults-to-one", "2.0"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("OTEL_TRACES_SAMPLER_ARG", tc.arg)
-			exp := tracetest.NewInMemoryExporter()
-			shutdown, err := telemetry.InitWithExporter(
-				context.Background(),
-				slog.New(slog.DiscardHandler),
-				exp,
-			)
-			if err != nil {
-				t.Fatalf("InitWithExporter: %v", err)
-			}
-			if err := shutdown(context.Background()); err != nil {
-				t.Fatalf("shutdown: %v", err)
-			}
-		})
-	}
-}

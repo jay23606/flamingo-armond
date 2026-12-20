@@ -15,12 +15,11 @@ type Props = {
   deckName: string;
   initialConnection: AdminMasterCardsConnectionQuery["adminMasterCardsConnection"] | null;
   /**
-   * Page-level header rendered above the search box. Pass a render function to
-   * receive the live `totalCount` (sourced from the Apollo cache, kept in sync
-   * with create/delete/fetchMore) plus the add-card and batch-import openers,
-   * or a plain `ReactNode` to render as-is. Omitted → no header is rendered.
+   * Renders the page-level header above the search box with the live
+   * `totalCount` (sourced from the Apollo cache, kept in sync with
+   * create/delete/fetchMore) and the add-card and batch-import openers.
    */
-  sectionHeader?: ReactNode | ((args: SectionHeaderArgs) => ReactNode);
+  sectionHeader: (args: SectionHeaderArgs) => ReactNode;
 };
 
 export function MasterCardsClient({ masterId, deckName, initialConnection, sectionHeader }: Props) {

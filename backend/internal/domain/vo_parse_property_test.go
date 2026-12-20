@@ -26,6 +26,14 @@ func TestParseRoleName_Property_CanonicalFixedPoint(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		input := strings.Join(rapid.SliceOfN(atoms, 0, 60).Draw(t, "atoms"), "")
 		name, err := ParseRoleName(input)
+		if len(strings.TrimSpace(input)) > RoleNameMax {
+			require.ErrorIs(t, err, ErrRoleNameTooLong)
+			return
+		}
+		if strings.ContainsAny(input, "\u0130\u212a") {
+			require.ErrorIs(t, err, ErrRoleNameInvalid)
+			return
+		}
 		if err != nil {
 			require.True(t, errors.Is(err, ErrRoleNameRequired) || errors.Is(err, ErrRoleNameTooLong) || errors.Is(err, ErrRoleNameInvalid), "unexpected error: %v", err)
 			return
@@ -50,7 +58,9 @@ func TestParseRoleName_Property_AcceptsAnyCasedSlug(t *testing.T) {
 	})
 }
 
-// TestParseDisplayName_Property_ReservedAnyCaseAndPadding checks that reserved names match in any case with padding and require a whole-name match.
+// TestParseDisplayName_Property_ReservedAnyCaseAndPadding checks that reserved
+// names still match with mixed case, padding, fullwidth letters and embedded
+// invisible runes. Only a whole-name match is reserved.
 func TestParseDisplayName_Property_ReservedAnyCaseAndPadding(t *testing.T) {
 	t.Parallel()
 	names := slices.Sorted(maps.Keys(reservedDisplayNames))
@@ -61,15 +71,22 @@ func TestParseDisplayName_Property_ReservedAnyCaseAndPadding(t *testing.T) {
 				return '\u0130'
 			}
 			if rapid.Bool().Draw(t, "upper") {
-				return unicode.ToUpper(r)
+				r = unicode.ToUpper(r)
+			}
+			if rapid.Bool().Draw(t, "fullwidth") {
+				return r + 0xfee0
 			}
 			return r
 		}, name)
+		letters := []rune(cased)
+		at := rapid.IntRange(1, len(letters)-1).Draw(t, "position")
+		hidden := rapid.SampledFrom([]string{"", "\u200b", "\ufeff", "\u00ad", "\x01", "\ufe0f"}).Draw(t, "invisible")
+		cased = string(letters[:at]) + hidden + string(letters[at:])
 		left, right := genGoSpacePad().Draw(t, "left"), genGoSpacePad().Draw(t, "right")
 		_, err := ParseDisplayName(left + cased + right)
 		require.ErrorIs(t, err, ErrDisplayNameReserved)
 		extended := cased + rapid.StringMatching("[a-z]").Draw(t, "suffix")
-		if _, reserved := reservedDisplayNames[strings.ToLower(extended)]; !reserved {
+		if _, reserved := reservedDisplayNames[reservedNameKey(extended)]; !reserved {
 			_, err := ParseDisplayName(left + extended + right)
 			require.NotErrorIs(t, err, ErrDisplayNameReserved)
 		}

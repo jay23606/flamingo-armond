@@ -1,10 +1,8 @@
 import { graphql } from "@/generated";
 import type { MasterCatalogQueryVariables } from "@/generated/graphql";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 
 // Master catalog queries
-
-/** Shared page size for masterCatalog — SSR seed and client must use the same value. */
-const CATALOG_PAGE_SIZE = 20;
 
 /**
  * Default variables for {@link MasterCatalogDocument}. Every read site — RSC
@@ -14,7 +12,7 @@ const CATALOG_PAGE_SIZE = 20;
  * another silently splits the cache and makes the SSR seed dead code.
  */
 export const CATALOG_DEFAULT_VARS: MasterCatalogQueryVariables = {
-  first: CATALOG_PAGE_SIZE,
+  first: LIST_PAGE_SIZE,
   search: null,
 };
 

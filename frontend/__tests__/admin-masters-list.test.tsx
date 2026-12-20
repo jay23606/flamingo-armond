@@ -5,8 +5,8 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AdminMastersClient } from "@/app/admin/masters/admin-masters-client";
-import { ADMIN_MASTERS_PAGE_SIZE } from "@/app/admin/masters/queries";
 import { AdminMastersDocument } from "@/generated/graphql";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
   type ApolloMockLeakSpyResult,
@@ -143,7 +143,7 @@ function makeConnection(masters: MasterNode[], hasNextPage: boolean): MasterConn
 
 // The component's useQuery always sends first.
 const BASE_VARS = {
-  first: ADMIN_MASTERS_PAGE_SIZE,
+  first: LIST_PAGE_SIZE,
 };
 
 // ---------------------------------------------------------------------------

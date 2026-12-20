@@ -4,6 +4,7 @@ import type { OnboardingStartQuery as OnboardingStartQueryType } from "@/generat
 import { redirectIfAuthError } from "@/lib/apollo/graphql-errors";
 import { gqlFetch } from "@/lib/apollo/server";
 import { isUserOnboarded } from "@/lib/auth/onboarding";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 import { newCardgroupPath } from "@/lib/routes";
 import { requireAuthenticated } from "@/lib/supabase/auth-status";
 import { OnboardingStartClient } from "./onboarding-start-client";
@@ -23,7 +24,10 @@ export default async function OnboardingStartPage() {
 
   let data: OnboardingStartQueryType;
   try {
-    data = await gqlFetch(OnboardingStartQuery, { revalidate: 0 });
+    data = await gqlFetch(OnboardingStartQuery, {
+      variables: { first: LIST_PAGE_SIZE },
+      revalidate: 0,
+    });
   } catch (err) {
     redirectIfAuthError(err, "/login");
     // err.message is omitted deliberately — gqlFetch error messages can carry
