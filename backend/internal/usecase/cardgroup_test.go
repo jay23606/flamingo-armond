@@ -1097,8 +1097,8 @@ func TestCardgroupUC_Connection_FirstPage(t *testing.T) {
 	if out.TotalCount != 3 {
 		t.Fatalf("TotalCount = %d, want 3", out.TotalCount)
 	}
-	if len(out.Cardgroups) != 2 {
-		t.Fatalf("len(Cardgroups) = %d, want 2 (trailing row trimmed)", len(out.Cardgroups))
+	if len(out.Items) != 2 {
+		t.Fatalf("len(Items) = %d, want 2 (trailing row trimmed)", len(out.Items))
 	}
 	if !out.HasNext {
 		t.Fatal("HasNext = false, want true (overflow row detected)")
@@ -1147,11 +1147,11 @@ func TestCardgroupUC_Connection_Search(t *testing.T) {
 	if out.TotalCount != 1 {
 		t.Fatalf("TotalCount = %d, want 1", out.TotalCount)
 	}
-	if len(out.Cardgroups) != 1 {
-		t.Fatalf("len(Cardgroups) = %d, want 1", len(out.Cardgroups))
+	if len(out.Items) != 1 {
+		t.Fatalf("len(Items) = %d, want 1", len(out.Items))
 	}
-	if out.Cardgroups[0].Name != "apple" {
-		t.Fatalf("Cardgroups[0].Name = %q, want %q", out.Cardgroups[0].Name, "apple")
+	if out.Items[0].Name != "apple" {
+		t.Fatalf("Items[0].Name = %q, want %q", out.Items[0].Name, "apple")
 	}
 }
 

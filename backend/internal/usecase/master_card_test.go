@@ -301,8 +301,8 @@ func TestMasterCard_ListMasterCards_TotalCountOnly(t *testing.T) {
 	if out.TotalCount != 17 {
 		t.Fatalf("expected TotalCount 17, got %d", out.TotalCount)
 	}
-	if len(out.Cards) != 0 {
-		t.Fatalf("expected no cards, got %d", len(out.Cards))
+	if len(out.Items) != 0 {
+		t.Fatalf("expected no cards, got %d", len(out.Items))
 	}
 	if out.HasNext || out.HasPrev {
 		t.Fatalf("expected no page flags, got hasNext=%v hasPrev=%v", out.HasNext, out.HasPrev)
@@ -331,8 +331,8 @@ func TestMasterCard_ListMasterCards_ReturnsEdgesAndCursors(t *testing.T) {
 	if out.TotalCount != 2 {
 		t.Fatalf("expected TotalCount 2, got %d", out.TotalCount)
 	}
-	if len(out.Cards) != 2 {
-		t.Fatalf("expected 2 cards, got %d", len(out.Cards))
+	if len(out.Items) != 2 {
+		t.Fatalf("expected 2 cards, got %d", len(out.Items))
 	}
 	// StartCur / EndCur MUST be the RAW node ids, NOT cursor.Encode(...). The
 	// resolver's connection layer applies the cursor encoder once; storing the

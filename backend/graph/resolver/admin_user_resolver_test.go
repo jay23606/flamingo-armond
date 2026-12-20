@@ -28,7 +28,7 @@ import (
 // ---------------------------------------------------------------------------
 
 type mockAdminUserUsecase struct {
-	listResult    *usecase.AdminUserConnection
+	listResult    *usecase.Connection[*domain.User]
 	listErr       error
 	getResult     *domain.User
 	getErr        error
@@ -42,7 +42,7 @@ type mockAdminUserUsecase struct {
 	deleteCalls  int
 }
 
-func (m *mockAdminUserUsecase) List(_ context.Context, _ *int, _, _ *string) (*usecase.AdminUserConnection, error) {
+func (m *mockAdminUserUsecase) List(_ context.Context, _ *int, _, _ *string) (*usecase.Connection[*domain.User], error) {
 	return m.listResult, m.listErr
 }
 func (m *mockAdminUserUsecase) Get(_ context.Context, _ string) (*domain.User, error) {
@@ -198,8 +198,8 @@ func TestAdminUserResolver_Users_AdminHappyPath(t *testing.T) {
 	t.Parallel()
 
 	mock := &mockAdminUserUsecase{
-		listResult: &usecase.AdminUserConnection{
-			Users: []*domain.User{
+		listResult: &usecase.Connection[*domain.User]{
+			Items: []*domain.User{
 				{ID: "u1", DisplayName: dnPtr("Alice")},
 				{ID: "u2", DisplayName: dnPtr("Bob")},
 			},
@@ -277,8 +277,8 @@ func TestAdminUserResolver_Roles_BatchesIntoOneQueryPerPage(t *testing.T) {
 	generalRole := &domain.Role{ID: "role-general", Name: domain.GeneralRoleName}
 
 	mock := &mockAdminUserUsecase{
-		listResult: &usecase.AdminUserConnection{
-			Users: []*domain.User{
+		listResult: &usecase.Connection[*domain.User]{
+			Items: []*domain.User{
 				{ID: "u1"},
 				{ID: "u2"},
 				{ID: "u3"},
