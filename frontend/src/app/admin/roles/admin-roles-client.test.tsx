@@ -284,6 +284,30 @@ describe("AdminRolesClient — SwipeableRow wrapping", () => {
 });
 
 describe("AdminRolesClient — create role sheet", () => {
+  it("network failure shows the generic banner and keeps the sheet open", async () => {
+    const user = userEvent.setup();
+    mockSearchParamsValue = "new=true";
+
+    const mocks = [
+      {
+        request: { query: AdminCreateRoleDocument, variables: { name: "moderator" } },
+        error: new Error("network down"),
+      },
+    ];
+
+    renderRoles([], mocks);
+
+    await user.type(screen.getByRole("textbox"), "Moderator");
+    await user.click(screen.getByRole("button", { name: /create/i }));
+
+    expect(await screen.findByTestId("admin-role-new-unexpected-payload-error")).toHaveTextContent(
+      enMessages.Common.somethingWentWrong,
+    );
+    expect(screen.getByRole("textbox")).toHaveValue("Moderator");
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
   it("CreateRoleSuccess submits a normalized name and closes the sheet", async () => {
     const user = userEvent.setup();
     mockSearchParamsValue = "new=true";
@@ -507,6 +531,75 @@ describe("AdminRolesClient — create role sheet", () => {
 });
 
 describe("AdminRolesClient — edit role sheet", () => {
+  it("network failure shows one localized banner", async () => {
+    const user = userEvent.setup();
+    mockSearchParamsValue = "edit=r-mod";
+
+    const mocks = [
+      {
+        request: { query: AdminRoleDocument, variables: { id: CUSTOM_ROLE.id } },
+        result: { data: { role: { __typename: "Role" as const, ...CUSTOM_ROLE } } },
+      },
+      {
+        request: {
+          query: AdminUpdateRoleDocument,
+          variables: { id: CUSTOM_ROLE.id, name: "reviewer" },
+        },
+        error: new Error("network down"),
+      },
+    ];
+
+    renderRoles([CUSTOM_ROLE], mocks, { locale: "ja", messages: jaMessages });
+
+    await waitFor(() => {
+      expect(screen.getByRole("textbox")).toHaveValue("moderator");
+    });
+    await user.clear(screen.getByRole("textbox"));
+    await user.type(screen.getByRole("textbox"), "Reviewer");
+    await user.click(screen.getByRole("button", { name: jaMessages.Common.save }));
+
+    await waitFor(() => {
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(screen.getByRole("alert")).toHaveTextContent(jaMessages.Common.somethingWentWrong);
+    });
+  });
+
+  it("UNAUTHENTICATED shows a single auth banner", async () => {
+    const user = userEvent.setup();
+    mockSearchParamsValue = "edit=r-mod";
+
+    const mocks = [
+      {
+        request: { query: AdminRoleDocument, variables: { id: CUSTOM_ROLE.id } },
+        result: { data: { role: { __typename: "Role" as const, ...CUSTOM_ROLE } } },
+      },
+      {
+        request: {
+          query: AdminUpdateRoleDocument,
+          variables: { id: CUSTOM_ROLE.id, name: "reviewer" },
+        },
+        error: makeCodedError("UNAUTHENTICATED"),
+      },
+    ];
+
+    renderRoles([CUSTOM_ROLE], mocks);
+
+    await waitFor(() => {
+      expect(screen.getByRole("textbox")).toHaveValue("moderator");
+    });
+    await user.clear(screen.getByRole("textbox"));
+    await user.type(screen.getByRole("textbox"), "Reviewer");
+    await user.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() => {
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(screen.getByRole("alert")).toHaveAttribute(
+        "data-testid",
+        "admin-role-edit-auth-error",
+      );
+    });
+  });
+
   it("loads the full role record and saves through the sheet", async () => {
     const user = userEvent.setup();
     mockSearchParamsValue = "edit=r-mod";
