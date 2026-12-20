@@ -30,6 +30,7 @@ type CreateError =
 
 /** Collapsed edit-sheet banner state — one of the typed outcomes the hook returns. */
 type EditError =
+  | { kind: "validation"; field: string; message: string }
   | { kind: "systemRole"; message: string }
   | { kind: "auth"; authError: AuthKind }
   | { kind: "unexpected" };
@@ -94,20 +95,24 @@ function EditRoleSheetBody({
   loading,
   submitting,
   mutationError,
+  validationError,
   authError,
   systemRoleError,
   unexpectedPayloadError,
   queryErrorBanner,
+  onEdit,
   submit,
 }: {
   role: AdminRoleView | null;
   loading: boolean;
   submitting: boolean;
   mutationError: unknown;
+  validationError: ValidationError | null;
   authError: "unauthenticated" | "forbidden" | null;
   systemRoleError: string | null;
   unexpectedPayloadError: string | null;
   queryErrorBanner: string | undefined;
+  onEdit: () => void;
   submit: (values: { name: string }) => Promise<void>;
 }) {
   const t = useTranslations("Admin");
@@ -149,6 +154,11 @@ function EditRoleSheetBody({
           signInLabel={t("signInAgain")}
         />
       ) : null}
+      {validationError ? (
+        <ErrorBanner data-testid="admin-role-edit-validation-error">
+          {validationError.message}
+        </ErrorBanner>
+      ) : null}
       {systemRoleError ? (
         <ErrorBanner data-testid="admin-role-edit-system-role-error">{systemRoleError}</ErrorBanner>
       ) : null}
@@ -166,6 +176,7 @@ function EditRoleSheetBody({
         error={mutationError}
         readOnly={readOnly}
         onCancel={close}
+        onEdit={onEdit}
       />
     </div>
   );
@@ -326,6 +337,9 @@ export function AdminRolesClient({ initialRoles }: Props) {
         resetEditSheetState();
         close({ refresh: true });
         return;
+      case "validation":
+        setEditError({ kind: "validation", field: outcome.field, message: outcome.message });
+        return;
       case "systemRole":
         setEditError({ kind: "systemRole", message: outcome.message });
         return;
@@ -444,12 +458,14 @@ export function AdminRolesClient({ initialRoles }: Props) {
             loading={editTarget.loading}
             submitting={updating}
             mutationError={updateMutationError}
+            validationError={editError?.kind === "validation" ? editError : null}
             authError={editError?.kind === "auth" ? editError.authError : null}
             systemRoleError={editError?.kind === "systemRole" ? editError.message : null}
             unexpectedPayloadError={
               editError?.kind === "unexpected" ? tCommon("somethingWentWrong") : null
             }
             queryErrorBanner={editQueryErrorBanner}
+            onEdit={() => setEditError((prev) => (prev?.kind === "auth" ? prev : null))}
             submit={handleEditSubmit}
           />
         ) : null}

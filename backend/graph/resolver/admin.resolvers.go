@@ -66,14 +66,15 @@ func (r *mutationResolver) CreateRole(ctx context.Context, name string) (model.C
 
 // UpdateRole is the resolver for the updateRole field.
 //
-// Returns a union: `model.UpdateRoleSuccess` on the happy path, or
-// `model.CannotModifySystemRoleError` when the target role is a system role
-// ("admin", "general"). The system-role case is "errors as data" — the second
-// return value is reserved for real errors (auth, validation, internal).
+// Returns UpdateRoleSuccess, InputValidationError or CannotModifySystemRoleError.
+// The error return is reserved for authorization, cancellation and infrastructure failures.
 func (r *mutationResolver) UpdateRole(ctx context.Context, id string, name string) (model.UpdateRoleResult, error) {
 	outcome, err := r.AdminRoleUC.Update(ctx, id, name)
 	if err != nil {
 		return nil, gqlerr.FromUsecaseError(ctx, err)
+	}
+	if outcome.Validation != nil {
+		return toInputValidationError(outcome.Validation), nil
 	}
 	if outcome.SystemRoleConflict != nil {
 		return model.CannotModifySystemRoleError{

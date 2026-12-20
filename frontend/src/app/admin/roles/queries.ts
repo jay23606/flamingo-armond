@@ -37,6 +37,10 @@ export const AdminUpdateRoleMutation = graphql(`
           ...AdminRoleFields
         }
       }
+      ... on InputValidationError {
+        field
+        message
+      }
       ... on CannotModifySystemRoleError {
         message
         roleId
