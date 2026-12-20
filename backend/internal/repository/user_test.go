@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 // enabled would nil-panic instead of skipping. Add a new Docker-free test's name
 // here, or it will not run when Docker is unavailable.
 const dockerFreeTests = "^(TestBulkStatementChunk_|TestClassify|TestConstraintClassifiers_|TestCursorWhere_|" +
-	"TestDomainRejectsOverCapEmoji|TestEscapeLikePattern|TestFindRolesByIDs_|TestIncompressibleFront_|" +
+	"TestClampPageSize_|TestSearchLikePattern_|TestEmptyIDs_|TestDomainRejectsOverCapEmoji|TestEscapeLikePattern|TestFindRolesByIDs_|TestIncompressibleFront_|" +
 	"TestMasterCardgroupToDomain_|TestOrderClause_|TestPgConstraintViolation|" +
 	"TestRefetchAfterUpdate|TestTextLengthViolationError_|" +
 	"TestToDomainUserPreference_|TestUserCardFSRSToDomain_|TestZWJEmojiAtGraphemeCap_)"
