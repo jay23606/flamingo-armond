@@ -232,11 +232,6 @@ func (r *countingUserPreferenceRepo) FindByUserIDs(ctx context.Context, userIDs 
 	return r.findByUserIDs(ctx, userIDs)
 }
 
-// FindByUserID is needed to satisfy repository.UserPreferenceRepository.
-func (r *countingUserPreferenceRepo) FindByUserID(_ context.Context, _ string) (*domain.UserPreference, error) {
-	panic("countingUserPreferenceRepo.FindByUserID not configured")
-}
-
 // UpsertLastViewedCardgroup is needed to satisfy repository.UserPreferenceRepository.
 func (r *countingUserPreferenceRepo) UpsertLastViewedCardgroup(_ context.Context, _ domain.UserID, _ domain.CardgroupID) error {
 	panic("countingUserPreferenceRepo.UpsertLastViewedCardgroup not configured")

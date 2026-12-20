@@ -83,13 +83,13 @@ func (m *cardMockCGRepo) FindByID(_ context.Context, _ string) (*domain.Cardgrou
 	return m.findResult, nil
 }
 
-// learnUserPrefsStub satisfies usecase.UserPrefsForLearn. Returning ErrNotFound
+// learnUserPrefsStub satisfies usecase.UserPrefsForLearn. Returning no preference
 // keeps NextDueCards on the default new-card ratio, so the learn resolver tests
 // exercise the default 1:4 ordering.
 type learnUserPrefsStub struct{}
 
-func (learnUserPrefsStub) FindByUserID(_ context.Context, _ string) (*domain.UserPreference, error) {
-	return nil, repository.ErrNotFound
+func (learnUserPrefsStub) Load(_ context.Context, _ string) (*domain.UserPreference, error) {
+	return nil, nil
 }
 
 // duplicateCardMockRepo embeds cardMockRepo and overrides the two methods

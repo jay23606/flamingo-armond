@@ -6,7 +6,6 @@ import (
 
 	"github.com/rotisserie/eris"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"backend/internal/domain"
 )
@@ -45,41 +44,56 @@ type dueCardRow struct {
 	UCSCreatedAt     *time.Time `gorm:"column:ucs_created_at"`
 }
 
-// findDueCardsOn fetches review (due IS NOT NULL, due < DueBefore, last_review < ReviewedBefore and < CreditReviewedBefore) and unseen windows.
-// The guards enforce JST learn-day exclusion and UTC-date scheduling credit; due uses the exclusive JST day end.
-// Reviews sort by floor(elapsed days)/stability ASC: parameters.go:ForgettingCurve and arithmetic.go:decayAndFactor
-// make R decrease with t/S; steps.go:dateDiffRaw floors elapsed days, and arithmetic.go:constrainStability clamps stability.
-// Up to 2*limit rows return, reviews first then newest-added cards; OrderingPolicy interleaves without reordering either kind.
+const dueCardColumns = `cards.id, cards.cardgroup_id, cards.front, cards.back, cards.created_at, cards.updated_at, cards.position,
+            ucs.user_id AS ucs_user_id, ucs.card_id AS ucs_card_id, ucs.state AS ucs_state,
+            ucs.due AS ucs_due, ucs.stability AS ucs_stability, ucs.difficulty AS ucs_difficulty,
+            ucs.reps AS ucs_reps, ucs.lapses AS ucs_lapses, ucs.last_review AS ucs_last_review,
+            ucs.scheduled_days AS ucs_scheduled_days, ucs.created_at AS ucs_created_at`
+
+const dueCardJoin = "LEFT JOIN user_card_fsrs ucs ON ucs.user_id = ? AND ucs.card_id = cards.id"
+const reviewOrder = "floor(extract(epoch FROM (?::timestamptz - ucs_last_review)) / 86400) / greatest(ucs_stability, 0.001) ASC, ucs_due ASC, id ASC"
+const newCardOrder = "created_at DESC, position DESC, id DESC"
+
+// findDueCardsOn excludes reviews from the current JST learn day or UTC credit date.
+// Reviews sort by elapsed whole days divided by stability, then by due time and ID.
+// Each inner LIMIT protects reviews from a backlog of new cards and bounds the
+// rows numbered per window. UNION ALL provides no ordering guarantee, so the
+// outer ORDER BY returns up to 2*limit rows in review order followed by new cards.
 func findDueCardsOn(db *gorm.DB, userID, cardgroupID string, window domain.LearnWindow, limit int) ([]domain.DueCard, error) {
 	userID = coalesceUserIDForJoin(userID)
 	if limit <= 0 {
 		return []domain.DueCard{}, nil
 	}
 
-	reviewRows, err := dueRowsOn(db, userID,
-		"cards.cardgroup_id = ? AND ucs.due IS NOT NULL AND ucs.due < ? AND ucs.last_review < ? AND ucs.last_review < ?",
-		[]any{cardgroupID, window.DueBefore, window.ReviewedBefore, window.CreditReviewedBefore},
-		clause.Expr{
-			SQL:  "floor(extract(epoch FROM (?::timestamptz - ucs.last_review)) / 86400) / greatest(ucs.stability, 0.001) ASC, ucs.due ASC, cards.id ASC",
-			Vars: []any{window.Now},
-		},
-		limit,
-		"repository: card: find due cards")
-	if err != nil {
-		return nil, err
+	const wrapMsg = "repository: card: find due cards"
+	const query = `SELECT * FROM (
+    SELECT 0 AS bucket, row_number() OVER (ORDER BY ` + reviewOrder + `) AS rn, r.*
+    FROM (
+        SELECT * FROM (
+            SELECT ` + dueCardColumns + `
+            FROM cards ` + dueCardJoin + `
+            WHERE cards.cardgroup_id = ? AND ucs.due IS NOT NULL AND ucs.due < ?
+              AND ucs.last_review < ? AND ucs.last_review < ?
+        ) j ORDER BY ` + reviewOrder + ` LIMIT ?
+    ) r
+    UNION ALL
+    SELECT 1 AS bucket, row_number() OVER (ORDER BY ` + newCardOrder + `) AS rn, n.*
+    FROM (
+        SELECT * FROM (
+            SELECT ` + dueCardColumns + `
+            FROM cards ` + dueCardJoin + `
+            WHERE cards.cardgroup_id = ? AND ucs.due IS NULL
+        ) j ORDER BY ` + newCardOrder + ` LIMIT ?
+    ) n
+) q ORDER BY bucket, rn`
+	var rows []dueCardRow
+	if err := db.Raw(query,
+		window.Now, userID, cardgroupID, window.DueBefore, window.ReviewedBefore, window.CreditReviewedBefore, window.Now, limit,
+		userID, cardgroupID, limit,
+	).Scan(&rows).Error; err != nil {
+		return nil, eris.Wrap(err, wrapMsg)
 	}
-
-	newRows, err := dueRowsOn(db, userID,
-		"cards.cardgroup_id = ? AND ucs.due IS NULL",
-		[]any{cardgroupID},
-		clause.Expr{SQL: "cards.created_at DESC, cards.position DESC, cards.id DESC"},
-		limit,
-		"repository: card: find due cards")
-	if err != nil {
-		return nil, err
-	}
-
-	return append(reviewRows, newRows...), nil
+	return dueCardsFromRows(rows, wrapMsg)
 }
 
 // findPracticeCardsOn fetches the FSRS-safe practice pool: cards whose last_review is
@@ -96,31 +110,13 @@ func findPracticeCardsOn(db *gorm.DB, userID, cardgroupID string, reviewedAfter 
 		return []domain.DueCard{}, nil
 	}
 
-	return dueRowsOn(db, userID,
-		"cards.cardgroup_id = ? AND ucs.last_review >= ?",
-		[]any{cardgroupID, reviewedAfter},
-		clause.Expr{SQL: "random()"},
-		limit,
-		"repository: card: find practice cards")
-}
-
-// dueRowsOn runs the cards-with-FSRS LEFT JOIN scoped to userID with the given
-// WHERE predicate, ORDER BY clause, and LIMIT. Shared by both fetches in
-// findDueCardsOn and the practice fetch in findPracticeCardsOn so the
-// SELECT/JOIN never drift between them. wrapMsg is supplied by the caller because
-// a shared helper must not embed a caller-specific layer prefix.
-func dueRowsOn(db *gorm.DB, userID, where string, whereArgs []any, order clause.Expression, limit int, wrapMsg string) ([]domain.DueCard, error) {
+	const wrapMsg = "repository: card: find practice cards"
 	var rows []dueCardRow
-	if err := db.
-		Table("cards").
-		Select(`cards.id, cards.cardgroup_id, cards.front, cards.back, cards.created_at, cards.updated_at, cards.position,
-            ucs.user_id AS ucs_user_id, ucs.card_id AS ucs_card_id, ucs.state AS ucs_state,
-            ucs.due AS ucs_due, ucs.stability AS ucs_stability, ucs.difficulty AS ucs_difficulty,
-            ucs.reps AS ucs_reps, ucs.lapses AS ucs_lapses, ucs.last_review AS ucs_last_review,
-            ucs.scheduled_days AS ucs_scheduled_days, ucs.created_at AS ucs_created_at`).
-		Joins("LEFT JOIN user_card_fsrs ucs ON ucs.user_id = ? AND ucs.card_id = cards.id", userID).
-		Where(where, whereArgs...).
-		Order(clause.OrderBy{Expression: order}).
+	if err := db.Table("cards").
+		Select(dueCardColumns).
+		Joins(dueCardJoin, userID).
+		Where("cards.cardgroup_id = ? AND ucs.last_review >= ?", cardgroupID, reviewedAfter).
+		Order("random()").
 		Limit(limit).
 		Find(&rows).Error; err != nil {
 		return nil, eris.Wrap(err, wrapMsg)

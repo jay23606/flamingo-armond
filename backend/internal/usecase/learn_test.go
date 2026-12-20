@@ -61,17 +61,15 @@ func (m *mockLearnCardgroupRepo) FindByID(_ context.Context, _ string) (*domain.
 	return m.cardgroup, m.err
 }
 
-// mockLearnUserPrefs satisfies UserPrefsForLearn. When err is set it is returned
-// verbatim (e.g. repository.ErrNotFound to exercise the default-ratio path, or
-// context.Canceled to exercise the pass-through branch); otherwise pref is
-// returned so a stored non-default ratio can reach OrderingPolicy.Apply.
+// mockLearnUserPrefs implements UserPrefsForLearn and returns pref and err as configured.
+// A nil pref with a nil err means there is no stored preference.
 type mockLearnUserPrefs struct {
 	pref  *domain.UserPreference
 	err   error
 	calls int
 }
 
-func (m *mockLearnUserPrefs) FindByUserID(_ context.Context, _ string) (*domain.UserPreference, error) {
+func (m *mockLearnUserPrefs) Load(_ context.Context, _ string) (*domain.UserPreference, error) {
 	m.calls++
 	return m.pref, m.err
 }
@@ -79,7 +77,7 @@ func (m *mockLearnUserPrefs) FindByUserID(_ context.Context, _ string) (*domain.
 // notFoundPrefs returns a userPrefs stub reporting no stored preference row, so
 // NextDueCards falls back to domain.DefaultNewCardRatio (the default 1:4 order).
 func notFoundPrefs() *mockLearnUserPrefs {
-	return &mockLearnUserPrefs{err: repository.ErrNotFound}
+	return &mockLearnUserPrefs{}
 }
 
 type fixedClock struct{ now time.Time }
@@ -393,10 +391,10 @@ func TestLearnUsecaseNextDueCards_UsesStoredRatio(t *testing.T) {
 	require.Equal(t, []string{"rev-1", "new-1", "new-2", "rev-2", "new-3", "rev-3"}, learnCardIDs(got))
 }
 
-// TestLearnUsecaseNextDueCards_ErrNotFoundUsesDefaultRatio verifies that a
+// TestLearnUsecaseNextDueCards_NoPreferenceUsesDefaultRatio verifies that a
 // missing preference row falls back to domain.DefaultNewCardRatio (1:4), yielding
 // the default [R,R,N,R,N,N] order for the 3-new/3-review fixture.
-func TestLearnUsecaseNextDueCards_ErrNotFoundUsesDefaultRatio(t *testing.T) {
+func TestLearnUsecaseNextDueCards_NoPreferenceUsesDefaultRatio(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 5, 13, 9, 0, 0, 0, time.UTC)
@@ -681,7 +679,7 @@ func TestLearnUsecase_NextDueCards_FindDueCards_PropagatesDeadlineExceeded(t *te
 }
 
 // TestLearnUsecaseNextDueCards_LoadUserPreferenceInternalError verifies that a
-// generic (non-context, non-ErrNotFound) error from the user-preference read is
+// generic (non-context) error from the user-preference read is
 // wrapped with the usecase layer prefix rather than silently falling back to the
 // default ratio.
 func TestLearnUsecaseNextDueCards_LoadUserPreferenceInternalError(t *testing.T) {

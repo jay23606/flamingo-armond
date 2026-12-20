@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/graph-gophers/dataloader/v7"
+	"github.com/rotisserie/eris"
 
 	"backend/internal/domain"
 	"backend/internal/repository"
@@ -58,3 +59,16 @@ func userPreferenceBatchFunc(repo userPreferenceReader) dataloader.BatchFunc[str
 
 // Ensure UserPreferenceRepository satisfies userPreferenceReader at compile time.
 var _ userPreferenceReader = (repository.UserPreferenceRepository)(nil)
+
+// UserPreferenceSource reads the caller's preference through the per-request loader,
+// so a request that also selects me's preference fields runs one query.
+type UserPreferenceSource struct{}
+
+// Load returns nil when no row is stored.
+func (UserPreferenceSource) Load(ctx context.Context, userID string) (*domain.UserPreference, error) {
+	l := For(ctx)
+	if l == nil || l.UserPreference == nil {
+		return nil, eris.New("loader: user preference: missing request loader")
+	}
+	return l.UserPreference.Load(ctx, userID)()
+}
