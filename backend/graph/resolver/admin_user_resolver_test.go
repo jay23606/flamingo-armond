@@ -63,9 +63,6 @@ type mockRoleByUserIDRepo struct {
 	// lastIDs holds the key slice from the most recent ListByUserIDs call so
 	// N+1 batch assertions can verify all expected user IDs were batched together.
 	lastIDs []string
-	// isAdmin and adminCount drive the DeleteMyAccount guard.
-	isAdmin    bool
-	adminCount int64
 }
 
 func (m *mockRoleByUserIDRepo) ListByUserIDs(_ context.Context, ids []string) (map[string][]*domain.Role, error) {
@@ -88,11 +85,11 @@ func (m *mockRoleByUserIDRepo) AcquireAdminRoleLockTx(_ context.Context, _ *gorm
 }
 
 func (m *mockRoleByUserIDRepo) HasRoleTx(_ context.Context, _ *gorm.DB, _ string, _ domain.RoleName) (bool, error) {
-	return m.isAdmin, nil
+	return false, nil
 }
 
 func (m *mockRoleByUserIDRepo) CountAdminsTx(_ context.Context, _ *gorm.DB) (int64, error) {
-	return m.adminCount, nil
+	return 0, nil
 }
 
 // newAdminUserSrv builds a gqlgen handler.Server backed by a mock

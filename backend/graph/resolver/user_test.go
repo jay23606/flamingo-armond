@@ -25,11 +25,8 @@ type mockUserRepository struct {
 	findResult    *domain.User
 	findErr       error
 	updateResult  *domain.User
-	updateErr     error
 	capturedPatch repository.UserUpdate
 	deleteAuthErr error
-
-	authUserErr error
 }
 
 func (m *mockUserRepository) FindByID(_ context.Context, _ string) (*domain.User, error) {
@@ -38,7 +35,7 @@ func (m *mockUserRepository) FindByID(_ context.Context, _ string) (*domain.User
 
 func (m *mockUserRepository) Update(_ context.Context, _ string, patch repository.UserUpdate) (*domain.User, error) {
 	m.capturedPatch = patch
-	return m.updateResult, m.updateErr
+	return m.updateResult, nil
 }
 
 func (m *mockUserRepository) DeleteAuthUserTx(_ context.Context, _ *gorm.DB, _ string) error {
@@ -46,7 +43,7 @@ func (m *mockUserRepository) DeleteAuthUserTx(_ context.Context, _ *gorm.DB, _ s
 }
 
 func (m *mockUserRepository) AuthUserExists(_ context.Context, _ string) (bool, error) {
-	return true, m.authUserErr
+	return true, nil
 }
 
 // ptr returns a pointer to s.
@@ -314,10 +311,9 @@ func TestResolver_UpdateProfile_InputValidation(t *testing.T) {
 }
 
 // newDeleteMyAccountSrv builds a server whose UserUsecase is wired with the
-// admin-guard dependencies DeleteMyAccount needs. The roles repo reports the
-// caller's admin membership and the global admin count.
-func newDeleteMyAccountSrv(repo *mockUserRepository, isAdmin bool, adminCount int64) *handler.Server {
-	uc := usecase.NewUserUsecase(nil, repo, &mockRoleByUserIDRepo{isAdmin: isAdmin, adminCount: adminCount}, newDiscardLogger())
+// admin-guard dependencies DeleteMyAccount needs.
+func newDeleteMyAccountSrv(repo *mockUserRepository) *handler.Server {
+	uc := usecase.NewUserUsecase(nil, repo, &mockRoleByUserIDRepo{}, newDiscardLogger())
 	r := resolver.NewResolver(uc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: r}))
 	srv.AddTransport(transport.POST{})
@@ -332,7 +328,7 @@ func TestUserResolver_DeleteMyAccount_Success(t *testing.T) {
 	t.Parallel()
 
 	repo := &mockUserRepository{}
-	srv := newDeleteMyAccountSrv(repo, false, 0)
+	srv := newDeleteMyAccountSrv(repo)
 	resp := gqlRequest(t, srv, authedCtx("u1"), deleteMyAccountMutation)
 
 	if _, hasErrs := resp["errors"]; hasErrs {
