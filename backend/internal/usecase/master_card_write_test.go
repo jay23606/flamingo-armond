@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/rotisserie/eris"
@@ -635,6 +636,26 @@ func TestMasterCard_ImportMasterCards_BadBase64(t *testing.T) {
 	uc := newMasterCardImportUC(t, &mockMasterCardWriteRepo{}, tx, true, nil)
 	_, err := uc.ImportMasterCards(authedCtx("admin1"), ImportMasterCardsInput{MasterCardgroupID: "m1", Payload: "!!!not-base64!!!"})
 	assertValidationError(t, err, "payload", "")
+}
+
+func TestMasterCardUsecase_ImportStampsClockInstant(t *testing.T) {
+	t.Parallel()
+	mc := &mockMasterCardWriteRepo{upsertResult: repository.UpsertManyTxResult{Inserted: 2}}
+	tx, _ := dictTxRunner()
+	uc := newMasterCardImportUC(t, mc, tx, true, nil).(*masterCardUsecase)
+	now := time.Date(2024, 1, 2, 3, 4, 5, 0, time.FixedZone("UTC+9", 9*60*60))
+	uc.clock = fixedClock{now: now}
+
+	out, err := uc.ImportMasterCards(authedCtx("admin1"), ImportMasterCardsInput{
+		MasterCardgroupID: "m1",
+		Payload:           buildPayload(t, [][2]string{{"apple", uniqueBack(1)}, {"banana", uniqueBack(2)}}),
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), out.Inserted)
+	require.Len(t, mc.upsertCaptured, 2)
+	for _, card := range mc.upsertCaptured {
+		require.Equal(t, now.UTC(), card.CreatedAt)
+	}
 }
 
 func TestMasterCard_ImportMasterCards_InsertsAndUpdates(t *testing.T) {

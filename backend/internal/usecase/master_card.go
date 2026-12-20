@@ -86,6 +86,7 @@ type masterCardRepoForMasterCard interface {
 type masterCardgroupRepoForMasterCard = publishedMasterFinder
 
 type masterCardUsecase struct {
+	clock             Clock
 	masterCardRepo    masterCardRepoForMasterCard
 	gate              publishedMasterGate
 	adminGate         *AdminGate
@@ -119,6 +120,7 @@ func NewMasterCardUsecase(
 		panic("usecase: master card: logger is required")
 	}
 	uc := &masterCardUsecase{
+		clock:             systemClock{},
 		masterCardRepo:    masterCard,
 		gate:              newPublishedMasterGate(masterCardgroup),
 		adminGate:         adminGate,
@@ -152,6 +154,7 @@ func newMasterCardUsecaseWithTx(
 		panic("usecase: master card: logger is required")
 	}
 	return &masterCardUsecase{
+		clock:             systemClock{},
 		masterCardRepo:    masterCard,
 		gate:              newPublishedMasterGate(masterCardgroup),
 		adminGate:         adminGate,
@@ -230,7 +233,7 @@ func (u *masterCardUsecase) CreateMasterCard(ctx context.Context, in CreateMaste
 	if in.MasterCardgroupID == "" {
 		return CreateMasterCardOutcome{}, ucerr.NewValidationError("masterCardgroupId", "masterCardgroupId is required")
 	}
-	now := time.Now().UTC()
+	now := u.clock.Now().UTC()
 	card, err := domain.NewMasterCard(in.MasterCardgroupID, in.Front, in.Back, 0, now)
 	if err != nil {
 		return CreateMasterCardOutcome{}, translateCardErr(err)
@@ -349,6 +352,7 @@ func (u *masterCardUsecase) ImportMasterCards(ctx context.Context, in ImportMast
 	// already authorizes the write against every one of them.
 
 	res, err := runCardImport(ctx, in.Payload, cardImportPipeline[*domain.MasterCard]{
+		now:     u.clock.Now().UTC(),
 		wrap:    "usecase: master card: import",
 		process: u.processCardImport,
 		// CardText.MatchKey collapses case variants for the citext conflict key.

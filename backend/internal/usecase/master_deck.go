@@ -138,6 +138,7 @@ type PreviewMergeMasterIntoCardgroupUsecase interface {
 // shared tx-aware core for CopyMasterToUser and SeedForNewUser; MergeMasterIntoCardgroup
 // uses the lower-level copyMasterCardsIntoTx directly.
 type masterDeckUsecase struct {
+	clock      Clock
 	masterCG   masterDeckCardgroupRepo
 	masterCard masterDeckCardRepo
 	userCard   masterDeckUserCardRepo
@@ -181,6 +182,7 @@ func NewMasterDeckUsecase(
 		panic("usecase: master deck: logger is required")
 	}
 	return &masterDeckUsecase{
+		clock:      systemClock{},
 		masterCG:   masterCG,
 		masterCard: masterCard,
 		userCard:   userCard,
@@ -225,6 +227,7 @@ func newMasterDeckUsecaseWithTx(
 		panic("usecase: master deck: logger is required")
 	}
 	return &masterDeckUsecase{
+		clock:      systemClock{},
 		masterCG:   masterCG,
 		masterCard: masterCard,
 		userCard:   userCard,
@@ -343,20 +346,14 @@ func (u *masterDeckUsecase) SeedForNewUser(ctx context.Context, userID domain.Us
 
 // copyMasterCardsIntoTx copies master cards into destCG with fresh ids and upserts
 // them on (cardgroup_id, front) in the caller's transaction; the database owns
-// updated_at. A non-nil pin supplies one shared CreatedAt for the batch, nil stamps
-// each card with the current UTC time. MUST NOT embed a fixed eris layer prefix —
+// updated_at. All cards in the batch share the supplied CreatedAt.
+// MUST NOT embed a fixed eris layer prefix —
 // the public callers wrap so the error_chain names the calling operation.
 func (u *masterDeckUsecase) copyMasterCardsIntoTx(
-	ctx context.Context, tx repository.Tx, masterCards []*domain.MasterCard, destCG domain.CardgroupID, pin *time.Time,
+	ctx context.Context, tx repository.Tx, masterCards []*domain.MasterCard, destCG domain.CardgroupID, now time.Time,
 ) (repository.UpsertManyTxResult, error) {
 	userCards := make([]*domain.Card, 0, len(masterCards))
 	for _, mc := range masterCards {
-		var now time.Time
-		if pin != nil {
-			now = *pin
-		} else {
-			now = time.Now().UTC()
-		}
 		card, err := domain.NewCardFromValidated(destCG, mc.Front, mc.Back, mc.Position, now)
 		if err != nil {
 			return repository.UpsertManyTxResult{}, eris.Wrap(err, "new card from master")
@@ -418,7 +415,7 @@ func (u *masterDeckUsecase) copyMasterToUserTx(ctx context.Context, tx repositor
 		return nil, eris.Wrap(repository.ErrNotFound, "master cardgroup holds no cards")
 	}
 
-	now := time.Now().UTC()
+	now := u.clock.Now().UTC()
 	newCG, err := domain.NewCardgroup(ownerID, master.Name, now)
 	if err != nil {
 		return nil, eris.Wrap(err, "new cardgroup")
@@ -427,8 +424,7 @@ func (u *masterDeckUsecase) copyMasterToUserTx(ctx context.Context, tx repositor
 		return nil, eris.Wrap(err, "create user cardgroup")
 	}
 
-	pin := newCG.CreatedAt
-	if _, err := u.copyMasterCardsIntoTx(ctx, tx, cards, newCG.ID, &pin); err != nil {
+	if _, err := u.copyMasterCardsIntoTx(ctx, tx, cards, newCG.ID, now); err != nil {
 		return nil, err
 	}
 
@@ -504,7 +500,8 @@ func (u *masterDeckUsecase) MergeMasterIntoCardgroup(
 			}
 			return eris.Wrap(err, "usecase: master deck: merge master into cardgroup: fold case variants")
 		}
-		r, err := u.copyMasterCardsIntoTx(ctx, tx, cards, destCardgroupID, nil)
+		now := u.clock.Now().UTC()
+		r, err := u.copyMasterCardsIntoTx(ctx, tx, cards, destCardgroupID, now)
 		if err != nil {
 			return err
 		}
