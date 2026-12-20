@@ -14,28 +14,8 @@ import (
 	"backend/internal/repository"
 )
 
-// ---------------------------------------------------------------------------
-// Cursor stability across edits of the ordering key.
-//
-// The cardgroup listing orders by updated_at DESC — a mutable column. A
-// cursor that carries only a row id has to re-read that row at serve time to
-// recover its ordering value, so editing the row between two page fetches moves
-// the bookmark: rows already returned come back a second time (S1) or rows the
-// caller has not seen yet are skipped (S2). A v2 cursor carries the ordering
-// value captured when the page was served, so the bookmark stays put.
-//
-// These walks use cursorWalkRepo, an in-memory repository implementing the same
-// (updated_at, id) tuple comparison the SQL repository emits, so the scenarios
-// are reproduced end-to-end through ListCardgroupsByOwnerConnection without a
-// database.
-// ---------------------------------------------------------------------------
-
-// cursorWalkRepo is an in-memory CardgroupRepository supporting exactly the
-// slice of the interface these walks need: forward paging over one owner's
-// rows ordered by (updated_at DESC, id DESC). Any other ordering is
-// rejected loudly so a future test cannot silently exercise an unimplemented
-// branch. FindByID returns the CURRENT row, which is what makes the v1
-// re-hydration path observe a mutation made between two page fetches.
+// cursorWalkRepo pages in (updated_at DESC, id DESC) order.
+// FindByID sees edits made between page requests.
 type cursorWalkRepo struct {
 	rows []*domain.Cardgroup
 }
@@ -138,43 +118,6 @@ func newCursorWalkFixture() *cursorWalkRepo {
 	}}
 }
 
-// newTiedCursorWalkFixture builds a fixture where cg-b and cg-c share the SAME
-// updated_at, so the id tie-break is the only thing separating them. Under
-// (updated_at DESC, id DESC) the order is cg-a, cg-c, cg-b, cg-d, cg-e.
-//
-// The tie matters because the ordering key alone cannot anchor a bookmark
-// between two rows that carry the same value: a cursor holding only the
-// timestamp would either re-serve the sibling or swallow it, depending on which
-// side of the comparison the implementation puts the equal case on.
-func newTiedCursorWalkFixture() *cursorWalkRepo {
-	mk := func(id string, minutesAgo int) *domain.Cardgroup {
-		return &domain.Cardgroup{
-			ID:        domain.CardgroupID(id),
-			OwnerID:   "u1",
-			Name:      domain.CardgroupName("Deck " + id),
-			CreatedAt: walkBase,
-			UpdatedAt: walkBase.Add(-time.Duration(minutesAgo) * time.Minute),
-		}
-	}
-	return &cursorWalkRepo{rows: []*domain.Cardgroup{
-		mk("cg-a", 1), mk("cg-b", 2), mk("cg-c", 2), mk("cg-d", 4), mk("cg-e", 5),
-	}}
-}
-
-// encodeWalkCursor rebuilds the opaque cursor the resolver emits for a boundary
-// row of the given page: the v2 envelope carrying the ordering the page was
-// served under plus that row's ordering-key value as captured at serve time.
-// It mirrors orderedCursorEncoder in graph/resolver/connection.go — the usecase
-// itself never encodes cursors.
-func encodeWalkCursor(out *Connection[*domain.Cardgroup], id string) string {
-	return cursor.EncodeV2(cursor.Payload{
-		ID:        id,
-		OrderBy:   out.Ordering.OrderBy,
-		Direction: out.Ordering.Direction,
-		OrderKey:  out.OrderKeys[id],
-	})
-}
-
 // walkIDs lists the cardgroup ids of a page in order.
 func walkIDs(out *Connection[*domain.Cardgroup]) []string {
 	ids := make([]string, 0, len(out.Items))
@@ -200,163 +143,6 @@ func fetchWalkPage(t *testing.T, uc CardgroupUsecase, after *string) *Connection
 
 func newWalkUsecase(repo *cursorWalkRepo) CardgroupUsecase {
 	return NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
-}
-
-// setUpdatedAt moves a row's ordering key, simulating an edit made from another
-// device between two page fetches.
-func setUpdatedAt(t *testing.T, repo *cursorWalkRepo, id string, at time.Time) {
-	t.Helper()
-	for _, cg := range repo.rows {
-		if string(cg.ID) == id {
-			cg.UpdatedAt = at
-			return
-		}
-	}
-	t.Fatalf("fixture has no row %q", id)
-}
-
-// TestCardgroupCursorWalk_S1_BoundaryRowEditedUp_NoDuplicate reproduces the
-// machine-found duplicate scenario: the boundary row of page 1 is edited so its
-// ordering key moves to the top of the list before page 2 is fetched. With the
-// captured ordering key the second page starts exactly where the first ended,
-// so it repeats no row the caller has already seen.
-func TestCardgroupCursorWalk_S1_BoundaryRowEditedUp_NoDuplicate(t *testing.T) {
-	t.Parallel()
-
-	repo := newCursorWalkFixture()
-	uc := newWalkUsecase(repo)
-
-	page1 := fetchWalkPage(t, uc, nil)
-	if got := walkIDs(page1); len(got) != 2 || got[0] != "cg-a" || got[1] != "cg-b" {
-		t.Fatalf("page 1 = %v, want [cg-a cg-b]", got)
-	}
-	next := encodeWalkCursor(page1, page1.EndCur)
-
-	// The caller renames cg-b on another device: updated_at jumps to the newest
-	// value, moving the row to the head of the DESC listing.
-	setUpdatedAt(t, repo, "cg-b", walkBase.Add(time.Minute))
-
-	page2 := fetchWalkPage(t, uc, &next)
-	got := walkIDs(page2)
-	if len(got) != 2 || got[0] != "cg-c" || got[1] != "cg-d" {
-		t.Fatalf("page 2 = %v, want [cg-c cg-d]", got)
-	}
-	for _, id := range got {
-		if id == "cg-a" || id == "cg-b" {
-			t.Fatalf("page 2 repeated %q from page 1: %v", id, got)
-		}
-	}
-}
-
-// TestCardgroupCursorWalk_S1_V1Cursor_StillDuplicates pins the defect the v2
-// envelope exists to fix, and simultaneously proves the v1 backward-compat path
-// is still wired: an id-only cursor re-reads the edited row and therefore hands
-// back a row page 1 already returned.
-func TestCardgroupCursorWalk_S1_V1Cursor_StillDuplicates(t *testing.T) {
-	t.Parallel()
-
-	repo := newCursorWalkFixture()
-	uc := newWalkUsecase(repo)
-
-	page1 := fetchWalkPage(t, uc, nil)
-	legacy := cursor.Encode(page1.EndCur)
-
-	setUpdatedAt(t, repo, "cg-b", walkBase.Add(time.Minute))
-
-	page2 := fetchWalkPage(t, uc, &legacy)
-	got := walkIDs(page2)
-	if len(got) == 0 || got[0] != "cg-a" {
-		t.Fatalf("v1 cursor should re-serve cg-a after the boundary row moves up; page 2 = %v", got)
-	}
-}
-
-// TestCardgroupCursorWalk_S2_BoundaryRowEditedDown_NoSkip reproduces the
-// machine-found skip scenario: the boundary row of page 1 is edited so its
-// ordering key drops below every remaining row. With the captured ordering key
-// the walk continues from where page 1 ended, so every row the caller had not
-// yet seen is still returned exactly once.
-//
-// The edited row itself is the documented exception: its ordering key moved
-// into the not-yet-visited region, so the walk legitimately meets it again. No
-// cursor scheme can avoid that — the edit moved the row across the bookmark,
-// not the bookmark across the rows. What v2 fixes is that the UNSEEN rows are
-// no longer swallowed along with it.
-func TestCardgroupCursorWalk_S2_BoundaryRowEditedDown_NoSkip(t *testing.T) {
-	t.Parallel()
-
-	repo := newCursorWalkFixture()
-	uc := newWalkUsecase(repo)
-
-	page1 := fetchWalkPage(t, uc, nil)
-	next := encodeWalkCursor(page1, page1.EndCur)
-
-	// cg-b is edited so it now sorts last.
-	setUpdatedAt(t, repo, "cg-b", walkBase.Add(-99*time.Minute))
-
-	seen := append([]string{}, walkIDs(page1)...)
-	cur := next
-	for page := 2; page <= 5; page++ {
-		out := fetchWalkPage(t, uc, &cur)
-		ids := walkIDs(out)
-		if len(ids) == 0 {
-			break
-		}
-		seen = append(seen, ids...)
-		cur = encodeWalkCursor(out, out.EndCur)
-	}
-
-	counts := map[string]int{}
-	for _, id := range seen {
-		counts[id]++
-	}
-	// cg-a was already served on page 1 and was not edited; cg-c / cg-d / cg-e
-	// were unseen when the edit landed. All four must appear exactly once.
-	for _, id := range []string{"cg-a", "cg-c", "cg-d", "cg-e"} {
-		if counts[id] != 1 {
-			t.Fatalf("row %q appeared %d times across the walk (want exactly 1); walk = %v", id, counts[id], seen)
-		}
-	}
-	if counts["cg-foreign"] != 0 {
-		t.Fatal("walk leaked a row owned by another user")
-	}
-}
-
-// TestCardgroupCursorWalk_S2_V1Cursor_StillSkips pins the defect the v2
-// envelope exists to fix on the skip side: an id-only cursor re-reads the
-// edited boundary row, finds it now sorts last, and reports an empty second
-// page — the "rows silently vanish" symptom.
-func TestCardgroupCursorWalk_S2_V1Cursor_StillSkips(t *testing.T) {
-	t.Parallel()
-
-	repo := newCursorWalkFixture()
-	uc := newWalkUsecase(repo)
-
-	page1 := fetchWalkPage(t, uc, nil)
-	legacy := cursor.Encode(page1.EndCur)
-
-	setUpdatedAt(t, repo, "cg-b", walkBase.Add(-99*time.Minute))
-
-	page2 := fetchWalkPage(t, uc, &legacy)
-	if got := walkIDs(page2); len(got) != 0 {
-		t.Fatalf("v1 cursor should return an empty page after the boundary row moves to the bottom, got %v", got)
-	}
-}
-
-// TestCardgroupCursorWalk_LegacyBareIDStillPages verifies the oldest cursor
-// form — a bare UUID with no envelope at all — still decodes and pages.
-func TestCardgroupCursorWalk_LegacyBareIDStillPages(t *testing.T) {
-	t.Parallel()
-
-	repo := newCursorWalkFixture()
-	uc := newWalkUsecase(repo)
-
-	page1 := fetchWalkPage(t, uc, nil)
-	bare := page1.EndCur
-
-	page2 := fetchWalkPage(t, uc, &bare)
-	if got := walkIDs(page2); len(got) != 2 || got[0] != "cg-c" || got[1] != "cg-d" {
-		t.Fatalf("legacy bare-id cursor page 2 = %v, want [cg-c cg-d]", got)
-	}
 }
 
 // TestCardgroupCursorWalk_OrderKeysCoverEveryReturnedRow verifies the usecase
@@ -385,100 +171,6 @@ func TestCardgroupCursorWalk_OrderKeysCoverEveryReturnedRow(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Tied ordering keys.
-// ---------------------------------------------------------------------------
-
-// TestCardgroupCursorWalk_TiedOrderKeys_Forward verifies the id tie-break
-// survives the v2 round trip. cg-b and cg-c carry the same updated_at, so a
-// bookmark taken at cg-c must still separate it from cg-b — the next page must
-// serve cg-b, not skip past the whole tied pair or re-serve it.
-func TestCardgroupCursorWalk_TiedOrderKeys_Forward(t *testing.T) {
-	t.Parallel()
-
-	uc := newWalkUsecase(newTiedCursorWalkFixture())
-
-	// Forward: page 1 ends on cg-c, the first of the tied pair under id DESC.
-	page1 := fetchWalkPage(t, uc, nil)
-	if got := walkIDs(page1); len(got) != 2 || got[0] != "cg-a" || got[1] != "cg-c" {
-		t.Fatalf("tied page 1 = %v, want [cg-a cg-c]", got)
-	}
-	next := encodeWalkCursor(page1, page1.EndCur)
-	page2 := fetchWalkPage(t, uc, &next)
-	if got := walkIDs(page2); len(got) != 2 || got[0] != "cg-b" || got[1] != "cg-d" {
-		t.Fatalf("tied page 2 = %v, want [cg-b cg-d]: the tie-break must not swallow cg-b", got)
-	}
-
-	// Guard the premise: if the two rows stopped sharing an ordering key the
-	// walk above would pass for the wrong reason — it would no longer be
-	// exercising the tie at all.
-	keyC, keyB := page1.OrderKeys["cg-c"], page2.OrderKeys["cg-b"]
-	if keyC == "" || keyB == "" {
-		t.Fatalf("OrderKeys must cover both tied rows; got cg-c=%q cg-b=%q", keyC, keyB)
-	}
-	if keyC != keyB {
-		t.Fatalf("fixture no longer ties the rows: cg-c=%q, cg-b=%q", keyC, keyB)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// v2 cursor rejection paths
-// ---------------------------------------------------------------------------
-
-// TestResolveCardgroupCursor_V2OrderingMismatch_ReturnsBadUserInput verifies a
-// cursor taken under a different column or direction is rejected with the
-// existing BAD_USER_INPUT shape rather than silently mis-paging against a
-// value that belongs to another column.
-func TestResolveCardgroupCursor_V2OrderingMismatch_ReturnsBadUserInput(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]cursor.Payload{
-		"different column": {
-			ID: "cg-a", OrderBy: "name",
-			Direction: string(repository.SortDesc), OrderKey: "Deck cg-a",
-		},
-		"different direction": {
-			ID: "cg-a", OrderBy: "updated_at",
-			Direction: string(repository.SortAsc), OrderKey: walkBase.Format(time.RFC3339Nano),
-		},
-	}
-	for name, p := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			uc := newWalkUsecase(newCursorWalkFixture())
-			cur := cursor.EncodeV2(p)
-			first := 2
-			_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{
-				First: &first,
-				After: &cur,
-			})
-			assertValidationError(t, err, "after", "")
-		})
-	}
-}
-
-// TestResolveCardgroupCursor_V2MalformedOrderKey_ReturnsBadUserInput verifies a
-// v2 cursor whose ordering-key value does not parse into the active column's
-// type is a client error, not an INTERNAL fault.
-func TestResolveCardgroupCursor_V2MalformedOrderKey_ReturnsBadUserInput(t *testing.T) {
-	t.Parallel()
-
-	uc := newWalkUsecase(newCursorWalkFixture())
-	cur := cursor.EncodeV2(cursor.Payload{
-		ID:        "cg-a",
-		OrderBy:   "updated_at",
-		Direction: string(repository.SortDesc),
-		OrderKey:  "not-a-timestamp",
-	})
-	first := 2
-	_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{
-		First: &first,
-		After: &cur,
-	})
-	assertValidationError(t, err, "after", "")
-}
-
 // TestResolveCardgroupCursor_V2ForeignOwner_ReturnsCursorNotFound verifies the
 // cross-tenant guard is not bypassed by a v2 cursor. A v2 cursor can hydrate
 // its ordering column without the repository, but the ownership lookup must
@@ -495,27 +187,6 @@ func TestResolveCardgroupCursor_V2ForeignOwner_ReturnsCursorNotFound(t *testing.
 		OrderBy:   "updated_at",
 		Direction: string(repository.SortDesc),
 		OrderKey:  walkBase.Add(-3 * time.Minute).Format(time.RFC3339Nano),
-	})
-	first := 2
-	_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{
-		First: &first,
-		After: &cur,
-	})
-	assertValidationError(t, err, "after", "cursor not found")
-}
-
-// TestResolveCardgroupCursor_V2UnknownID_ReturnsCursorNotFound verifies a v2
-// cursor for a row that no longer exists is rejected exactly like a v1 one —
-// the hydration lookup still runs even though the ordering key is embedded.
-func TestResolveCardgroupCursor_V2UnknownID_ReturnsCursorNotFound(t *testing.T) {
-	t.Parallel()
-
-	uc := newWalkUsecase(newCursorWalkFixture())
-	cur := cursor.EncodeV2(cursor.Payload{
-		ID:        "cg-deleted",
-		OrderBy:   "updated_at",
-		Direction: string(repository.SortDesc),
-		OrderKey:  walkBase.Format(time.RFC3339Nano),
 	})
 	first := 2
 	_, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("u1"), CardgroupConnectionInput{

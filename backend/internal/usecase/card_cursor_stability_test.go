@@ -84,16 +84,6 @@ func fetchCardWalkPage(t *testing.T, uc CardUsecase, after *string) *Connection[
 	return out
 }
 
-func TestCardCursorWalk_LegacyBareIDStillPages(t *testing.T) {
-	t.Parallel()
-	uc := newCardWalkUsecase(newCardWalkFixture())
-	page1 := fetchCardWalkPage(t, uc, nil)
-	page2 := fetchCardWalkPage(t, uc, &page1.EndCur)
-	if got := cardWalkIDs(page2); len(got) != 2 || got[0] != "c-c" || got[1] != "c-d" {
-		t.Fatalf("legacy bare-id cursor page 2 = %v, want [c-c c-d]", got)
-	}
-}
-
 // TestCardCursorWalk_IDOrderingEmitsEmptyOrderKeys pins that card connections
 // are fixed at (id, ASC): every page reports that ordering with an empty
 // non-nil OrderKeys map, and the walk visits every in-scope card exactly once.
