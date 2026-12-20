@@ -42,34 +42,13 @@ type CardgroupConnectionInput struct {
 	Search *string
 }
 
-// CardgroupConnectionOutput is the usecase-level page result. The resolver
-// wraps it into a model.CardgroupConnection.
-//
-// Ordering and OrderKeys exist so the resolver can emit v2 cursors: the
-// cardgroup listing orders by the mutable updated_at column, so a cursor that
-// carried only an id would move whenever the row it points at is edited.
-// Ordering is the fixed (orderBy, direction) this page was served under;
-// OrderKeys maps each returned cardgroup id to the serialized updated_at it
-// held at serve time. Both are consumed only at the resolver→model boundary —
-// the output itself still carries RAW ids, never pre-encoded cursors.
-type CardgroupConnectionOutput struct {
-	Cardgroups []*domain.Cardgroup
-	TotalCount int64
-	HasNext    bool
-	HasPrev    bool
-	StartCur   string
-	EndCur     string
-	Ordering   PageOrdering
-	OrderKeys  map[string]string
-}
-
 // CardgroupUsecase is the cardgroup CRUD and paginated-list surface.
 type CardgroupUsecase interface {
 	Cardgroup(ctx context.Context, id string) (*domain.Cardgroup, error)
 	Create(ctx context.Context, in CreateCardgroupInput) (CreateCardgroupOutcome, error)
 	Update(ctx context.Context, id string, in UpdateCardgroupInput) (UpdateCardgroupOutcome, error)
 	Delete(ctx context.Context, id string) error
-	ListCardgroupsByOwnerConnection(ctx context.Context, in CardgroupConnectionInput) (*CardgroupConnectionOutput, error)
+	ListCardgroupsByOwnerConnection(ctx context.Context, in CardgroupConnectionInput) (*Connection[*domain.Cardgroup], error)
 }
 
 type cardgroupUsecase struct {
@@ -299,7 +278,7 @@ func (u *cardgroupUsecase) Delete(ctx context.Context, id string) error {
 // (returning UNAUTHENTICATED would leak existence of other users' cardgroups).
 func (u *cardgroupUsecase) ListCardgroupsByOwnerConnection(
 	ctx context.Context, in CardgroupConnectionInput,
-) (*CardgroupConnectionOutput, error) {
+) (*Connection[*domain.Cardgroup], error) {
 	user := auth.UserFrom(ctx)
 	if err := requireCallerSub(user); err != nil {
 		return nil, err
@@ -315,46 +294,24 @@ func (u *cardgroupUsecase) ListCardgroupsByOwnerConnection(
 		return nil, err
 	}
 
-	// totalCount comes from FindPageByOwner's COUNT(*) over the same filtered
-	// base query, captured inside the fetch closure so it honours the active
-	// search rather than an unfiltered owner total. assemblePage always invokes
-	// fetch (even for a totalCount-only request), so total is set on every path.
-	var total int64
-	cgs, hasNext, hasPrev, err := assemblePage(first, after != nil,
-		func(want int) ([]*domain.Cardgroup, error) {
-			rows, t, e := u.repo.FindPageByOwner(
-				ctx, user.Sub, after, want, in.Search,
-			)
-			if e != nil {
-				return nil, wrapInfraErr(e, "usecase: cardgroup: find page by owner")
-			}
-			total = t
-			return rows, nil
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// OrderKeys snapshots the ordering column of every row in this page so the
-	// resolver can embed it in the cursor it emits. Capturing it here — rather
-	// than re-reading the row when the cursor comes back — is what makes the
-	// bookmark survive an edit to the boundary row.
-	out := &CardgroupConnectionOutput{
-		TotalCount: total,
-		HasNext:    hasNext,
-		HasPrev:    hasPrev,
-		Cardgroups: cgs,
-		Ordering:   cardgroupOrdering,
-		OrderKeys: orderKeysOf(cgs, func(cg *domain.Cardgroup) (id, key string, ok bool) {
+	return buildConnection(first, after != nil, connectionSpec[*domain.Cardgroup]{
+		ordering: cardgroupOrdering,
+		id:       func(cg *domain.Cardgroup) string { return string(cg.ID) },
+		orderKey: func(cg *domain.Cardgroup) (id, key string, ok bool) {
 			if cg == nil {
 				return "", "", false
 			}
 			return string(cg.ID), cardgroupOrderKey(cg), true
-		}),
-	}
-	out.StartCur, out.EndCur = firstLastCursor(cgs, func(cg *domain.Cardgroup) string { return string(cg.ID) })
-	return out, nil
+		},
+	}, func(want int) ([]*domain.Cardgroup, int64, error) {
+		rows, t, e := u.repo.FindPageByOwner(
+			ctx, user.Sub, after, want, in.Search,
+		)
+		if e != nil {
+			return nil, 0, wrapInfraErr(e, "usecase: cardgroup: find page by owner")
+		}
+		return rows, t, nil
+	})
 }
 
 // cardgroupOrderKey serializes one cardgroup's updated_at for embedding in a v2
