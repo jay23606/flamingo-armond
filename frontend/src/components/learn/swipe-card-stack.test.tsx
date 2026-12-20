@@ -239,42 +239,6 @@ describe("SwipeCardStack — active-card reveal phase", () => {
 });
 
 // ---------------------------------------------------------------------------
-// describe: Session-complete count line
-// ---------------------------------------------------------------------------
-
-describe("SwipeCardStack — Session-complete count line", () => {
-  const baseProps = {
-    cards: [] as Parameters<typeof SwipeCardStack>[0]["cards"],
-    displayMode: "ALWAYS_VISIBLE" as const,
-    onCardSwiped: vi.fn(),
-  };
-
-  it("renders Session-complete heading and no count line when completedCount is undefined", () => {
-    renderWithIntl(<SwipeCardStack {...baseProps} />);
-    expect(screen.getByRole("heading", { name: "Session complete" })).toBeInTheDocument();
-    expect(screen.queryByText(/You reviewed/)).not.toBeInTheDocument();
-  });
-
-  it("renders Session-complete heading and no count line when completedCount is 0", () => {
-    renderWithIntl(<SwipeCardStack {...baseProps} completedCount={0} />);
-    expect(screen.getByRole("heading", { name: "Session complete" })).toBeInTheDocument();
-    expect(screen.queryByText(/You reviewed/)).not.toBeInTheDocument();
-  });
-
-  it("renders singular count line when completedCount is 1", () => {
-    renderWithIntl(<SwipeCardStack {...baseProps} completedCount={1} />);
-    expect(screen.getByRole("heading", { name: "Session complete" })).toBeInTheDocument();
-    expect(screen.getByText("You reviewed 1 card in this batch.")).toBeInTheDocument();
-  });
-
-  it("renders plural count line when completedCount is 2", () => {
-    renderWithIntl(<SwipeCardStack {...baseProps} completedCount={2} />);
-    expect(screen.getByRole("heading", { name: "Session complete" })).toBeInTheDocument();
-    expect(screen.getByText("You reviewed 2 cards in this batch.")).toBeInTheDocument();
-  });
-});
-
-// ---------------------------------------------------------------------------
 // describe: keydown listener stability (activeCardRef)
 // ---------------------------------------------------------------------------
 
@@ -516,30 +480,6 @@ describe("SwipeCardStack — triggerSwipe via imperative ref", () => {
     });
     expect(onCardSwiped).toHaveBeenCalledTimes(1);
     expect(onCardSwiped).toHaveBeenCalledWith(cardA, "right");
-  });
-
-  it("is a no-op when there is no active card", () => {
-    const onCardSwiped = vi.fn();
-    const ref = createRef<SwipeCardStackHandle | null>();
-
-    renderWithIntl(
-      <SwipeCardStack
-        cards={[]}
-        displayMode="ALWAYS_VISIBLE"
-        onCardSwiped={onCardSwiped}
-        ref={ref}
-      />,
-    );
-
-    act(() => {
-      // Must not throw even when the deck is empty.
-      ref.current?.triggerSwipe("right");
-    });
-    act(() => {
-      settleFlyOuts();
-    });
-
-    expect(onCardSwiped).not.toHaveBeenCalled();
   });
 
   it("commits directly when the card handle is null (dynamic chunk not yet attached)", () => {

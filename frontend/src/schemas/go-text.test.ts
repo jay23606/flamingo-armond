@@ -1,5 +1,14 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { toLowerLikeGo, trimLikeGo } from "./go-text";
+import { GO_SPACES } from "@/test/text-arbitraries";
+import {
+  hasVisibleText,
+  isStorableText,
+  reservedNameKey,
+  toLowerLikeGo,
+  trimLikeGo,
+} from "./go-text";
+import { reservedDisplayNames } from "./profile";
 
 const GO_SPACE_CODE_POINTS = [
   0x0009, 0x000a, 0x000b, 0x000c, 0x000d, 0x0020, 0x0085, 0x00a0, 0x1680, 0x2000, 0x2001, 0x2002,
@@ -62,5 +71,49 @@ describe("toLowerLikeGo", () => {
 
   it("lowercases ASCII", () => {
     expect(toLowerLikeGo("Admin")).toBe("admin");
+  });
+});
+
+describe("hasVisibleText", () => {
+  it("rejects Go spaces, controls, formatting and default ignorable characters", () => {
+    for (const c of [...GO_SPACES, "\u200B", "\uFEFF", "\u00AD", "\u0001", "\u034F"]) {
+      expect(hasVisibleText(c)).toBe(false);
+    }
+  });
+
+  it("accepts a family emoji with joiners", () => {
+    expect(hasVisibleText("\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}")).toBe(true);
+  });
+});
+
+describe("isStorableText", () => {
+  it("rejects NUL and lone surrogates but accepts paired surrogates", () => {
+    for (const c of ["\0", "\uD800", "\uDC00"]) {
+      expect(isStorableText(c)).toBe(false);
+    }
+    expect(isStorableText("\uD83D\uDE00")).toBe(true);
+  });
+});
+
+describe("reservedNameKey", () => {
+  it("recovers reserved words from fullwidth and invisible variants", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...reservedDisplayNames),
+        fc.constantFrom("\u200B", "\uFEFF", "\u00AD", "\u034F", "\u0001"),
+        (word, invisible) => {
+          const fullwidth = Array.from(word, (c) =>
+            String.fromCharCode(c.charCodeAt(0) + 0xfee0),
+          ).join("");
+          expect(reservedNameKey(fullwidth)).toBe(word);
+          expect(reservedNameKey(Array.from(word).join(invisible))).toBe(word);
+        },
+      ),
+    );
+  });
+
+  it("trims exposed whitespace and preserves interior whitespace", () => {
+    expect(reservedNameKey("\u200B Admin \u200B")).toBe("admin");
+    expect(reservedNameKey("ad\tmin")).toBe("ad\tmin");
   });
 });

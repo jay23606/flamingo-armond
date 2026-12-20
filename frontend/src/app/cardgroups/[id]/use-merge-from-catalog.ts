@@ -8,13 +8,13 @@ import {
   type CardsByCardgroupConnectionQueryVariables,
 } from "@/generated/graphql";
 import { classifyAndLogAuthOutcome } from "@/lib/apollo/errors";
+import type { MutationOutcome } from "@/lib/apollo/mutation-outcome";
 import { MergeMasterCardgroupMutation } from "./queries";
 
-export type MergeFromCatalogOutcome =
-  | { status: "success"; addedCount: number; updatedCount: number }
-  | { status: "not_found" }
-  | { status: "auth"; kind: "unauthenticated" | "forbidden" }
-  | { status: "rejected" };
+export type MergeFromCatalogOutcome = MutationOutcome<
+  { addedCount: number; updatedCount: number },
+  { status: "not_found" }
+>;
 
 /**
  * Wraps `mergeMasterCardgroup` and, on success, refetches the cards connection
