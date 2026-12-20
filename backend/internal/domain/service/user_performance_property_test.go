@@ -63,7 +63,7 @@ func TestComputeMetrics_Property_MatchesReferenceModel(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		now := drawMetricsNow(t)
 		swipes := genSwipes(now).Draw(t, "swipes")
-		got := ComputeMetrics(swipes, now)
+		got := metricsForSwipes(swipes, now)
 		if len(swipes) == 0 {
 			requireMetrics(t, PerformanceMetrics{SuccessRate: 0.5, AvgDifficulty: 0.5, RetentionRate: 0.5, LapseRate: 0.5}, got)
 			return
@@ -106,7 +106,7 @@ func TestComputeMetrics_Property_Invariants(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		now := drawMetricsNow(t)
 		swipes := genSwipes(now).Draw(t, "swipes")
-		got := ComputeMetrics(swipes, now)
+		got := metricsForSwipes(swipes, now)
 		for _, rate := range []float64{got.SuccessRate, got.AvgDifficulty, got.RetentionRate, got.LapseRate} {
 			require.GreaterOrEqual(t, rate, 0.0)
 			require.LessOrEqual(t, rate, 1.0)
@@ -117,7 +117,7 @@ func TestComputeMetrics_Property_Invariants(t *testing.T) {
 		}
 		reversed := slices.Clone(swipes)
 		slices.Reverse(reversed)
-		requireMetrics(t, got, ComputeMetrics(reversed, now))
+		requireMetrics(t, got, metricsForSwipes(reversed, now))
 	})
 }
 
@@ -126,8 +126,8 @@ func TestComputeWindowedMetrics_Property_WindowsAreFilteredMetrics(t *testing.T)
 	rapid.Check(t, func(t *rapid.T) {
 		now := drawMetricsNow(t)
 		swipes := genSwipes(now).Draw(t, "swipes")
-		got := ComputeWindowedMetrics(swipes, now)
-		full := ComputeMetrics(swipes, now)
+		got := ComputeWindowedMetrics(tallySwipes(swipes, now), now)
+		full := metricsForSwipes(swipes, now)
 		requireMetrics(t, full, got.Days365)
 		for _, window := range []struct {
 			days    int
@@ -140,11 +140,39 @@ func TestComputeWindowedMetrics_Property_WindowsAreFilteredMetrics(t *testing.T)
 					filtered = append(filtered, s)
 				}
 			}
-			want := ComputeMetrics(filtered, now)
+			want := metricsForSwipes(filtered, now)
 			want.StudyStreak = full.StudyStreak
 			requireMetrics(t, want, window.metrics)
 		}
 		require.LessOrEqual(t, got.Days7.ReviewCount, got.Days30.ReviewCount)
 		require.LessOrEqual(t, got.Days30.ReviewCount, got.Days365.ReviewCount)
 	})
+}
+
+// metricsForSwipes adapts raw fixtures to the same grouped input as the repository.
+func metricsForSwipes(swipes []domain.SwipeRecord, now time.Time) PerformanceMetrics {
+	return ComputeWindowedMetrics(tallySwipes(swipes, now), now).Days365
+}
+
+func tallySwipes(swipes []domain.SwipeRecord, now time.Time) []domain.ReviewTally {
+	window := NewReviewTallyWindow(now, 365)
+	groups := make(map[domain.ReviewTally]int)
+	var tallies []domain.ReviewTally
+	for _, swipe := range swipes {
+		known := swipe.PhaseBefore == domain.FSRSPhaseReview && swipe.StabilityBefore >= domain.LearnedStabilityDays
+		key := domain.ReviewTally{
+			LearnDay: domain.LearnDayKey(swipe.ReviewedAt), Rating: swipe.Rating,
+			InLast30: !swipe.ReviewedAt.Before(window.Since30), InLast7: !swipe.ReviewedAt.Before(window.Since7),
+			Known: known, OnTime: known && swipe.ReviewedAt.Before(domain.EndOfLearnDay(swipe.DueBefore)),
+		}
+		idx, ok := groups[key]
+		if !ok {
+			idx = len(tallies)
+			groups[key] = idx
+			tallies = append(tallies, key)
+		}
+		tallies[idx].Count++
+		tallies[idx].DifficultySum += min(1, max(0, swipe.DifficultyAfter/10))
+	}
+	return tallies
 }

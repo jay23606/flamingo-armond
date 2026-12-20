@@ -181,7 +181,6 @@
     "deleteError": "カードを削除できませんでした。もう一度お試しください。",
     "addFailed": "追加に失敗しました。もう一度お試しください。",
     "saveFailed": "保存に失敗しました。もう一度お試しください。",
-    "cardsCount": "カード ({count})",
     "searchPlaceholder": "表面または裏面を検索...",
     "searchAriaLabel": "カードを検索",
     "deleteCardAriaLabel": "カードを削除",

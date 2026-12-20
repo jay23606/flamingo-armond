@@ -18,8 +18,9 @@ const CardgroupNameMax = 100
 // equality; the bound-carrying reason stays on eris.Errorf so the exported
 // CardgroupNameMax and the message cannot drift apart.
 var (
-	ErrCardgroupNameRequired = errors.New("cardgroup: name is required")
-	ErrCardgroupNameTooLong  = eris.Errorf("cardgroup: name exceeds %d characters", CardgroupNameMax)
+	ErrCardgroupNameRequired         = errors.New("cardgroup: name is required")
+	ErrCardgroupNameTooLong          = eris.Errorf("cardgroup: name exceeds %d characters", CardgroupNameMax)
+	ErrCardgroupNameInvalidCharacter = errors.New("cardgroup: name contains a character that cannot be saved")
 )
 
 // Cardgroup is an aggregate root: a named collection of cards owned by exactly

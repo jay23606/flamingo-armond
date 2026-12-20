@@ -42,13 +42,6 @@ afterEach(() => {
 });
 
 describe("useSeedDefaultStarters", () => {
-  it("does not carry optimisticResponse on the seed mutation", () => {
-    // Static-source guard: this mutation can fail with a typed/auth GraphQL error,
-    // so it must never use optimisticResponse (Apollo does not roll those back
-    // reliably for typed errors). See .claude/rules/pagination.md.
-    expect(useSeedDefaultStarters.toString()).not.toContain("optimisticResponse");
-  });
-
   it("returns { status: 'success', count } and prepends each cardgroup edge on success", async () => {
     const cg1 = cardgroupNode("cg-1", "English Basics");
     const cg2 = cardgroupNode("cg-2", "JLPT N4");

@@ -3,8 +3,9 @@ package usecase
 import (
 	"context"
 	"testing"
-	"time"
+	"testing/iotest"
 
+	"github.com/google/uuid"
 	"github.com/rotisserie/eris"
 	"github.com/stretchr/testify/require"
 
@@ -90,13 +91,12 @@ func TestSwipeUsecase_HandleSwipe_FindUserCardFSRSError_PinsChain(t *testing.T) 
 	require.ErrorIs(t, err, infraErr, "error chain must preserve injected root sentinel")
 }
 
-// TestSwipeUsecase_HandleSwipe_NewSwipeRecordError_PinsChain verifies that a
-// failure while constructing the denormalized swipe snapshot is wrapped with
-// the canonical "usecase: swipe: new swipe record" prefix.
-func TestSwipeUsecase_HandleSwipe_NewSwipeRecordError_PinsChain(t *testing.T) {
-	t.Parallel()
+func TestSwipeUsecase_HandleSwipe_ReviewCardError_PinsChain(t *testing.T) {
+	infraErr := eris.New("random source unavailable")
+	uuid.SetRand(iotest.ErrReader(infraErr))
+	t.Cleanup(func() { uuid.SetRand(nil) })
 
-	infraErr := eris.New("storage: simulated new-swipe-record infra failure")
+	swipeRepo := &mockSwipeRecordRepoForSwipe{}
 	cardRepo := &mockCardRepository{
 		findResult: &domain.Card{
 			ID:          "card-1",
@@ -113,15 +113,12 @@ func TestSwipeUsecase_HandleSwipe_NewSwipeRecordError_PinsChain(t *testing.T) {
 	uc := NewSwipeUsecaseWithTx(
 		cardRepo,
 		cardgroupRepo,
-		&mockSwipeRecordRepoForSwipe{},
+		swipeRepo,
 		service.NewFSRSScheduler(),
 		tx,
 		userFSRSRepo,
 		newTestLogger(),
 	)
-	uc.(*swipeUsecase).newSwipeRecord = func(_ domain.UserID, _ string, _ domain.CardgroupID, _ domain.Rating, _ time.Time, _ domain.FSRSState, _ float64) (*domain.SwipeRecord, error) {
-		return nil, infraErr
-	}
 
 	_, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{
 		CardID:      "card-1",
@@ -129,8 +126,10 @@ func TestSwipeUsecase_HandleSwipe_NewSwipeRecordError_PinsChain(t *testing.T) {
 		Rating:      int(domain.RatingEasy),
 	})
 
-	assertInternalChain(t, err, "usecase: swipe: new swipe record")
+	assertInternalChain(t, err, "usecase: swipe: review card")
 	require.ErrorIs(t, err, infraErr, "error chain must preserve injected root sentinel")
+	require.Nil(t, userFSRSRepo.upserted)
+	require.Nil(t, swipeRepo.created)
 }
 
 // TestSwipeUsecase_HandleSwipe_InsertSwipeRecordError_PinsChain verifies that

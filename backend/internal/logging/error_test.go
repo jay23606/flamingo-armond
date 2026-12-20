@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"testing"
 
@@ -58,7 +59,13 @@ func TestLogError_PlainErrorStillLogged(t *testing.T) {
 	buf := &bytes.Buffer{}
 	logger := newJSONLogger(buf)
 
-	logging.LogError(context.Background(), logger, "plain", eris.New("oops"))
+	logging.LogError(context.Background(), logger, "plain", errors.New("oops"))
+	if got := bytes.Count(buf.Bytes(), []byte("\n")); got != 1 {
+		t.Fatalf("log lines = %d, want 1", got)
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("oops")) {
+		t.Errorf("missing error text in %s", buf.String())
+	}
 	rec := decodeRecord(t, buf)
 	if rec["msg"] != "plain" {
 		t.Errorf("msg mismatch: %v", rec)
@@ -108,7 +115,13 @@ func TestLogWarn_PlainErrorStillLogged(t *testing.T) {
 	buf := &bytes.Buffer{}
 	logger := newJSONLogger(buf)
 
-	logging.LogWarn(context.Background(), logger, "plain warn", eris.New("oops"))
+	logging.LogWarn(context.Background(), logger, "plain warn", errors.New("oops"))
+	if got := bytes.Count(buf.Bytes(), []byte("\n")); got != 1 {
+		t.Fatalf("log lines = %d, want 1", got)
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("oops")) {
+		t.Errorf("missing error text in %s", buf.String())
+	}
 	rec := decodeRecord(t, buf)
 	if rec["msg"] != "plain warn" {
 		t.Errorf("msg mismatch: %v", rec)

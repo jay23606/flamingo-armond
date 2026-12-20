@@ -32,10 +32,8 @@ type FormSheetProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string | React.ReactNode;
-  description?: string;
   dirty?: boolean;
   confirmOnDismiss?: boolean;
-  confirmMessage?: string;
   submitting?: boolean;
   size?: FormSheetSize;
   children: React.ReactNode;
@@ -57,20 +55,17 @@ function FormSheet({
   open,
   onOpenChange,
   title,
-  description,
   dirty = false,
   confirmOnDismiss = false,
-  confirmMessage,
   submitting = false,
   size = "md",
   children,
 }: FormSheetProps) {
   const t = useTranslations("Common");
   const a11yDescription =
-    description ??
-    (typeof title === "string"
+    typeof title === "string"
       ? t("formSheetDescription", { title })
-      : t("formSheetDescriptionFallback"));
+      : t("formSheetDescriptionFallback");
   const isMobile = useIsMobile();
   const [confirmOpen, setConfirmOpen] = React.useState(false);
 
@@ -121,9 +116,7 @@ function FormSheet({
           <DrawerTitle className="overflow-hidden text-ellipsis whitespace-nowrap">
             {title}
           </DrawerTitle>
-          <DrawerDescription className={description ? undefined : "sr-only"}>
-            {a11yDescription}
-          </DrawerDescription>
+          <DrawerDescription className="sr-only">{a11yDescription}</DrawerDescription>
         </DrawerHeader>
         {/*
           `pt-2` (cancelled out by `-mt-2` so the first child keeps its position) reserves
@@ -148,9 +141,7 @@ function FormSheet({
           <SheetTitle className="overflow-hidden text-ellipsis whitespace-nowrap">
             {title}
           </SheetTitle>
-          <SheetDescription className={description ? undefined : "sr-only"}>
-            {a11yDescription}
-          </SheetDescription>
+          <SheetDescription className="sr-only">{a11yDescription}</SheetDescription>
         </SheetHeader>
         {/* `-m-2 p-2`: same focus-ring reserve as the drawer body, on all four sides. */}
         <div className="-m-2 flex-1 overflow-y-auto p-2" data-testid="form-sheet-body">
@@ -167,7 +158,7 @@ function FormSheet({
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title={t("discardChanges")}
-        description={confirmMessage ?? t("discardChangesDescription")}
+        description={t("discardChangesDescription")}
         confirmLabel={t("discard")}
         cancelLabel={t("keepEditing")}
         confirmDisabled={submitting}

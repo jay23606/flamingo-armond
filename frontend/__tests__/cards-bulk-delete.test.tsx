@@ -127,6 +127,7 @@ function renderCardsClient(cards: Card[], mocks: object[]) {
             cardgroupId={CG_ID}
             cardgroupName="Test Cardgroup"
             initialConnection={connection}
+            sectionHeader={({ totalCount }) => <h2>Cards ({totalCount})</h2>}
           />
         </UndoDeleteProvider>
       </NextIntlClientProvider>
@@ -300,6 +301,7 @@ describe("CardsClient — bulk delete", () => {
               cardgroupId={CG_ID}
               cardgroupName="Test Cardgroup"
               initialConnection={connection}
+              sectionHeader={({ totalCount }) => <h2>Cards ({totalCount})</h2>}
             />
           </UndoDeleteProvider>
         </NextIntlClientProvider>
@@ -360,6 +362,7 @@ describe("CardsClient — bulk delete", () => {
               cardgroupId={CG_ID}
               cardgroupName="Test Cardgroup"
               initialConnection={connection}
+              sectionHeader={({ totalCount }) => <h2>Cards ({totalCount})</h2>}
             />
           </UndoDeleteProvider>
         </NextIntlClientProvider>

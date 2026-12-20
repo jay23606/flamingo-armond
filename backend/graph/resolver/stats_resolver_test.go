@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
@@ -278,6 +279,66 @@ func ctxWithCardLoaderError(base context.Context, loadErr error) context.Context
 }
 
 const myLearningStatsDiagnosticQuery = `{"query":"{ myLearningStats { mastery { totalStudied } performanceWindows { days365 { retentionRate successRate lapseRate studyStreak reviewCount knownReviewCount avgDifficulty } days30 { retentionRate successRate lapseRate studyStreak reviewCount knownReviewCount avgDifficulty } days7 { retentionRate successRate lapseRate studyStreak reviewCount knownReviewCount avgDifficulty } } strugglingCards { card { id front } lapses } } }"}`
+
+// TestMyLearningStats_LoadsDecksAndCardsTogether verifies that the Card loader
+// starts its batch before the Cardgroup batch returns its results.
+func TestMyLearningStats_LoadsDecksAndCardsTogether(t *testing.T) {
+	t.Parallel()
+
+	mock := &mockStatsUsecase{
+		result: &usecase.LearningStatsResult{
+			Decks:           []service.DeckMastery{{CardgroupID: "cg-1", TotalCards: 1}},
+			StrugglingCards: []service.StrugglingCard{{CardID: "card-1", Lapses: 2}},
+		},
+	}
+	srv := newStatsSrv(mock)
+	ctx, cancel := context.WithTimeout(authedCtx("u-1"), 5*time.Second)
+	defer cancel()
+	cardStarted := make(chan struct{})
+	loaders := &loader.Loaders{
+		Cardgroup: dataloader.NewBatchedLoader(
+			func(ctx context.Context, keys []string) []*dataloader.Result[*domain.Cardgroup] {
+				select {
+				case <-cardStarted:
+					return []*dataloader.Result[*domain.Cardgroup]{{Data: &domain.Cardgroup{ID: domain.CardgroupID(keys[0]), Name: "Deck One"}}}
+				case <-ctx.Done():
+					return []*dataloader.Result[*domain.Cardgroup]{{Error: ctx.Err()}}
+				}
+			},
+		),
+		Card: dataloader.NewBatchedLoader(
+			func(_ context.Context, keys []string) []*dataloader.Result[*domain.Card] {
+				close(cardStarted)
+				return []*dataloader.Result[*domain.Card]{{Data: &domain.Card{ID: keys[0], CardFace: domain.CardFace{Front: "alpha"}, CardgroupID: "cg-1"}}}
+			},
+		),
+	}
+	const query = `{"query":"{ myLearningStats { decks { cardgroup { id name } } strugglingCards { card { id front } lapses } } }"}`
+	resp := gqlRequest(t, srv, loader.WithContext(ctx, loaders), query)
+	if ctx.Err() != nil {
+		t.Fatalf("timed out waiting for both loader batches to start: %v", ctx.Err())
+	}
+	if errs, hasErrs := resp["errors"]; hasErrs {
+		t.Fatalf("unexpected errors: %v", errs)
+	}
+	data, _ := resp["data"].(map[string]any)
+	stats, _ := data["myLearningStats"].(map[string]any)
+	decks, _ := stats["decks"].([]any)
+	struggling, _ := stats["strugglingCards"].([]any)
+	if len(decks) != 1 || len(struggling) != 1 {
+		t.Fatalf("expected one deck and one struggling card, got %v", stats)
+	}
+	deck, _ := decks[0].(map[string]any)
+	cg, _ := deck["cardgroup"].(map[string]any)
+	if cg["id"] != "cg-1" || cg["name"] != "Deck One" {
+		t.Fatalf("unexpected hydrated cardgroup: %v", cg)
+	}
+	sc, _ := struggling[0].(map[string]any)
+	card, _ := sc["card"].(map[string]any)
+	if card["id"] != "card-1" || card["front"] != "alpha" || sc["lapses"] != float64(2) {
+		t.Fatalf("unexpected hydrated struggling card: %v", sc)
+	}
+}
 
 // TestMyLearningStats_PerformanceAndStrugglingCards verifies the diagnostic half
 // of the response: all three performance snapshots map every metric field, and
