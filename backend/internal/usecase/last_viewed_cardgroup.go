@@ -30,7 +30,7 @@ type LastViewedCardgroupUsecase interface {
 }
 
 type lastViewedCardgroupRepo interface {
-	UpsertLastViewedCardgroup(ctx context.Context, userID, cardgroupID string) error
+	UpsertLastViewedCardgroup(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID) error
 }
 
 type lastViewedCardgroupUsersRepo interface {
@@ -69,7 +69,7 @@ func (u *lastViewedCardgroupUsecase) Set(ctx context.Context, cardgroupID string
 		return SetLastViewedCardgroupOutcome{}, err
 	}
 
-	if err := u.prefs.UpsertLastViewedCardgroup(ctx, caller.Sub, cardgroupID); err != nil {
+	if err := u.prefs.UpsertLastViewedCardgroup(ctx, domain.UserID(caller.Sub), domain.CardgroupID(cardgroupID)); err != nil {
 		switch {
 		case errors.Is(err, repository.ErrCardgroupNotFound):
 			return SetLastViewedCardgroupOutcome{

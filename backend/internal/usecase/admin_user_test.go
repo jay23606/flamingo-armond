@@ -974,6 +974,60 @@ func TestAdminUser_EditUser_RoleIDsExceedCapValidation(t *testing.T) {
 	}
 }
 
+func TestAdminUser_EditUser_BlockedVerdictsPerformNoWrite(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name          string
+		target        string
+		roleIDs       []string
+		wantOwnBlock  bool
+		wantForbidden bool
+	}{
+		{name: "CannotRevokeOwnAdmin", target: "admin-1", roleIDs: []string{"r-general"}, wantOwnBlock: true},
+		{name: "unknown role on self edit", target: "admin-1", roleIDs: []string{"r-admin", "r-unknown"}},
+		{name: "last admin", target: "target", roleIDs: []string{"r-general"}, wantForbidden: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			users := &mockAdminUserRepository{users: map[string]*domain.User{tc.target: {ID: domain.UserID(tc.target)}}}
+			roles := &mockAdminRoleRepository{roles: map[string]*domain.Role{
+				"r-admin":   {ID: "r-admin", Name: domain.AdminRoleName},
+				"r-general": {ID: "r-general", Name: domain.GeneralRoleName},
+			}}
+			userRoles := &mockAdminUserRoleRepository{
+				hasRoleByUser: map[string]bool{"target": true},
+				adminCount:    1,
+			}
+			authChk := &adminAuthChecker{admins: map[string]bool{"admin-1": true}}
+			uc, _, _, _ := buildAdminUC(users, roles, userRoles, authChk)
+
+			outcome, err := uc.EditUser(adminCallerCtx("admin-1"), tc.target, AdminEditUserInput{RoleIDs: tc.roleIDs})
+			if users.updateTxCalls != 0 || userRoles.setCalls != 0 {
+				t.Errorf("UpdateTxVersioned calls = %d, SetUserRolesTx calls = %d, want zero for both", users.updateTxCalls, userRoles.setCalls)
+			}
+			if tc.wantForbidden {
+				assertForbidden(t, err, "cannot remove the admin role from the last admin account")
+				return
+			}
+			if err != nil {
+				t.Fatalf("EditUser: %v", err)
+			}
+			assertAdminEditUserOutcomeXOR(t, outcome)
+			if tc.wantOwnBlock {
+				if !outcome.CannotRevokeOwnAdmin {
+					t.Fatalf("expected CannotRevokeOwnAdmin, got %+v", outcome)
+				}
+				return
+			}
+			want := InputValidationInfo{Field: "roleIds", Message: "role not found"}
+			if outcome.Validation == nil || *outcome.Validation != want {
+				t.Fatalf("Validation = %+v, want %+v", outcome.Validation, want)
+			}
+		})
+	}
+}
+
 func TestAdminUser_EditUser_CannotRevokeOwnAdmin(t *testing.T) {
 	t.Parallel()
 

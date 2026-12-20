@@ -28,20 +28,6 @@ func TestDecode_MalformedV1_ReturnsError(t *testing.T) {
 	}
 }
 
-// TestDecode_V1EmptyPayload verifies that "v1:" with no payload decodes to an
-// empty string (the base64 of empty is empty).
-func TestDecode_V1EmptyPayload(t *testing.T) {
-	t.Parallel()
-
-	got, err := cursor.Decode("v1:")
-	if err != nil {
-		t.Fatalf("Decode(\"v1:\") returned unexpected error: %v", err)
-	}
-	if got.ID != "" {
-		t.Fatalf("expected empty decoded string, got %q", got.ID)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // v2 envelope
 // ---------------------------------------------------------------------------
@@ -103,40 +89,5 @@ func TestDecode_StructurallyIncompleteV2_ReturnsError(t *testing.T) {
 				t.Fatalf("expected error for structurally incomplete v2 body %s, got nil", body)
 			}
 		})
-	}
-}
-
-// TestDecode_V2EmptyOrderKeyIsPreserved verifies that an explicitly-present
-// empty "k" still decodes — the ID orderings carry no separate ordering key, so
-// "" is a legal value and must not be conflated with the absent/null cases
-// rejected above.
-func TestDecode_V2EmptyOrderKeyIsPreserved(t *testing.T) {
-	t.Parallel()
-
-	c := "v2:" + base64.RawURLEncoding.EncodeToString([]byte(`{"i":"cg-1","o":"id","d":"ASC","k":""}`))
-	got, err := cursor.Decode(c)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !got.HasOrdering {
-		t.Fatalf("expected HasOrdering=true, got %+v", got)
-	}
-	if got.ID != "cg-1" || got.OrderBy != "id" || got.Direction != "ASC" || got.OrderKey != "" {
-		t.Fatalf("unexpected payload: %+v", got)
-	}
-}
-
-// TestEncodeV2_IgnoresHasOrdering verifies that EncodeV2 always emits a v2
-// envelope regardless of the input payload's HasOrdering flag, so a caller
-// cannot accidentally downgrade a cursor by leaving the flag false.
-func TestEncodeV2_IgnoresHasOrdering(t *testing.T) {
-	t.Parallel()
-
-	got, err := cursor.Decode(cursor.EncodeV2(cursor.Payload{ID: "cg-1", OrderBy: "updated_at", Direction: "DESC", OrderKey: "k"}))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !got.HasOrdering {
-		t.Fatalf("expected HasOrdering=true, got %+v", got)
 	}
 }

@@ -194,6 +194,14 @@ func TestCardUsecase_Create(t *testing.T) {
 			wantErrField: "front",
 		},
 		{
+			name:         "NUL in Front returns BAD_USER_INPUT",
+			ctx:          authedCtx("u1"),
+			cardgroup:    &domain.Cardgroup{ID: domain.CardgroupID("cg1"), OwnerID: "u1"},
+			input:        CreateCardInput{CardgroupID: "cg1", Front: "a\x00b", Back: "back"},
+			wantErrCode:  "BAD_USER_INPUT",
+			wantErrField: "front",
+		},
+		{
 			name:          "success trims and initializes fsrs",
 			ctx:           authedCtx("u1"),
 			cardgroup:     &domain.Cardgroup{ID: domain.CardgroupID("cg1"), OwnerID: "u1"},

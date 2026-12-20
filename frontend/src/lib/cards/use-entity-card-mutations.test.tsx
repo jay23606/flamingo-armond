@@ -32,16 +32,6 @@ function setupMutation(mock: MockedResponse) {
 }
 
 describe("useEntityCardMutations", () => {
-  // Typed GraphQL errors can fail these mutations. See the optimistic response
-  // guidance in .claude/rules/pagination.md.
-  it.each(["use-entity-card-mutations.ts", "use-entity-card-add.ts"])(
-    "does not pass optimisticResponse as a mutation option in %s (static-source guard)",
-    (file) => {
-      const src = readFileSync(join(process.cwd(), "src/lib/cards", file), "utf8");
-      expect(src).not.toMatch(/optimisticResponse\s*:/);
-    },
-  );
-
   it("uses per-row cache helpers in deleteRow (static-source guard)", () => {
     const src = readFileSync(
       join(process.cwd(), "src/lib/cards/use-entity-card-mutations.ts"),

@@ -1,5 +1,6 @@
 import { graphql } from "@/generated";
 import type { CatalogMasterCardsConnectionQueryVariables } from "@/generated/graphql";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 
 // Public catalog deck-detail queries (read-only). These mirror the two GraphQL
 // fetches behind the cardgroup edit screen — the cards connection
@@ -7,9 +8,6 @@ import type { CatalogMasterCardsConnectionQueryVariables } from "@/generated/gra
 // the deck metadata (`cardgroup`, in app/cardgroups/queries.ts) — but read the
 // public, master-deck counterparts: `masterCardsConnection` (paginated cards in
 // a PUBLISHED master deck) and `masterCardgroup` (a single published deck).
-
-/** Shared page size for the catalog deck card list — SSR seed and client must use the same value. */
-const CATALOG_CARDS_PAGE_SIZE = 20;
 
 export const CatalogMasterCardsConnectionQuery = graphql(`
   query CatalogMasterCardsConnection(
@@ -72,7 +70,7 @@ export function catalogCardsDefaultVars(
 ): CatalogMasterCardsConnectionQueryVariables {
   return {
     masterCardgroupId,
-    first: CATALOG_CARDS_PAGE_SIZE,
+    first: LIST_PAGE_SIZE,
     search: null,
   };
 }

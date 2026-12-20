@@ -1,8 +1,6 @@
 import { graphql } from "@/generated";
 import type { AdminMasterCardsConnectionQueryVariables } from "@/generated/graphql";
-
-/** Default page size for the admin master-cards connection. Must stay in sync between SSR seed and client useQuery/cache reads. */
-export const MASTER_CARDS_PAGE_SIZE = 20;
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 
 export const AdminMasterCardsConnectionQuery = graphql(`
   query AdminMasterCardsConnection(
@@ -51,7 +49,7 @@ export function masterCardsDefaultVars(
 ): AdminMasterCardsConnectionQueryVariables {
   return {
     masterCardgroupId,
-    first: MASTER_CARDS_PAGE_SIZE,
+    first: LIST_PAGE_SIZE,
     search: null,
   };
 }

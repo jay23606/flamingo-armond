@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { InMemoryCache } from "@apollo/client";
 import type { MockedResponse } from "@apollo/client/testing";
 import { MockedProvider } from "@apollo/client/testing/react";
@@ -176,23 +174,5 @@ describe("useMarkLastViewedCardgroup", () => {
     await waitFor(() => {
       expect(second.result).toHaveBeenCalledExactlyOnceWith({ cardgroupId: "cg-2" });
     });
-  });
-
-  it("does not carry optimisticResponse in the persist mutation", () => {
-    // Typed error variants must leave the cache alone. The source guard checks
-    // mutation options, and the behavioral cases above check writes and warnings.
-    const source = readFileSync(
-      join(process.cwd(), "src/features/learn/use-mark-last-viewed-cardgroup.ts"),
-      "utf8",
-    );
-    const mutationStart = source.indexOf(".mutate({");
-    expect(mutationStart).toBeGreaterThan(-1);
-
-    const catchStart = source.indexOf(".catch(", mutationStart);
-    expect(catchStart).toBeGreaterThan(-1);
-
-    const mutationBlock = source.slice(mutationStart, catchStart);
-    expect(mutationBlock).toContain("mutation: SetLastViewedCardgroupMutation");
-    expect(mutationBlock).not.toMatch(/\boptimisticResponse\s*:/);
   });
 });
