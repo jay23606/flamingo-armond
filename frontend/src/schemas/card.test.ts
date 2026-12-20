@@ -6,6 +6,10 @@ import { CARD_TEXT_MAX } from "./limits";
 const SIDE = { max: CARD_TEXT_MAX } as const;
 
 describe("cardSchema", () => {
+  it("rejects an invisible back", () => {
+    expect(() => cardSchema.parse({ front: "q", back: "\u200B" })).toThrow("back is required");
+  });
+
   it(`front: accepts 1..${CARD_TEXT_MAX} graphemes after Go TrimSpace and outputs the trimmed text (property)`, () => {
     assertBoundedTextLaw(
       (front) => cardSchema.safeParse({ front, back: "a" }),
@@ -27,6 +31,12 @@ describe("cardSchema", () => {
         required: "back is required",
         tooLong: `back must be at most ${CARD_TEXT_MAX} characters`,
       },
+    );
+  });
+
+  it.each(["front", "back"])("rejects NUL in %s", (side) => {
+    expect(() => cardSchema.parse({ front: "q", back: "a", [side]: "a\0b" })).toThrow(
+      `${side} contains a character that cannot be saved`,
     );
   });
 

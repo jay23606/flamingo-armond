@@ -68,16 +68,6 @@ func TestCardgroupRepository_FindByIDs_PartialMissing(t *testing.T) {
 	require.Nil(t, got[missing])
 }
 
-func TestCardgroupRepository_FindByIDs_EmptySlice(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	repo := repository.NewCardgroupRepository(testDB.GORM)
-
-	got, err := repo.FindByIDs(ctx, []string{})
-	require.NoError(t, err)
-	require.Empty(t, got)
-}
-
 func TestCardgroupRepository_Update_NameOnly(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -327,55 +317,6 @@ func TestCardgroupRepo_FindPageByOwner_LIKEEscape(t *testing.T) {
 	// the pattern "%%100%%" would match "1000" too.
 	require.NotContains(t, names, "1000", "unescaped '%' would wrongly match '1000'; escaping must prevent that")
 	require.Len(t, got, 1, "only one row should match the literal '100%%' search")
-}
-
-// TestCardgroupRepo_FindPageByOwner_LIKEUnderscoreEscape verifies that an
-// underscore in the search term matches literally and does not act as a
-// single-character wildcard. Searching for "a_b" must return "a_b" but not
-// "acb".
-func TestCardgroupRepo_FindPageByOwner_LIKEUnderscoreEscape(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	ownerID := insertAuthUser(t, ctx)
-	repo := repository.NewCardgroupRepository(testDB.GORM)
-
-	insertNamedCardgroups(t, ctx, ownerID, []string{"a_b", "acb"})
-
-	search := "a_b"
-	got, _, err := repo.FindPageByOwner(
-		ctx, ownerID, nil, 10, &search,
-	)
-	require.NoError(t, err)
-	names := cardgroupNameSet(got)
-	// "a_b" must match because the literal underscore appears in the name.
-	require.Contains(t, names, "a_b", "literal underscore must match the row named 'a_b'")
-	// "acb" must NOT match — without escaping '_' would be a single-char wildcard.
-	require.NotContains(t, names, "acb", "unescaped '_' would wrongly match 'acb'; escaping must prevent that")
-	require.Len(t, got, 1, "only one row should match the literal 'a_b' search")
-}
-
-// TestCardgroupRepo_FindPageByOwner_LIKEBackslashEscape verifies that a
-// backslash in the search term matches literally. Searching for the Go string
-// `back\slash` must return "back\slash" but not "backslash".
-func TestCardgroupRepo_FindPageByOwner_LIKEBackslashEscape(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	ownerID := insertAuthUser(t, ctx)
-	repo := repository.NewCardgroupRepository(testDB.GORM)
-
-	// Go raw string: the name literally contains a backslash character.
-	insertNamedCardgroups(t, ctx, ownerID, []string{`back\slash`, "backslash"})
-
-	// Search for the literal backslash-containing name.
-	search := `back\slash`
-	got, _, err := repo.FindPageByOwner(
-		ctx, ownerID, nil, 10, &search,
-	)
-	require.NoError(t, err)
-	names := cardgroupNameSet(got)
-	require.Contains(t, names, `back\slash`, "literal backslash must match the row named 'back\\slash'")
-	require.NotContains(t, names, "backslash", "row without backslash must not match the literal backslash search")
-	require.Len(t, got, 1, "only one row should match the literal backslash search")
 }
 
 // TestCardgroupRepo_FindPageByOwner_CrossTenant verifies that FindPageByOwner

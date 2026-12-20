@@ -180,8 +180,8 @@ func TestResolver_CreateRole_XORInvariantViolation(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // updateRoleMutation queries every variant of the UpdateRoleResult union so a
-// single mutation body covers both the success and system-role-conflict cases.
-const updateRoleMutation = `{"query":"mutation { updateRole(id: \"r1\", name: \"reviewer\") { __typename ... on UpdateRoleSuccess { role { id name } } ... on CannotModifySystemRoleError { message roleId roleName } } }"}`
+// single mutation body covers success, validation and system-role-conflict cases.
+const updateRoleMutation = `{"query":"mutation { updateRole(id: \"r1\", name: \"reviewer\") { __typename ... on UpdateRoleSuccess { role { id name } } ... on InputValidationError { field message } ... on CannotModifySystemRoleError { message roleId roleName } } }"}`
 
 // TestResolver_UpdateRole_Success verifies that the happy-path outcome maps to
 // the UpdateRoleSuccess union variant carrying the renamed role.
@@ -253,40 +253,42 @@ func TestResolver_UpdateRole_SystemRoleConflict(t *testing.T) {
 	}
 }
 
-// TestResolver_UpdateRole_BadInput verifies that BAD_USER_INPUT with
-// extensions.field="name" from the usecase propagates unchanged.
-func TestResolver_UpdateRole_BadInput(t *testing.T) {
+// TestResolver_UpdateRole_Validation verifies that validation failures are
+// returned as InputValidationError data with no top-level GraphQL errors.
+func TestResolver_UpdateRole_Validation(t *testing.T) {
 	t.Parallel()
 
+	const message = "role name already exists"
 	mock := &mockAdminRoleUsecase{
-		updateErr: &ucerr.ValidationError{Field: "name", Message: "name must contain only lowercase letters, digits, '_' or '-'"},
+		updateOutcome: usecase.UpdateRoleOutcome{
+			Validation: &usecase.InputValidationInfo{Field: "name", Message: message},
+		},
 	}
 	srv := newAdminRoleSrv(mock)
-	body := `{"query":"mutation { updateRole(id: \"r1\", name: \"INVALID NAME\") { __typename ... on UpdateRoleSuccess { role { id name } } ... on CannotModifySystemRoleError { message roleId roleName } } }"}`
-	resp := gqlRequest(t, srv, authedCtx("admin"), body)
+	resp := gqlRequest(t, srv, authedCtx("admin"), updateRoleMutation)
 
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeBadUserInput) {
-		t.Fatalf("expected BAD_USER_INPUT, got %q; response: %v", code, resp)
+	if _, hasErrs := resp["errors"]; hasErrs {
+		t.Fatalf("unexpected errors: %v", resp["errors"])
 	}
-
-	errs, _ := resp["errors"].([]any)
-	ext, _ := errs[0].(map[string]any)["extensions"].(map[string]any)
-	field, _ := ext["field"].(string)
-	if field != "name" {
-		t.Fatalf("expected extensions.field=name, got %q; ext: %v", field, ext)
+	data, _ := resp["data"].(map[string]any)
+	payload, _ := data["updateRole"].(map[string]any)
+	if payload == nil || payload["__typename"] != "InputValidationError" {
+		t.Fatalf("expected InputValidationError, got %v", payload)
+	}
+	if payload["field"] != "name" || payload["message"] != message {
+		t.Fatalf("unexpected validation payload: %v", payload)
 	}
 }
 
 // TestResolver_UpdateRole_XORInvariantViolation covers the defensive guard
-// where the usecase returns an UpdateRoleOutcome with neither variant set.
+// where the usecase returns an UpdateRoleOutcome with no variant set.
 // This must surface as INTERNAL — the resolver refuses to render an
 // unselectable union value.
 func TestResolver_UpdateRole_XORInvariantViolation(t *testing.T) {
 	t.Parallel()
 
 	mock := &mockAdminRoleUsecase{
-		updateOutcome: usecase.UpdateRoleOutcome{}, // both variants nil
+		updateOutcome: usecase.UpdateRoleOutcome{}, // all variants nil
 	}
 	srv := newAdminRoleSrv(mock)
 	resp := gqlRequest(t, srv, authedCtx("admin"), updateRoleMutation)

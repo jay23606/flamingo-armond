@@ -4,6 +4,11 @@ import { useMutation } from "@apollo/client/react";
 import { useCallback } from "react";
 import { prependMyCardgroupEdge } from "@/features/cardgroups/cache";
 import { classifyAndLogAuthOutcome } from "@/lib/apollo/errors";
+import type {
+  MutationOutcome,
+  UnexpectedPayload,
+  ValidationFailure,
+} from "@/lib/apollo/mutation-outcome";
 import { type CardgroupLimitReached, toCardgroupLimitReached } from "@/lib/cardgroups/quota";
 import { CreateCardgroupMutation } from "./queries";
 
@@ -12,17 +17,14 @@ import { CreateCardgroupMutation } from "./queries";
  * `status`: the full-page route redirects on `success`; the in-list drawer
  * closes. The connection cache is updated inside the hook (see the mutation
  * `update` below), so neither caller needs to touch the cache.
+ *
+ * `unexpected` covers unparseable payloads (unknown __typename or a
+ * partial-response null bubble). `rejected` covers non-auth transport/network errors.
  */
-export type CreateCardgroupOutcome =
-  | { status: "success"; cardgroupId: string }
-  | { status: "validation"; field: string; message: string }
-  | { status: "auth"; kind: "unauthenticated" | "forbidden" }
-  | CardgroupLimitReached
-  // The mutation resolved with an unparseable payload (unknown __typename or a
-  // partial-response null bubble).
-  | { status: "unexpected" }
-  // The mutation threw a non-auth transport/network error.
-  | { status: "rejected" };
+export type CreateCardgroupOutcome = MutationOutcome<
+  { cardgroupId: string },
+  ValidationFailure | CardgroupLimitReached | UnexpectedPayload
+>;
 
 /**
  * Shared create-cardgroup mutation + Connection cache write. Used by both the

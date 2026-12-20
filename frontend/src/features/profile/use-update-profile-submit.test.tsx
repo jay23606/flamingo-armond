@@ -149,7 +149,7 @@ describe("useUpdateProfileSubmit", () => {
   });
 
   it("maps an unknown union variant to the generic Common banner", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const onSuccess = vi.fn();
     const mocks = [
       {
@@ -163,6 +163,9 @@ describe("useUpdateProfileSubmit", () => {
 
     expect(threw).toBe(false);
     expect(result.current.bannerMessage).toBe(enMessages.Common.somethingWentWrong);
+    expect(warnSpy).toHaveBeenCalledWith("[useUpdateProfile] unexpected updateProfile payload", {
+      typename: "SomeFutureVariant",
+    });
   });
 
   it("sets the backend banner AND re-throws rejectionLabel on a non-auth GraphQL error", async () => {
@@ -188,8 +191,8 @@ describe("useUpdateProfileSubmit", () => {
     expect(result.current.bannerMessage).toBe("Something went wrong on the server");
   });
 
-  it("falls back to the generic Common banner when the transport error yields no backend banner", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("sets the connectivity banner on a transport error and keeps its message out of the log", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const onSuccess = vi.fn();
     const mocks = [{ request: REQUEST, error: new Error("network down") }];
 
@@ -200,6 +203,8 @@ describe("useUpdateProfileSubmit", () => {
     expect((error as Error).message).toBe(REJECTION_LABEL);
     // getBackendErrorBanner maps a raw transport error to the connectivity copy.
     expect(result.current.bannerMessage).toBe("Could not reach the server. Please try again.");
+    expect(warnSpy).toHaveBeenCalled();
+    expect(JSON.stringify(warnSpy.mock.calls)).not.toContain("network down");
   });
 
   it("reset() clears validationError and bannerMessage", async () => {
