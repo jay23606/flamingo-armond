@@ -49,16 +49,13 @@ func (gormMasterCardgroup) TableName() string { return "master_cardgroups" }
 
 const findMasterCardgroupPrefix = "repository: master cardgroup: find by id"
 
-// masterCardsExistPredicate mirrors the card-count condition of
-// domain.MasterCardgroup.IsCatalogVisible in read queries. Callers pair it with
-// a published-status filter. A published deck leaves the catalog when its last
-// card is deleted and returns when a card is restored.
-//
-// alias is always a compile-time literal supplied by this package (the empty
-// alias is not supported — pass the table name when the query is unaliased), so
-// the concatenation carries no injection surface.
-func masterCardsExistPredicate(alias string) string {
-	return "EXISTS (SELECT 1 FROM master_cards mc WHERE mc.master_cardgroup_id = " + alias + ".id)"
+// whereCatalogVisible is the single SQL translation of
+// domain.MasterCardgroup.IsCatalogVisible.
+// Pass only a package-defined literal for alias, using "master_cardgroups"
+// when the query has no alias.
+func whereCatalogVisible(db *gorm.DB, alias string) *gorm.DB {
+	return db.Where(alias+".status = ?", string(domain.MasterStatusPublished)).
+		Where("EXISTS (SELECT 1 FROM master_cards mc WHERE mc.master_cardgroup_id = " + alias + ".id)")
 }
 
 // MasterCardgroupUpdate carries patch fields. nil means "leave untouched".
@@ -310,9 +307,8 @@ func (r *masterCardgroupRepo) Delete(ctx context.Context, id string) error {
 // none are found.
 func (r *masterCardgroupRepo) ListPublishedDefaultStartersTx(ctx context.Context, tx *gorm.DB) ([]*domain.MasterCardgroup, error) {
 	var rows []gormMasterCardgroup
-	if err := tx.WithContext(ctx).
-		Where("status = ? AND is_default_starter", string(domain.MasterStatusPublished)).
-		Where(masterCardsExistPredicate("master_cardgroups")).
+	if err := whereCatalogVisible(tx.WithContext(ctx), "master_cardgroups").
+		Where("is_default_starter").
 		Order("sort_order, id").
 		Find(&rows).Error; err != nil {
 		return nil, eris.Wrap(err, "repository: master cardgroup: list default starters")
@@ -353,9 +349,8 @@ func (r *masterCardgroupRepo) FindPublishedByIDTx(ctx context.Context, tx *gorm.
 // transaction-scoped caller supplies a session with a FOR SHARE locking clause.
 func findPublishedMasterCardgroupByID(db *gorm.DB, id string) (*domain.MasterCardgroup, error) {
 	var row gormMasterCardgroup
-	err := db.
-		Where("id = ? AND status = ?", id, string(domain.MasterStatusPublished)).
-		Where(masterCardsExistPredicate("master_cardgroups")).
+	err := whereCatalogVisible(db, "master_cardgroups").
+		Where("id = ?", id).
 		Take(&row).Error
 	if err != nil {
 		// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.

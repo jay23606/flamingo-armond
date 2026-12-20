@@ -6,8 +6,6 @@ import (
 
 	"github.com/rotisserie/eris"
 	"gorm.io/gorm"
-
-	"backend/internal/domain"
 )
 
 // gormMasterCatalogRow is the flat scan target used by findCatalogPage (and
@@ -105,9 +103,7 @@ func (r *masterCardgroupRepo) findCatalogPage(
 	// caller can actually page through.
 	countQ := r.db.WithContext(ctx).Model(&gormMasterCardgroup{})
 	if publishedOnly {
-		countQ = countQ.
-			Where("status = ?", string(domain.MasterStatusPublished)).
-			Where(masterCardsExistPredicate("master_cardgroups"))
+		countQ = whereCatalogVisible(countQ, "master_cardgroups")
 	}
 	if pattern, ok := searchLikePattern(search); ok {
 		countQ = countQ.Where("name ILIKE ?", pattern)
@@ -117,9 +113,7 @@ func (r *masterCardgroupRepo) findCatalogPage(
 		Table("master_cardgroups AS mcg").
 		Select("mcg.*, (SELECT COUNT(*) FROM master_cards mc WHERE mc.master_cardgroup_id = mcg.id) AS card_count")
 	if publishedOnly {
-		q = q.
-			Where("mcg.status = ?", string(domain.MasterStatusPublished)).
-			Where(masterCardsExistPredicate("mcg"))
+		q = whereCatalogVisible(q, "mcg")
 	}
 	if pattern, ok := searchLikePattern(search); ok {
 		q = q.Where("mcg.name ILIKE ?", pattern)

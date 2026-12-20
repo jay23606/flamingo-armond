@@ -13,6 +13,7 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -100,6 +101,57 @@ func filterCatalogByIDs(items []*repository.MasterCatalogItem, want []string) []
 		}
 	}
 	return out
+}
+
+func TestCatalogVisibility_SQLMatchesDomainRule(t *testing.T) {
+	ctx := context.Background()
+	repo := repository.NewMasterCardgroupRepository(testDB.GORM)
+
+	for _, status := range []domain.MasterCardgroupStatus{domain.MasterStatusDraft, domain.MasterStatusPublished} {
+		for _, cardCount := range []int{0, 1, 2} {
+			t.Run(fmt.Sprintf("%s/%d", status, cardCount), func(t *testing.T) {
+				name := "Visibility " + uuid.NewString()
+				m := newMasterCardgroupMinimal(name)
+				m.Status = status
+				m.IsDefaultStarter = true
+				require.NoError(t, repo.Create(ctx, m))
+				insertMasterCards(t, ctx, m.ID, cardCount)
+
+				visible := m.IsCatalogVisible(cardCount)
+				wantIDs := []string{}
+				if visible {
+					wantIDs = append(wantIDs, m.ID)
+				}
+				page, total, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, &name)
+				require.NoError(t, err)
+				require.Equal(t, wantIDs, catalogIDs(page))
+				require.Equal(t, int64(len(wantIDs)), total)
+
+				checkLookup := func(got *domain.MasterCardgroup, err error) {
+					t.Helper()
+					if visible {
+						require.NoError(t, err)
+						require.NotNil(t, got)
+						require.Equal(t, m.ID, got.ID)
+					} else {
+						require.ErrorIs(t, err, repository.ErrNotFound)
+						require.Nil(t, got)
+					}
+				}
+				checkLookup(repo.FindPublishedByID(ctx, m.ID))
+
+				tx := testDB.GORM.WithContext(ctx).Begin()
+				require.NoError(t, tx.Error)
+				defer tx.Rollback()
+				checkLookup(repo.FindPublishedByIDTx(ctx, tx, m.ID))
+
+				starters, err := repo.ListPublishedDefaultStartersTx(ctx, tx)
+				require.NoError(t, err)
+				ours := filterMasterCardgroupsByIDs(starters, []string{m.ID})
+				require.Len(t, ours, len(wantIDs))
+			})
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
