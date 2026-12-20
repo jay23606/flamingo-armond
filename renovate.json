@@ -80,6 +80,12 @@
       "allowedVersions": "<12"
     },
     {
+      "description": "Hold the Postgres image at the major version Supabase runs in production, so CI does not test against a newer engine than the one deployed. Raise this cap together with `major_version` in supabase/config.toml once the hosted project is upgraded.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "allowedVersions": "<18"
+    },
+    {
       "description": "Auto-merge minor and patch updates after CI passes",
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "lockFileMaintenance"],
       "automerge": true
