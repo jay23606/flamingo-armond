@@ -61,19 +61,19 @@ type SyncToMasterInput struct {
 }
 
 type ParsedRow struct {
-	Front        string `json:"front"`
-	Back         string `json:"back"`
-	SourcePageID string `json:"sourcePageId"`
-	Line         int    `json:"line"`
+	Front        string
+	Back         string
+	SourcePageID string
+	Line         int
 }
 
 type MasterNotionSyncOutput struct {
-	CardgroupID string            `json:"cardgroupId"`
-	Inserted    int64             `json:"inserted"`
-	Updated     int64             `json:"updated"`
-	Deleted     int64             `json:"deleted"`
-	Parsed      []ParsedRow       `json:"parsed"`
-	ParseErrors []CardImportError `json:"parseErrors"`
+	CardgroupID string
+	Inserted    int64
+	Updated     int64
+	Deleted     int64
+	Parsed      []ParsedRow
+	ParseErrors []CardImportError
 }
 
 func NewMasterNotionSyncUsecase(
