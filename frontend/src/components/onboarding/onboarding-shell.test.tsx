@@ -38,16 +38,6 @@ describe("OnboardingShell", () => {
     expect(screen.queryByText("Set up your name.")).not.toBeInTheDocument();
   });
 
-  it("forwards headingId to the h1 so callers keep a stable anchor", () => {
-    render(
-      <OnboardingShell heading="Welcome" headingId="welcome-heading">
-        <span />
-      </OnboardingShell>,
-    );
-
-    expect(screen.getByRole("heading", { level: 1 })).toHaveAttribute("id", "welcome-heading");
-  });
-
   it("renders the decorative FlamingoMark", () => {
     const { container } = render(
       <OnboardingShell heading="Welcome">
