@@ -390,3 +390,27 @@ func TestStatsUsecase_MyLearningStats_CountByOwnerError(t *testing.T) {
 	assert.True(t, errors.Is(err, sentinel))
 	assert.Contains(t, err.Error(), "usecase: stats: count cardgroups by owner")
 }
+
+func TestStatsUsecase_MyLearningStats_PropagatesCancelled(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		fsrs      fakeStatsFSRSRepo
+		swipe     fakeStatsSwipeRepo
+		cardgroup fakeStatsCardgroupRepo
+	}{
+		{name: "list fsrs states", fsrs: fakeStatsFSRSRepo{statesErr: context.Canceled}},
+		{name: "count cards by cardgroup", fsrs: fakeStatsFSRSRepo{totalsErr: context.Canceled}},
+		{name: "tally reviews", swipe: fakeStatsSwipeRepo{err: context.Canceled}},
+		{name: "count cardgroups by owner", cardgroup: fakeStatsCardgroupRepo{err: context.Canceled}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uc := NewStats(&tt.fsrs, &tt.swipe, &tt.cardgroup, nil)
+			_, err := uc.MyLearningStats(authedStatsCtx("user-1"))
+
+			assertCancelled(t, err)
+			require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
+		})
+	}
+}

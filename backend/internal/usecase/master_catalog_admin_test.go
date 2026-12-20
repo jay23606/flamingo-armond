@@ -590,3 +590,69 @@ func TestMasterCatalog_PublishMaster_CountCardsError(t *testing.T) {
 	require.EqualError(t, err, "usecase: master catalog: publish master: count cards: count boom")
 	require.Zero(t, out)
 }
+
+func TestMasterCatalog_AdminWrites_PropagateCancelled(t *testing.T) {
+	t.Parallel()
+	draft := masterCardgroup("id-1")
+	published := masterCardgroup("id-1")
+	published.Status = domain.MasterStatusPublished
+	tests := []struct {
+		name string
+		repo mockMasterCatalogRepository
+		call func(context.Context, MasterCatalogUsecase) error
+	}{
+		{
+			name: "create",
+			repo: mockMasterCatalogRepository{createErr: context.Canceled},
+			call: func(ctx context.Context, uc MasterCatalogUsecase) error {
+				_, err := uc.CreateMaster(ctx, CreateMasterInput{Name: "My Deck"})
+				return err
+			},
+		},
+		{
+			name: "update count cards",
+			repo: mockMasterCatalogRepository{
+				updateFn: func(string, repository.MasterCardgroupUpdate) (*domain.MasterCardgroup, error) {
+					return draft, nil
+				},
+				countCardsErr: context.Canceled,
+			},
+			call: func(ctx context.Context, uc MasterCatalogUsecase) error {
+				_, err := uc.UpdateMaster(ctx, "id-1", UpdateMasterInput{})
+				return err
+			},
+		},
+		{
+			name: "publish count cards",
+			repo: mockMasterCatalogRepository{
+				findByIDForUpdateTxFn: func(repository.Tx, string) (*domain.MasterCardgroup, error) { return draft, nil },
+				countCardsTxFn:        func(repository.Tx, string) (int64, error) { return 0, context.Canceled },
+			},
+			call: func(ctx context.Context, uc MasterCatalogUsecase) error {
+				_, err := uc.PublishMaster(ctx, "id-1")
+				return err
+			},
+		},
+		{
+			name: "unpublish count cards",
+			repo: mockMasterCatalogRepository{
+				findByIDForUpdateTxFn: func(repository.Tx, string) (*domain.MasterCardgroup, error) { return published, nil },
+				saveLifecycleTxFn:     func(_ repository.Tx, m *domain.MasterCardgroup) (*domain.MasterCardgroup, error) { return m, nil },
+				countCardsTxFn:        func(repository.Tx, string) (int64, error) { return 0, context.Canceled },
+			},
+			call: func(ctx context.Context, uc MasterCatalogUsecase) error {
+				_, err := uc.UnpublishMaster(ctx, "id-1")
+				return err
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uc := NewMasterCatalogUsecase(nil, &tt.repo, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
+			err := tt.call(authedCtx("admin1"), uc)
+
+			assertCancelled(t, err)
+			require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
+		})
+	}
+}

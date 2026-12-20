@@ -76,9 +76,9 @@ type PublishMasterOutcome struct {
 // mapping. The input-validation emission lives HERE, not in the caller's method
 // body, so the schema-lint bare-object gate does not flag
 // adminUnpublishMasterCardgroup (which returns a bare MasterCardgroup!).
-func mapMasterAdminErr(err error, notFoundField, wrap string) (*InputValidationInfo, error) {
+func mapMasterAdminErr(err error, wrap string) (*InputValidationInfo, error) {
 	return classifyRepoErr(err, wrap, []SentinelMapping{
-		{repository.ErrNotFound, notFoundField, "master cardgroup not found"},
+		{repository.ErrNotFound, "id", "master cardgroup not found"},
 	})
 }
 
@@ -149,7 +149,7 @@ func (u *masterCatalogUsecase) CreateMaster(ctx context.Context, in CreateMaster
 			}
 			return CreateMasterOutcome{Validation: info}, nil
 		}
-		return CreateMasterOutcome{}, eris.Wrap(err, "usecase: master catalog: create master")
+		return CreateMasterOutcome{}, wrapInfraErr(err, "usecase: master catalog: create master")
 	}
 	return CreateMasterOutcome{Master: m}, nil
 }
@@ -213,7 +213,7 @@ func (u *masterCatalogUsecase) UpdateMaster(ctx context.Context, id string, in U
 			}
 			return UpdateMasterOutcome{Validation: info}, nil
 		}
-		info, perr := mapMasterAdminErr(err, "id", "usecase: master catalog: update master")
+		info, perr := mapMasterAdminErr(err, "usecase: master catalog: update master")
 		if perr != nil {
 			return UpdateMasterOutcome{}, perr
 		}
@@ -221,7 +221,7 @@ func (u *masterCatalogUsecase) UpdateMaster(ctx context.Context, id string, in U
 	}
 	count, err := u.repo.CountCards(ctx, id)
 	if err != nil {
-		return UpdateMasterOutcome{}, eris.Wrap(err, "usecase: master catalog: update master: count cards")
+		return UpdateMasterOutcome{}, wrapInfraErr(err, "usecase: master catalog: update master: count cards")
 	}
 	return UpdateMasterOutcome{Master: updated, CardCount: count}, nil
 }
@@ -239,11 +239,11 @@ func (u *masterCatalogUsecase) PublishMaster(ctx context.Context, id string) (Pu
 	err := runInTx(ctx, u.tx, func(tx repository.Tx) error {
 		m, err := u.repo.FindByIDForUpdateTx(ctx, tx, id)
 		if err != nil {
-			return lowerValidationInfo(mapMasterAdminErr(err, "id", prefix+": find"))
+			return lowerValidationInfo(mapMasterAdminErr(err, prefix+": find"))
 		}
 		count, err := u.repo.CountCardsTx(ctx, tx, id)
 		if err != nil {
-			return eris.Wrap(err, prefix+": count cards")
+			return wrapInfraErr(err, prefix+": count cards")
 		}
 		if err := m.Publish(int(count)); err != nil {
 			if errors.Is(err, domain.ErrMasterCardgroupEmpty) {
@@ -254,7 +254,7 @@ func (u *masterCatalogUsecase) PublishMaster(ctx context.Context, id string) (Pu
 		}
 		saved, err := u.repo.SaveLifecycleTx(ctx, tx, m)
 		if err != nil {
-			return lowerValidationInfo(mapMasterAdminErr(err, "id", prefix))
+			return lowerValidationInfo(mapMasterAdminErr(err, prefix))
 		}
 		out = PublishMasterOutcome{Master: saved, CardCount: count}
 		return nil
@@ -281,16 +281,16 @@ func (u *masterCatalogUsecase) UnpublishMaster(ctx context.Context, id string) (
 	err := runInTx(ctx, u.tx, func(tx repository.Tx) error {
 		m, err := u.repo.FindByIDForUpdateTx(ctx, tx, id)
 		if err != nil {
-			return lowerValidationInfo(mapMasterAdminErr(err, "id", prefix))
+			return lowerValidationInfo(mapMasterAdminErr(err, prefix))
 		}
 		m.Unpublish()
 		saved, err := u.repo.SaveLifecycleTx(ctx, tx, m)
 		if err != nil {
-			return lowerValidationInfo(mapMasterAdminErr(err, "id", prefix))
+			return lowerValidationInfo(mapMasterAdminErr(err, prefix))
 		}
 		count, err := u.repo.CountCardsTx(ctx, tx, id)
 		if err != nil {
-			return eris.Wrap(err, prefix+": count cards")
+			return wrapInfraErr(err, prefix+": count cards")
 		}
 		out = &MasterWithCount{Master: saved, CardCount: count}
 		return nil
@@ -310,7 +310,7 @@ func (u *masterCatalogUsecase) DeleteMaster(ctx context.Context, id string) erro
 		return err
 	}
 	if err := u.repo.Delete(ctx, id); err != nil {
-		return lowerValidationInfo(mapMasterAdminErr(err, "id", "usecase: master catalog: delete master"))
+		return lowerValidationInfo(mapMasterAdminErr(err, "usecase: master catalog: delete master"))
 	}
 	return nil
 }

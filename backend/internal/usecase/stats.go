@@ -92,11 +92,11 @@ func (u *statsUsecase) MyLearningStats(ctx context.Context) (*LearningStatsResul
 
 	states, err := u.fsrsRepo.ListFSRSStatesByUser(ctx, caller.Sub)
 	if err != nil {
-		return nil, eris.Wrap(err, "usecase: stats: list fsrs states")
+		return nil, wrapInfraErr(err, "usecase: stats: list fsrs states")
 	}
 	totals, err := u.fsrsRepo.CountCardsByCardgroupForUser(ctx, caller.Sub)
 	if err != nil {
-		return nil, eris.Wrap(err, "usecase: stats: count cards by cardgroup")
+		return nil, wrapInfraErr(err, "usecase: stats: count cards by cardgroup")
 	}
 
 	// Mastery half: the global three-tier breakdown plus the per-deck acquisition
@@ -114,14 +114,14 @@ func (u *statsUsecase) MyLearningStats(ctx context.Context) (*LearningStatsResul
 	window := service.NewReviewTallyWindow(now, statsWindowDays)
 	tallies, err := u.swipeRepo.TallyReviewsByUser(ctx, caller.Sub, window)
 	if err != nil {
-		return nil, eris.Wrap(err, "usecase: stats: tally reviews")
+		return nil, wrapInfraErr(err, "usecase: stats: tally reviews")
 	}
 
 	// Cheap ownership existence check: count > 0 means the caller owns at least
 	// one cardgroup, even if all its decks are empty (which totals/Decks omit).
 	count, err := u.cardgroupRepo.CountByOwner(ctx, caller.Sub)
 	if err != nil {
-		return nil, eris.Wrap(err, "usecase: stats: count cardgroups by owner")
+		return nil, wrapInfraErr(err, "usecase: stats: count cardgroups by owner")
 	}
 
 	windows := service.ComputeWindowedMetrics(tallies, now)

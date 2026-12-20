@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rotisserie/eris"
+	"github.com/stretchr/testify/require"
 
 	"backend/internal/auth"
 	"backend/internal/cursor"
@@ -336,6 +337,16 @@ func TestListPublishedConnection_FindPageError_Wrapped(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("want original find-page error in chain, got %v", err)
 	}
+}
+
+func TestListPublishedConnection_FindPage_PropagatesCancelled(t *testing.T) {
+	t.Parallel()
+	repo := &mockMasterCatalogRepository{findPageErr: context.Canceled}
+	uc := NewMasterCatalogUsecase(nil, repo, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
+	_, err := uc.ListPublishedConnection(authedCtx("u1"), MasterCatalogConnectionInput{First: intPtr(2)})
+
+	assertCancelled(t, err)
+	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
 
 // ---------------------------------------------------------------------------
