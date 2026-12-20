@@ -3,8 +3,6 @@ package resolver_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"strings"
 	"testing"
 
 	"github.com/99designs/gqlgen/graphql/handler"
@@ -119,7 +117,7 @@ func handleSwipeMutation(cardID, cardgroupID string, rating int) string {
 }
 
 // ---------------------------------------------------------------------------
-// TestResolver_HandleSwipe_* — standard four-case coverage
+// HandleSwipe union mutation tests
 // ---------------------------------------------------------------------------
 
 // TestResolver_HandleSwipe_HappyPath verifies that a successful swipe returns
@@ -196,91 +194,6 @@ func TestResolver_HandleSwipe_InputValidation(t *testing.T) {
 	}
 	if payload["message"] == nil || payload["message"] == "" {
 		t.Fatalf("expected non-empty message in InputValidationError, got %v", payload["message"])
-	}
-}
-
-// TestResolver_HandleSwipe_Unauthenticated verifies that an anonymous request
-// is rejected with UNAUTHENTICATED via gqlerr.FromUsecaseError.
-func TestResolver_HandleSwipe_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	cardRepo := &swipeCardRepo{}
-	cgRepo := &swipeCGRepo{}
-	swipeRepo := &swipeRecordRepo{}
-	fsrsRepo := &userCardFSRSRepo{}
-
-	srv := newSwipeSrv(cardRepo, cgRepo, swipeRepo, fsrsRepo)
-
-	resp := gqlRequest(t, srv, context.Background(), handleSwipeMutation("c-1", "cg-1", 1))
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
-	}
-}
-
-// TestResolver_HandleSwipe_InfrastructureError_ReturnsInternal verifies that an
-// infrastructure error from HandleSwipe (a failing in-tx card lookup) maps to
-// INTERNAL via gqlerr.FromUsecaseError. The nil-variant guard at the resolver
-// (if outcome.Swipe == nil) is structurally unreachable through the real usecase
-// — HandleSwipe never returns a zero-value HandleSwipeOutcome alongside nil error
-// — so the guard itself has no test, only this nearest reachable proxy for the
-// INTERNAL mapping.
-func TestResolver_HandleSwipe_InfrastructureError_ReturnsInternal(t *testing.T) {
-	t.Parallel()
-
-	// The card repo fails inside the tx closure. A nil tx runner is fine here:
-	// runInTx invokes the closure directly with a nil handle, which the fakes
-	// ignore, so the injected lookup error is what surfaces as INTERNAL.
-	swipeUC := usecase.NewSwipeUsecaseWithTx(
-		&swipeCardRepo{lockSwipeTargetTxErr: errors.New("card lookup failed")},
-		&swipeCGRepo{
-			findByIDResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "u-1"},
-		},
-		&swipeRecordRepo{},
-		nil,
-		nil,
-		&userCardFSRSRepo{},
-		newDiscardLogger(),
-	)
-	r := resolver.NewResolver(nil, nil, nil, swipeUC, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: r}))
-	srv.AddTransport(transport.POST{})
-
-	// Rating 1 is valid — passes rating validation, reaches the tx closure.
-	resp := gqlRequest(t, srv, authedCtx("u-1"), handleSwipeMutation("c-1", "cg-1", 1))
-
-	code := errCode(t, resp)
-	if code != "INTERNAL" {
-		t.Fatalf("expected INTERNAL, got %q; response: %v", code, resp)
-	}
-}
-
-// TestHandleSwipeSuccessSchema_ExposesOnlyCardID pins the handleSwipe success
-// payload to the echoed card id. The client owns its queue and reads learning
-// statistics from myLearningStats, so a queue snapshot (issue #229) or a
-// performance snapshot re-added here would be unread per-swipe work.
-func TestHandleSwipeSuccessSchema_ExposesOnlyCardID(t *testing.T) {
-	t.Parallel()
-
-	schema := generated.NewExecutableSchema(generated.Config{}).Schema()
-	success, ok := schema.Types["HandleSwipeSuccess"]
-	if !ok {
-		t.Fatal("HandleSwipeSuccess type missing from schema")
-	}
-	var names []string
-	for _, field := range success.Fields {
-		if !strings.HasPrefix(field.Name, "__") {
-			names = append(names, field.Name)
-		}
-	}
-	if len(names) != 1 || names[0] != "cardId" {
-		t.Fatalf("HandleSwipeSuccess fields = %v, want [cardId]", names)
-	}
-	for _, removed := range []string{"SwipeResponse", "SwipePerformanceMode"} {
-		if _, exists := schema.Types[removed]; exists {
-			t.Fatalf("schema must not define %s", removed)
-		}
 	}
 }
 

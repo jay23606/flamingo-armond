@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"time"
 
 	"backend/internal/auth"
 	"backend/internal/domain"
@@ -36,6 +35,7 @@ type CardUsecase interface {
 }
 
 type cardUsecase struct {
+	clock         Clock
 	cardRepo      CardRepository
 	cardgroupRepo CardgroupRepositoryForCard
 	logger        *slog.Logger
@@ -50,6 +50,7 @@ func NewCardUsecase(
 		panic("usecase: card: logger is required")
 	}
 	return &cardUsecase{
+		clock:         systemClock{},
 		cardRepo:      cardRepo,
 		cardgroupRepo: cardgroupRepo,
 		logger:        logger,
@@ -130,7 +131,7 @@ func (u *cardUsecase) Create(ctx context.Context, in CreateCardInput) (CreateCar
 		return CreateCardOutcome{}, err
 	}
 
-	now := time.Now().UTC()
+	now := u.clock.Now().UTC()
 	card, err := domain.NewCard(domain.CardgroupID(in.CardgroupID), in.Front, in.Back, 0, now)
 	if err != nil {
 		return CreateCardOutcome{}, translateCardErr(err)

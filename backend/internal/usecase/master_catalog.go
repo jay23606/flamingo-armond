@@ -103,6 +103,7 @@ type MasterCatalogUsecase interface {
 }
 
 type masterCatalogUsecase struct {
+	clock     Clock
 	gate      publishedMasterGate
 	tx        txRunner
 	repo      MasterCatalogRepository
@@ -129,7 +130,7 @@ func NewMasterCatalogUsecase(db repository.Tx, repo MasterCatalogRepository, dec
 	if adminGate == nil {
 		panic("usecase: master catalog: adminGate is required")
 	}
-	return &masterCatalogUsecase{tx: newTxRunner(db), repo: repo, gate: newPublishedMasterGate(repo), deckUC: deckUC, adminGate: adminGate}
+	return &masterCatalogUsecase{clock: systemClock{}, tx: newTxRunner(db), repo: repo, gate: newPublishedMasterGate(repo), deckUC: deckUC, adminGate: adminGate}
 }
 
 // masterCatalogPageFetch is the repository page-fetch closure shape shared by
