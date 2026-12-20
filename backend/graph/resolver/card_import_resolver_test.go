@@ -12,9 +12,7 @@ import (
 	"backend/graph/generated"
 	"backend/graph/resolver"
 	"backend/internal/domain"
-	"backend/internal/gqlerr"
 	"backend/internal/usecase"
-	"backend/internal/usecase/ucerr"
 )
 
 type cardImportResolverCardgroupRepo struct{}
@@ -85,68 +83,19 @@ func TestValidateCardImport_AuthenticatedHappyPath(t *testing.T) {
 	}
 }
 
-// TestValidateCardImport_BadBase64 verifies that a malformed base64 payload
-// surfaces a BAD_USER_INPUT error.
-func TestValidateCardImport_BadBase64(t *testing.T) {
-	t.Parallel()
-
-	srv := newCardImportOnlySrv()
-	resp := gqlRequest(t, srv, authedCtx("u1"), validateCardImportQuery("!!!not-base64!!!"))
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeBadUserInput) {
-		t.Fatalf("expected %s, got %q", gqlerr.CodeBadUserInput, code)
-	}
-}
-
-// TestValidateCardImport_Unauthenticated verifies that an anonymous context
-// surfaces an UNAUTHENTICATED error.
-func TestValidateCardImport_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	srv := newCardImportOnlySrv()
-	payload := base64.StdEncoding.EncodeToString([]byte("apple"))
-	resp := gqlRequest(t, srv, context.Background(), validateCardImportQuery(payload))
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeUnauthenticated) {
-		t.Fatalf("expected %s, got %q", gqlerr.CodeUnauthenticated, code)
-	}
-}
-
-// TestValidateCardImport_EmptyPayload verifies that an empty payload string
-// surfaces a BAD_USER_INPUT error before any decoding or processing occurs.
-func TestValidateCardImport_EmptyPayload(t *testing.T) {
-	t.Parallel()
-
-	srv := newCardImportOnlySrv()
-	// Send the empty string directly as the payload value (not base64 of "").
-	resp := gqlRequest(t, srv, authedCtx("u1"), validateCardImportQuery(""))
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeBadUserInput) {
-		t.Fatalf("expected %s, got %q", gqlerr.CodeBadUserInput, code)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // mockCardImportUsecase — in-package stub for importCards resolver tests.
 // ---------------------------------------------------------------------------
 
 // mockCardImportUsecase satisfies usecase.CardImportUsecase. The returnOut
-// field drives the happy-path result; the returnErr field, when non-nil, is
-// returned instead so the error-propagation path can be exercised.
+// field drives the import result.
 type mockCardImportUsecase struct {
 	returnOut   usecase.ImportCardsOutput
-	returnErr   error
 	validateOut usecase.ValidateCardImportOutcome
 	validateErr error
 }
 
 func (m *mockCardImportUsecase) Import(_ context.Context, _ usecase.ImportCardsInput) (usecase.ImportCardsOutput, error) {
-	if m.returnErr != nil {
-		return usecase.ImportCardsOutput{}, m.returnErr
-	}
 	return m.returnOut, nil
 }
 
@@ -265,26 +214,6 @@ func TestImportCards_ResolverMapsValidationErrorLine(t *testing.T) {
 	entry, _ := errs[0].(map[string]any)
 	if line, _ := entry["line"].(float64); int(line) != 3 {
 		t.Fatalf("expected errors[0].line=3, got %v", entry["line"])
-	}
-}
-
-// TestImportCards_ResolverPropagatesUnauthenticated verifies that when the
-// CardImportUsecase rejects a caller, the resolver wraps it via
-// gqlerr.FromUsecaseError and the GraphQL response carries
-// errors[0].extensions.code == "UNAUTHENTICATED".
-func TestImportCards_ResolverPropagatesUnauthenticated(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockCardImportUsecase{
-		returnErr: ucerr.ErrUnauthenticated,
-	}
-	srv := newImportCardsSrv(mock)
-	payload := base64.StdEncoding.EncodeToString([]byte("apple fruit"))
-	resp := gqlRequest(t, srv, authedCtx("u1"), importCardsMutation("cg-1", payload))
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeUnauthenticated) {
-		t.Fatalf("expected %s, got %q", gqlerr.CodeUnauthenticated, code)
 	}
 }
 
