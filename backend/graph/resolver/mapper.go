@@ -177,19 +177,6 @@ func fromLearnDisplayModeModel(m model.LearnDisplayMode) (domain.LearnDisplayMod
 	}
 }
 
-func toCardModels(ctx context.Context, cards []*domain.Card) []*model.Card {
-	out := make([]*model.Card, 0, len(cards))
-	for _, card := range cards {
-		cm := toCardModel(card)
-		if cm == nil {
-			slog.WarnContext(ctx, "toCardModels: skipping nil entry")
-			continue
-		}
-		out = append(out, cm)
-	}
-	return out
-}
-
 func toRoleModel(r *domain.Role) *model.Role {
 	if r == nil {
 		return nil

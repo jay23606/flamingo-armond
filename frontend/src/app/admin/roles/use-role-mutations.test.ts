@@ -225,6 +225,35 @@ describe("useRoleMutations.updateRole", () => {
     expect(outcome).toEqual({ status: "success" });
   });
 
+  it("returns validation on InputValidationError", async () => {
+    const mocks: MockedResponse[] = [
+      {
+        request: { query: AdminUpdateRoleMutation, variables: { id: "r-1", name: "admin" } },
+        result: {
+          data: {
+            updateRole: {
+              __typename: "InputValidationError",
+              field: "name",
+              message: "role name already exists",
+            },
+          },
+        },
+      },
+    ];
+    const { result } = render(mocks);
+
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.updateRole("r-1", { name: "admin" });
+    });
+
+    expect(outcome).toEqual({
+      status: "validation",
+      field: "name",
+      message: "role name already exists",
+    });
+  });
+
   it("returns systemRole carrying the server message on CannotModifySystemRoleError", async () => {
     const mocks: MockedResponse[] = [
       {

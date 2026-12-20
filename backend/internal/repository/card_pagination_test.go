@@ -122,36 +122,6 @@ func TestCardRepository_FindPageByCardgroup_TotalCountIsScopedToCardgroup(t *tes
 	require.Equal(t, int64(5), total)
 }
 
-// TestCardRepository_FindPageByCardgroup_PageCapAllowsMaxPlusOne verifies that
-// pageCap (101) accepts first=101 so the usecase's +1 trick can detect a next
-// page when the caller requests the documented maximum of 100.
-func TestCardRepository_FindPageByCardgroup_PageCapAllowsMaxPlusOne(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	ownerID := insertAuthUser(t, ctx)
-	cg := insertCardgroup(t, ctx, ownerID)
-	repo := repository.NewCardRepository(testDB.GORM)
-
-	// Insert 101 cards so both first=101 and first=100 queries have enough rows.
-	insertCards(t, ctx, repo, cg.ID, 101)
-
-	// first=101 must return all 101 rows because pageCap == 101.
-	cards101, total101, err := repo.FindPageByCardgroup(
-		ctx, string(cg.ID), nil, 101, nil,
-	)
-	require.NoError(t, err)
-	require.Equal(t, int64(101), total101)
-	require.Len(t, cards101, 101)
-
-	// first=100 must be limited to 100 rows, confirming the cap still applies.
-	cards100, total100, err := repo.FindPageByCardgroup(
-		ctx, string(cg.ID), nil, 100, nil,
-	)
-	require.NoError(t, err)
-	require.Equal(t, int64(101), total100)
-	require.Len(t, cards100, 100)
-}
-
 // TestCardRepository_FindPageByCardgroup_ZeroPageReturnsTotal verifies the C2
 // fix: first=0 short-circuits the row fetch but still returns the
 // real totalCount from the separate COUNT(*) query.

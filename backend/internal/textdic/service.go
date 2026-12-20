@@ -37,9 +37,8 @@ const (
 	SkipKindUnrecognized                 // unrecognized character
 )
 
-// String returns a readable value for parser diagnostics and logs. It is not
-// the wire format: usecase maps SkipKind to CardImportErrorKind via
-// cardImportErrorKindFromSkipKind.
+// String returns a readable value for parser diagnostics and logs.
+// The usecase classifies skips directly from SkipKind.
 func (k SkipKind) String() string {
 	switch k {
 	case SkipKindHard:
