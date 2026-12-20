@@ -389,8 +389,8 @@ func (u *masterCardUsecase) ListMasterCards(
 // authenticated caller (no admin gate). The body from the page assembly onward
 // mirrors ListMasterCards; only the gate differs — the admin gate is replaced by
 // an authentication check plus the catalog-visibility gate (published AND
-// non-empty). totalCount is the search-aware count captured inside the
-// assemblePage closure (same as the admin path).
+// non-empty). totalCount is the search-aware count the shared listing core
+// returns through buildConnection (same as the admin path).
 func (u *masterCardUsecase) ListPublicMasterCards(
 	ctx context.Context, in MasterCardConnectionInput,
 ) (*Connection[*domain.MasterCard], error) {
