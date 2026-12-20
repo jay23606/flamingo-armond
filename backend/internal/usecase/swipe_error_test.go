@@ -13,272 +13,97 @@ import (
 	"backend/internal/domain/service"
 )
 
-// TestSwipeUsecase_HandleSwipe_FindCardByIDError_PinsChain verifies that an
-// infrastructure error from LockSwipeTargetTx is wrapped with the canonical
-// "usecase: swipe: find card by id" prefix so the error_chain log attribute
-// points at the correct operation.  repository.ErrNotFound is NOT used here;
-// that sentinel travels to the Validation outcome variant and is covered by
-// TestSwipeUsecase_HandleSwipe_CardNotFound_ValidationVariant.
-func TestSwipeUsecase_HandleSwipe_FindCardByIDError_PinsChain(t *testing.T) {
-	t.Parallel()
-
-	infraErr := eris.New("storage: simulated find-card infra failure")
-	cardRepo := &mockCardRepository{
-		findErr: infraErr,
+func TestSwipeUsecase_HandleSwipe_StepFailures(t *testing.T) {
+	// Run sequentially because the review step changes the global UUID random source.
+	type repositories struct {
+		card  *mockCardRepository
+		state *mockUserCardFSRSRepository
+		swipe *mockSwipeRecordRepoForSwipe
 	}
-	cardgroupRepo := &mockCardgroupRepoForCard{
-		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "user-1"},
-	}
-	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
-		cardRepo,
-		cardgroupRepo,
-		&mockSwipeRecordRepoForSwipe{},
-		service.NewFSRSScheduler(),
-		tx,
-		&mockUserCardFSRSRepository{byCardID: map[string]*domain.UserCardFSRS{}},
-		newTestLogger(),
-	)
-
-	_, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{
-		CardID:      "card-1",
-		CardgroupID: "cg-1",
-		Rating:      int(domain.RatingEasy),
-	})
-
-	assertInternalChain(t, err, "usecase: swipe: find card by id")
-	require.ErrorIs(t, err, infraErr, "error chain must preserve injected root sentinel")
-}
-
-// TestSwipeUsecase_HandleSwipe_FindUserCardFSRSError_PinsChain verifies that an
-// infrastructure error from FindByUserAndCardIDsTx is wrapped with the canonical
-// "usecase: swipe: find user-card fsrs" prefix.
-func TestSwipeUsecase_HandleSwipe_FindUserCardFSRSError_PinsChain(t *testing.T) {
-	t.Parallel()
-
-	infraErr := eris.New("storage: simulated find-user-card-fsrs infra failure")
-	cardRepo := &mockCardRepository{
-		findResult: &domain.Card{
-			ID:          "card-1",
-			CardgroupID: domain.CardgroupID("cg-1"),
+	steps := []struct {
+		name       string
+		prefix     string
+		inject     func(*testing.T, repositories, error)
+		canCancel  bool
+		beforeSave bool
+	}{
+		{
+			name:       "lock",
+			prefix:     "usecase: swipe: find card by id",
+			inject:     func(_ *testing.T, repos repositories, err error) { repos.card.findErr = err },
+			canCancel:  true,
+			beforeSave: true,
+		},
+		{
+			name:       "state read",
+			prefix:     "usecase: swipe: find user-card fsrs",
+			inject:     func(_ *testing.T, repos repositories, err error) { repos.state.findErr = err },
+			canCancel:  true,
+			beforeSave: true,
+		},
+		{
+			name:   "review decision",
+			prefix: "usecase: swipe: review card",
+			inject: func(t *testing.T, _ repositories, err error) {
+				uuid.SetRand(iotest.ErrReader(err))
+				t.Cleanup(func() { uuid.SetRand(nil) })
+			},
+			beforeSave: true,
+		},
+		{
+			name:      "save",
+			prefix:    "usecase: swipe: save review",
+			inject:    func(_ *testing.T, repos repositories, err error) { repos.swipe.saveErr = err },
+			canCancel: true,
 		},
 	}
-	cardgroupRepo := &mockCardgroupRepoForCard{
-		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "user-1"},
+	failures := []struct {
+		name string
+		err  error
+	}{
+		{name: "failure", err: eris.New("simulated swipe step failure")},
+		{name: "canceled", err: context.Canceled},
 	}
-	userFSRSRepo := &mockUserCardFSRSRepository{
-		byCardID: map[string]*domain.UserCardFSRS{},
-		findErr:  infraErr,
+
+	for _, step := range steps {
+		for _, failure := range failures {
+			if failure.err == context.Canceled && !step.canCancel {
+				continue
+			}
+			t.Run(step.name+"/"+failure.name, func(t *testing.T) {
+				repos := repositories{
+					card:  &mockCardRepository{findResult: &domain.Card{ID: "card-1", CardgroupID: "cg-1"}},
+					state: &mockUserCardFSRSRepository{byCardID: map[string]*domain.UserCardFSRS{}},
+					swipe: &mockSwipeRecordRepoForSwipe{},
+				}
+				step.inject(t, repos, failure.err)
+				uc := NewSwipeUsecaseWithTx(
+					repos.card,
+					&mockCardgroupRepoForCard{findResult: &domain.Cardgroup{ID: "cg-1", OwnerID: "user-1"}},
+					repos.swipe,
+					service.NewFSRSScheduler(),
+					fakeTxRunner(),
+					repos.state,
+					newTestLogger(),
+				)
+
+				_, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{
+					CardID:      "card-1",
+					CardgroupID: "cg-1",
+					Rating:      int(domain.RatingEasy),
+				})
+
+				if failure.err == context.Canceled {
+					require.True(t, err == context.Canceled, "expected unwrapped context.Canceled, got %v", err)
+				} else {
+					assertInternalChain(t, err, step.prefix)
+					require.ErrorIs(t, err, failure.err)
+				}
+				if step.beforeSave {
+					require.Nil(t, repos.swipe.schedule)
+					require.Nil(t, repos.swipe.created)
+				}
+			})
+		}
 	}
-	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
-		cardRepo,
-		cardgroupRepo,
-		&mockSwipeRecordRepoForSwipe{},
-		service.NewFSRSScheduler(),
-		tx,
-		userFSRSRepo,
-		newTestLogger(),
-	)
-
-	_, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{
-		CardID:      "card-1",
-		CardgroupID: "cg-1",
-		Rating:      int(domain.RatingEasy),
-	})
-
-	assertInternalChain(t, err, "usecase: swipe: find user-card fsrs")
-	require.ErrorIs(t, err, infraErr, "error chain must preserve injected root sentinel")
-}
-
-func TestSwipeUsecase_HandleSwipe_ReviewCardError_PinsChain(t *testing.T) {
-	infraErr := eris.New("random source unavailable")
-	uuid.SetRand(iotest.ErrReader(infraErr))
-	t.Cleanup(func() { uuid.SetRand(nil) })
-
-	swipeRepo := &mockSwipeRecordRepoForSwipe{}
-	cardRepo := &mockCardRepository{
-		findResult: &domain.Card{
-			ID:          "card-1",
-			CardgroupID: domain.CardgroupID("cg-1"),
-		},
-	}
-	cardgroupRepo := &mockCardgroupRepoForCard{
-		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "user-1"},
-	}
-	userFSRSRepo := &mockUserCardFSRSRepository{
-		byCardID: map[string]*domain.UserCardFSRS{},
-	}
-	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
-		cardRepo,
-		cardgroupRepo,
-		swipeRepo,
-		service.NewFSRSScheduler(),
-		tx,
-		userFSRSRepo,
-		newTestLogger(),
-	)
-
-	_, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{
-		CardID:      "card-1",
-		CardgroupID: "cg-1",
-		Rating:      int(domain.RatingEasy),
-	})
-
-	assertInternalChain(t, err, "usecase: swipe: review card")
-	require.ErrorIs(t, err, infraErr, "error chain must preserve injected root sentinel")
-	require.Nil(t, swipeRepo.schedule)
-	require.Nil(t, swipeRepo.created)
-}
-
-// TestSwipeUsecase_HandleSwipe_SaveReviewError_PinsChain verifies that
-// infrastructure errors from the save step preserve the canonical
-// "usecase: swipe: save review" prefix.
-func TestSwipeUsecase_HandleSwipe_SaveReviewError_PinsChain(t *testing.T) {
-	t.Parallel()
-
-	infraErr := eris.New("storage: simulated save-review infra failure")
-	cardRepo := &mockCardRepository{
-		findResult: &domain.Card{
-			ID:          "card-1",
-			CardgroupID: domain.CardgroupID("cg-1"),
-		},
-	}
-	cardgroupRepo := &mockCardgroupRepoForCard{
-		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "user-1"},
-	}
-	swipeRepo := &mockSwipeRecordRepoForSwipe{
-		saveErr: infraErr,
-	}
-	userFSRSRepo := &mockUserCardFSRSRepository{
-		byCardID: map[string]*domain.UserCardFSRS{},
-	}
-	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
-		cardRepo,
-		cardgroupRepo,
-		swipeRepo,
-		service.NewFSRSScheduler(),
-		tx,
-		userFSRSRepo,
-		newTestLogger(),
-	)
-
-	_, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{
-		CardID:      "card-1",
-		CardgroupID: "cg-1",
-		Rating:      int(domain.RatingEasy),
-	})
-
-	assertInternalChain(t, err, "usecase: swipe: save review")
-	require.ErrorIs(t, err, infraErr, "error chain must preserve injected root sentinel")
-}
-
-// TestSwipeUsecase_HandleSwipe_FindCardByID_PropagatesCancelled verifies that
-// context.Canceled returned from LockSwipeTargetTx passes through unwrapped so the
-// caller can distinguish a cancellation from an infrastructure failure.
-func TestSwipeUsecase_HandleSwipe_FindCardByID_PropagatesCancelled(t *testing.T) {
-	t.Parallel()
-
-	cardRepo := &mockCardRepository{findErr: context.Canceled}
-	cardgroupRepo := &mockCardgroupRepoForCard{
-		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "user-1"},
-	}
-	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
-		cardRepo,
-		cardgroupRepo,
-		&mockSwipeRecordRepoForSwipe{},
-		service.NewFSRSScheduler(),
-		tx,
-		&mockUserCardFSRSRepository{byCardID: map[string]*domain.UserCardFSRS{}},
-		newTestLogger(),
-	)
-
-	_, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{
-		CardID:      "card-1",
-		CardgroupID: "cg-1",
-		Rating:      int(domain.RatingEasy),
-	})
-
-	assertCancelled(t, err)
-	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
-}
-
-// TestSwipeUsecase_HandleSwipe_FindUserCardFSRS_PropagatesCancelled verifies
-// that context.Canceled returned from FindByUserAndCardIDsTx passes through
-// unwrapped after LockSwipeTargetTx succeeds.
-func TestSwipeUsecase_HandleSwipe_FindUserCardFSRS_PropagatesCancelled(t *testing.T) {
-	t.Parallel()
-
-	cardRepo := &mockCardRepository{
-		findResult: &domain.Card{
-			ID:          "card-1",
-			CardgroupID: domain.CardgroupID("cg-1"),
-		},
-	}
-	cardgroupRepo := &mockCardgroupRepoForCard{
-		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "user-1"},
-	}
-	userFSRSRepo := &mockUserCardFSRSRepository{
-		byCardID: map[string]*domain.UserCardFSRS{},
-		findErr:  context.Canceled,
-	}
-	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
-		cardRepo,
-		cardgroupRepo,
-		&mockSwipeRecordRepoForSwipe{},
-		service.NewFSRSScheduler(),
-		tx,
-		userFSRSRepo,
-		newTestLogger(),
-	)
-
-	_, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{
-		CardID:      "card-1",
-		CardgroupID: "cg-1",
-		Rating:      int(domain.RatingEasy),
-	})
-
-	require.Same(t, context.Canceled, err)
-}
-
-func TestSwipeUsecase_HandleSwipe_SaveReview_PropagatesCancelled(t *testing.T) {
-	t.Parallel()
-
-	cardRepo := &mockCardRepository{
-		findResult: &domain.Card{
-			ID:          "card-1",
-			CardgroupID: domain.CardgroupID("cg-1"),
-		},
-	}
-	cardgroupRepo := &mockCardgroupRepoForCard{
-		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "user-1"},
-	}
-	swipeRepo := &mockSwipeRecordRepoForSwipe{
-		saveErr: context.Canceled,
-	}
-	userFSRSRepo := &mockUserCardFSRSRepository{
-		byCardID: map[string]*domain.UserCardFSRS{},
-	}
-	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
-		cardRepo,
-		cardgroupRepo,
-		swipeRepo,
-		service.NewFSRSScheduler(),
-		tx,
-		userFSRSRepo,
-		newTestLogger(),
-	)
-
-	_, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{
-		CardID:      "card-1",
-		CardgroupID: "cg-1",
-		Rating:      int(domain.RatingEasy),
-	})
-
-	require.Same(t, context.Canceled, err)
 }
