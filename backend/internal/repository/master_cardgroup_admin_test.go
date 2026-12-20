@@ -212,7 +212,7 @@ func TestMasterCardgroupRepository_FindByIDForUpdateTx_LocksRow(t *testing.T) {
 	tx1 := testDB.GORM.WithContext(ctx).Begin()
 	require.NoError(t, tx1.Error)
 	defer tx1.Rollback()
-	got, err := repo.FindByIDForUpdateTx(ctx, tx1, draft.ID)
+	got, err := repo.FindByIDForUpdateTx(ctx, repository.NewTxForTest(tx1), draft.ID)
 	require.NoError(t, err)
 	require.Equal(t, draft.ID, got.ID)
 	require.Equal(t, domain.MasterStatusDraft, got.Status)
@@ -235,7 +235,7 @@ func TestMasterCardgroupRepository_FindByIDForUpdateTx_NotFound(t *testing.T) {
 	tx := testDB.GORM.WithContext(ctx).Begin()
 	require.NoError(t, tx.Error)
 	defer tx.Rollback()
-	got, err := repo.FindByIDForUpdateTx(ctx, tx, uuid.NewString())
+	got, err := repo.FindByIDForUpdateTx(ctx, repository.NewTxForTest(tx), uuid.NewString())
 	require.ErrorIs(t, err, repository.ErrNotFound)
 	require.Nil(t, got)
 }
@@ -249,11 +249,11 @@ func TestMasterCardgroupRepository_SaveLifecycleTx_RefreshesUpdatedAt(t *testing
 
 	var saved *domain.MasterCardgroup
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		m, err := repo.FindByIDForUpdateTx(ctx, tx, draft.ID)
+		m, err := repo.FindByIDForUpdateTx(ctx, repository.NewTxForTest(tx), draft.ID)
 		require.NoError(t, err)
 		require.NoError(t, m.Publish(1))
 		m.Name = domain.CardgroupName("Name outside lifecycle")
-		saved, err = repo.SaveLifecycleTx(ctx, tx, m)
+		saved, err = repo.SaveLifecycleTx(ctx, repository.NewTxForTest(tx), m)
 		return err
 	}))
 
@@ -276,7 +276,7 @@ func TestMasterCardgroupRepository_SaveLifecycleTx_NotFound(t *testing.T) {
 	tx := testDB.GORM.WithContext(ctx).Begin()
 	require.NoError(t, tx.Error)
 	defer tx.Rollback()
-	got, err := repo.SaveLifecycleTx(ctx, tx, m)
+	got, err := repo.SaveLifecycleTx(ctx, repository.NewTxForTest(tx), m)
 	require.ErrorIs(t, err, repository.ErrNotFound)
 	require.Nil(t, got)
 }
@@ -293,12 +293,12 @@ func TestMasterCardgroupRepository_CountCardsTx_CountsOwnedCards(t *testing.T) {
 	tx := testDB.GORM.WithContext(ctx).Begin()
 	require.NoError(t, tx.Error)
 	defer tx.Rollback()
-	count, err := repo.CountCardsTx(ctx, tx, draft.ID)
+	count, err := repo.CountCardsTx(ctx, repository.NewTxForTest(tx), draft.ID)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), count)
 
 	require.NoError(t, tx.Exec("DELETE FROM master_cards WHERE master_cardgroup_id = ?", draft.ID).Error)
-	count, err = repo.CountCardsTx(ctx, tx, draft.ID)
+	count, err = repo.CountCardsTx(ctx, repository.NewTxForTest(tx), draft.ID)
 	require.NoError(t, err)
 	require.Zero(t, count)
 }

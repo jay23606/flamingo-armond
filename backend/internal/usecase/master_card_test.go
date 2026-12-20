@@ -7,7 +7,6 @@ import (
 
 	"github.com/rotisserie/eris"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"backend/internal/cursor"
 	"backend/internal/domain"
@@ -28,7 +27,7 @@ func (panicMasterCardRepo) ListByMasterCardgroup(_ context.Context, _ string) ([
 	panic("not used in this test")
 }
 
-func (panicMasterCardRepo) ListByMasterCardgroupTx(_ context.Context, _ *gorm.DB, _ string) ([]*domain.MasterCard, error) {
+func (panicMasterCardRepo) ListByMasterCardgroupTx(_ context.Context, _ repository.Tx, _ string) ([]*domain.MasterCard, error) {
 	panic("not used in this test")
 }
 
@@ -50,15 +49,15 @@ func (panicMasterCardRepo) Create(_ context.Context, _ *domain.MasterCard) error
 	panic("not used in this test")
 }
 
-func (panicMasterCardRepo) UpsertManyTx(_ context.Context, _ *gorm.DB, _ []*domain.MasterCard) (repository.UpsertManyTxResult, error) {
+func (panicMasterCardRepo) UpsertManyTx(_ context.Context, _ repository.Tx, _ []*domain.MasterCard) (repository.UpsertManyTxResult, error) {
 	panic("not used in this test")
 }
 
-func (panicMasterCardRepo) ListFrontsByMasterCardgroupTx(_ context.Context, _ *gorm.DB, _ string) ([]string, error) {
+func (panicMasterCardRepo) ListFrontsByMasterCardgroupTx(_ context.Context, _ repository.Tx, _ string) ([]string, error) {
 	panic("not used in this test")
 }
 
-func (panicMasterCardRepo) DeleteByMasterCardgroupAndFrontsTx(_ context.Context, _ *gorm.DB, _ string, _ []string) (int64, error) {
+func (panicMasterCardRepo) DeleteByMasterCardgroupAndFrontsTx(_ context.Context, _ repository.Tx, _ string, _ []string) (int64, error) {
 	panic("not used in this test")
 }
 

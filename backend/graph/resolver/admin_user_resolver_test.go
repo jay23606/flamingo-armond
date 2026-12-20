@@ -8,7 +8,6 @@ import (
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/graph-gophers/dataloader/v7"
-	"gorm.io/gorm"
 
 	"backend/graph/generated"
 	"backend/graph/resolver"
@@ -16,6 +15,7 @@ import (
 	"backend/internal/domain"
 	"backend/internal/gqlerr"
 	"backend/internal/loader"
+	"backend/internal/repository"
 	"backend/internal/usecase"
 )
 
@@ -80,15 +80,15 @@ func (m *mockRoleByUserIDRepo) ListByUserIDs(_ context.Context, ids []string) (m
 	return out, nil
 }
 
-func (m *mockRoleByUserIDRepo) AcquireAdminRoleLockTx(_ context.Context, _ *gorm.DB) error {
+func (m *mockRoleByUserIDRepo) AcquireAdminRoleLockTx(_ context.Context, _ repository.Tx) error {
 	return nil
 }
 
-func (m *mockRoleByUserIDRepo) HasRoleTx(_ context.Context, _ *gorm.DB, _ string, _ domain.RoleName) (bool, error) {
+func (m *mockRoleByUserIDRepo) HasRoleTx(_ context.Context, _ repository.Tx, _ string, _ domain.RoleName) (bool, error) {
 	return false, nil
 }
 
-func (m *mockRoleByUserIDRepo) CountAdminsTx(_ context.Context, _ *gorm.DB) (int64, error) {
+func (m *mockRoleByUserIDRepo) CountAdminsTx(_ context.Context, _ repository.Tx) (int64, error) {
 	return 0, nil
 }
 

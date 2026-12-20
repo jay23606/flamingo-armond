@@ -41,12 +41,12 @@ type UserRoleRepository interface {
 	// the mutation they guard are one serialized unit. A membership read taken
 	// outside the lock can go stale — the target may be promoted to admin after
 	// the read — and the guard is then skipped entirely.
-	HasRoleTx(ctx context.Context, tx *gorm.DB, userID string, roleName domain.RoleName) (bool, error)
+	HasRoleTx(ctx context.Context, tx Tx, userID string, roleName domain.RoleName) (bool, error)
 
 	// SetUserRolesTx replaces the user's role set inside the supplied
 	// transaction. roleIDs is the final declarative state; an empty slice
 	// removes every role assignment for the user.
-	SetUserRolesTx(ctx context.Context, tx *gorm.DB, userID string, roleIDs []string) error
+	SetUserRolesTx(ctx context.Context, tx Tx, userID string, roleIDs []string) error
 
 	// ListByUserIDs returns the roles assigned to each user ID in a single
 	// query. The map key is the user ID; values are roles ordered by
@@ -66,7 +66,7 @@ type UserRoleRepository interface {
 	// count and the mutation it guards commit or roll back together. Callers
 	// that enforce the "never leave the system without an admin" invariant must
 	// use this form and take AcquireAdminRoleLockTx first.
-	CountAdminsTx(ctx context.Context, tx *gorm.DB) (int64, error)
+	CountAdminsTx(ctx context.Context, tx Tx) (int64, error)
 
 	// AcquireAdminRoleLockTx takes a transaction-scoped Postgres advisory lock
 	// that serializes every mutation able to change the number of admins.
@@ -75,7 +75,7 @@ type UserRoleRepository interface {
 	// two callers can each observe two admins and both demote. Holding this
 	// lock across the count and the write closes that window. The lock releases
 	// at transaction end, so callers cannot leak it.
-	AcquireAdminRoleLockTx(ctx context.Context, tx *gorm.DB) error
+	AcquireAdminRoleLockTx(ctx context.Context, tx Tx) error
 }
 
 type userRoleRepo struct{ db *gorm.DB }
@@ -88,11 +88,11 @@ func (r *userRoleRepo) HasRole(ctx context.Context, userID string, roleName doma
 	return hasRoleOn(ctx, r.db, userID, roleName)
 }
 
-func (r *userRoleRepo) HasRoleTx(ctx context.Context, tx *gorm.DB, userID string, roleName domain.RoleName) (bool, error) {
+func (r *userRoleRepo) HasRoleTx(ctx context.Context, tx Tx, userID string, roleName domain.RoleName) (bool, error) {
 	if tx == nil {
 		return false, eris.New("repository: user role: has role tx is nil")
 	}
-	return hasRoleOn(ctx, tx, userID, roleName)
+	return hasRoleOn(ctx, tx.conn(), userID, roleName)
 }
 
 // hasRoleOn is the single query shared by the Tx and non-Tx forms so the two
@@ -135,11 +135,11 @@ func requireExistsOn(ctx context.Context, db *gorm.DB, table, id, wrap string, n
 	return nil
 }
 
-func (r *userRoleRepo) SetUserRolesTx(ctx context.Context, tx *gorm.DB, userID string, roleIDs []string) error {
+func (r *userRoleRepo) SetUserRolesTx(ctx context.Context, tx Tx, userID string, roleIDs []string) error {
 	if tx == nil {
 		return eris.New("repository: user role: set tx is nil")
 	}
-	if err := requireExistsOn(ctx, tx, "users", userID, "repository: user role: set: check user", ErrUserNotFound); err != nil {
+	if err := requireExistsOn(ctx, tx.conn(), "users", userID, "repository: user role: set: check user", ErrUserNotFound); err != nil {
 		return err
 	}
 
@@ -163,7 +163,7 @@ func (r *userRoleRepo) SetUserRolesTx(ctx context.Context, tx *gorm.DB, userID s
 	// clause and scans the whole table (see .claude/rules/go-library-gotchas.md).
 	if len(uniqueRoleIDs) > 0 {
 		var n int64
-		if err := tx.WithContext(ctx).
+		if err := tx.conn().WithContext(ctx).
 			Table("roles").
 			Where("id IN ?", uniqueRoleIDs).
 			Count(&n).Error; err != nil {
@@ -177,7 +177,7 @@ func (r *userRoleRepo) SetUserRolesTx(ctx context.Context, tx *gorm.DB, userID s
 		}
 	}
 
-	q := tx.WithContext(ctx).Where("user_id = ?", userID)
+	q := tx.conn().WithContext(ctx).Where("user_id = ?", userID)
 	if len(uniqueRoleIDs) > 0 {
 		q = q.Where("role_id NOT IN ?", uniqueRoleIDs)
 	}
@@ -192,7 +192,7 @@ func (r *userRoleRepo) SetUserRolesTx(ctx context.Context, tx *gorm.DB, userID s
 	for _, roleID := range uniqueRoleIDs {
 		rows = append(rows, gormUserRole{UserID: userID, RoleID: roleID})
 	}
-	if err := tx.WithContext(ctx).
+	if err := tx.conn().WithContext(ctx).
 		Clauses(clause.OnConflict{DoNothing: true}).
 		Create(&rows).Error; err != nil {
 		if classified := classifyFKError(err); classified != nil {
@@ -234,11 +234,11 @@ func (r *userRoleRepo) CountAdmins(ctx context.Context) (int64, error) {
 	return countAdminsOn(ctx, r.db)
 }
 
-func (r *userRoleRepo) CountAdminsTx(ctx context.Context, tx *gorm.DB) (int64, error) {
+func (r *userRoleRepo) CountAdminsTx(ctx context.Context, tx Tx) (int64, error) {
 	if tx == nil {
 		return 0, eris.New("repository: user role: count admins tx is nil")
 	}
-	return countAdminsOn(ctx, tx)
+	return countAdminsOn(ctx, tx.conn())
 }
 
 // countAdminsOn is the single query shared by the Tx and non-Tx forms so the
@@ -262,11 +262,11 @@ func countAdminsOn(ctx context.Context, db *gorm.DB) (int64, error) {
 // callers do not contend.
 const adminRoleLockNamespace = "user_roles"
 
-func (r *userRoleRepo) AcquireAdminRoleLockTx(ctx context.Context, tx *gorm.DB) error {
+func (r *userRoleRepo) AcquireAdminRoleLockTx(ctx context.Context, tx Tx) error {
 	if tx == nil {
 		return eris.New("repository: user role: acquire admin role lock tx is nil")
 	}
-	if err := tx.WithContext(ctx).Exec(
+	if err := tx.conn().WithContext(ctx).Exec(
 		"SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
 		adminRoleLockNamespace, string(domain.AdminRoleName),
 	).Error; err != nil {

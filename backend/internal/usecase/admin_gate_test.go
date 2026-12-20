@@ -11,7 +11,6 @@ import (
 
 	"github.com/rotisserie/eris"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 // stubAdminGateChecker is a per-test stub for AdminChecker whose behaviour is
@@ -239,7 +238,7 @@ func TestRequireAdminCallerTx(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			repo := &callerTxStub{t: t, tx: &gorm.DB{}, admin: tc.admin, lockErr: tc.lockErr, readErr: tc.readErr}
+			repo := &callerTxStub{t: t, tx: &fakeTx{}, admin: tc.admin, lockErr: tc.lockErr, readErr: tc.readErr}
 			err := requireAdminCallerTx(t.Context(), repo.tx, repo, "caller", "edit")
 			wantCalls := []string{"lock"}
 			if tc.lockErr == nil {

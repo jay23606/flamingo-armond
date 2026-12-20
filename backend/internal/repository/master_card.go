@@ -95,7 +95,7 @@ type MasterCardRepository interface {
 	ListByMasterCardgroup(ctx context.Context, masterCardgroupID string) ([]*domain.MasterCard, error)
 	// ListByMasterCardgroupTx reads on the caller's transaction so a write
 	// transaction (copy or merge) needs no second pooled connection.
-	ListByMasterCardgroupTx(ctx context.Context, tx *gorm.DB, masterCardgroupID string) ([]*domain.MasterCard, error)
+	ListByMasterCardgroupTx(ctx context.Context, tx Tx, masterCardgroupID string) ([]*domain.MasterCard, error)
 	// FindByID returns the master card with the given primary key, or ErrNotFound
 	// when no such row exists. The usecase uses it to hydrate a pagination cursor's
 	// ordering column (position / created_at / updated_at) for a single decoded
@@ -134,9 +134,9 @@ type MasterCardRepository interface {
 	) ([]*domain.MasterCard, error)
 	CountByMasterCardgroup(ctx context.Context, masterCardgroupID string, search *string) (int64, error)
 	Create(ctx context.Context, c *domain.MasterCard) error
-	UpsertManyTx(ctx context.Context, tx *gorm.DB, cards []*domain.MasterCard) (UpsertManyTxResult, error)
-	ListFrontsByMasterCardgroupTx(ctx context.Context, tx *gorm.DB, masterCardgroupID string) ([]string, error)
-	DeleteByMasterCardgroupAndFrontsTx(ctx context.Context, tx *gorm.DB, masterCardgroupID string, fronts []string) (int64, error)
+	UpsertManyTx(ctx context.Context, tx Tx, cards []*domain.MasterCard) (UpsertManyTxResult, error)
+	ListFrontsByMasterCardgroupTx(ctx context.Context, tx Tx, masterCardgroupID string) ([]string, error)
+	DeleteByMasterCardgroupAndFrontsTx(ctx context.Context, tx Tx, masterCardgroupID string, fronts []string) (int64, error)
 	Delete(ctx context.Context, id string) error
 }
 
@@ -155,8 +155,8 @@ func (r *masterCardRepo) ListByMasterCardgroup(ctx context.Context, masterCardgr
 
 // ListByMasterCardgroupTx reads on the caller's transaction so a write
 // transaction (copy or merge) needs no second pooled connection.
-func (r *masterCardRepo) ListByMasterCardgroupTx(ctx context.Context, tx *gorm.DB, masterCardgroupID string) ([]*domain.MasterCard, error) {
-	return listByMasterCardgroup(tx.WithContext(ctx), masterCardgroupID)
+func (r *masterCardRepo) ListByMasterCardgroupTx(ctx context.Context, tx Tx, masterCardgroupID string) ([]*domain.MasterCard, error) {
+	return listByMasterCardgroup(tx.conn().WithContext(ctx), masterCardgroupID)
 }
 
 // listByMasterCardgroup is the enumeration shared by the pooled and tx entry
@@ -372,7 +372,7 @@ func (r *masterCardRepo) DeleteMany(ctx context.Context, ids []string) (int64, e
 // updated_at. Returns the per-row Inserted/Updated split. Empty input is a no-op
 // (handled by the shared helper). Operates on the supplied tx only, which must be
 // a transaction: inputs above bulkStatementChunkRows run as several statements.
-func (r *masterCardRepo) UpsertManyTx(ctx context.Context, tx *gorm.DB, cards []*domain.MasterCard) (UpsertManyTxResult, error) {
+func (r *masterCardRepo) UpsertManyTx(ctx context.Context, tx Tx, cards []*domain.MasterCard) (UpsertManyTxResult, error) {
 	rows := make([]upsertCardRow, len(cards))
 	for i, c := range cards {
 		rows[i] = upsertCardRow{
@@ -401,7 +401,7 @@ func (r *masterCardRepo) UpsertManyTx(ctx context.Context, tx *gorm.DB, cards []
 }
 
 // ListFrontsByMasterCardgroupTx returns the sorted `front` values for the group.
-func (r *masterCardRepo) ListFrontsByMasterCardgroupTx(ctx context.Context, tx *gorm.DB, masterCardgroupID string) ([]string, error) {
+func (r *masterCardRepo) ListFrontsByMasterCardgroupTx(ctx context.Context, tx Tx, masterCardgroupID string) ([]string, error) {
 	fronts, err := listFrontsByGroupTx(ctx, tx, masterCardgroupID, "master_cards", "master_cardgroup_id")
 	if err != nil {
 		return nil, eris.Wrap(err, "repository: master card: list fronts by master cardgroup")
@@ -413,7 +413,7 @@ func (r *masterCardRepo) ListFrontsByMasterCardgroupTx(ctx context.Context, tx *
 // (master_cardgroup_id, front) natural key. Empty fronts short-circuits to
 // (0, nil) inside deleteByGroupAndFrontsTx. Inputs above bulkStatementChunkRows run as
 // several statements, so tx must be a transaction.
-func (r *masterCardRepo) DeleteByMasterCardgroupAndFrontsTx(ctx context.Context, tx *gorm.DB, masterCardgroupID string, fronts []string) (int64, error) {
+func (r *masterCardRepo) DeleteByMasterCardgroupAndFrontsTx(ctx context.Context, tx Tx, masterCardgroupID string, fronts []string) (int64, error) {
 	affected, err := deleteByGroupAndFrontsTx(ctx, tx, masterCardgroupID, fronts, "master_cards", "master_cardgroup_id")
 	if err != nil {
 		return 0, eris.Wrap(err, "repository: master card: delete by master cardgroup and fronts")

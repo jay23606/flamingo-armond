@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"backend/internal/domain"
 	"backend/internal/notion"
@@ -72,7 +71,7 @@ type mockMasterCardRepo struct {
 	deleteAffected int64
 }
 
-func (m *mockMasterCardRepo) UpsertManyTx(_ context.Context, _ *gorm.DB, cards []*domain.MasterCard) (repository.UpsertManyTxResult, error) {
+func (m *mockMasterCardRepo) UpsertManyTx(_ context.Context, _ repository.Tx, cards []*domain.MasterCard) (repository.UpsertManyTxResult, error) {
 	m.upsertCalls++
 	for _, card := range cards {
 		clone := *card
@@ -84,7 +83,7 @@ func (m *mockMasterCardRepo) UpsertManyTx(_ context.Context, _ *gorm.DB, cards [
 	return m.upsertResult, nil
 }
 
-func (m *mockMasterCardRepo) ListFrontsByMasterCardgroupTx(_ context.Context, _ *gorm.DB, _ string) ([]string, error) {
+func (m *mockMasterCardRepo) ListFrontsByMasterCardgroupTx(_ context.Context, _ repository.Tx, _ string) ([]string, error) {
 	m.listCalls++
 	if m.listErr != nil {
 		return nil, m.listErr
@@ -92,7 +91,7 @@ func (m *mockMasterCardRepo) ListFrontsByMasterCardgroupTx(_ context.Context, _ 
 	return append([]string(nil), m.existingFronts...), nil
 }
 
-func (m *mockMasterCardRepo) DeleteByMasterCardgroupAndFrontsTx(_ context.Context, _ *gorm.DB, _ string, fronts []string) (int64, error) {
+func (m *mockMasterCardRepo) DeleteByMasterCardgroupAndFrontsTx(_ context.Context, _ repository.Tx, _ string, fronts []string) (int64, error) {
 	m.deleteCalls++
 	m.deletedFronts = append([]string(nil), fronts...)
 	if m.deleteErr != nil {

@@ -48,7 +48,7 @@ func TestUserRoleRepository_SetUserRolesTx_ReplacesRoleSet(t *testing.T) {
 	}
 
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.SetUserRolesTx(ctx, tx, userID, []string{generalID, reviewerID})
+		return repo.SetUserRolesTx(ctx, repository.NewTxForTest(tx), userID, []string{generalID, reviewerID})
 	})
 	if err != nil {
 		t.Fatalf("SetUserRolesTx: %v", err)
@@ -70,7 +70,7 @@ func TestUserRoleRepository_SetUserRolesTx_EmptyTargetClearsAllRoles(t *testing.
 	}
 
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.SetUserRolesTx(ctx, tx, userID, nil)
+		return repo.SetUserRolesTx(ctx, repository.NewTxForTest(tx), userID, nil)
 	})
 	if err != nil {
 		t.Fatalf("SetUserRolesTx(empty): %v", err)
@@ -89,13 +89,13 @@ func TestUserRoleRepository_SetUserRolesTx_IdempotentSameSet(t *testing.T) {
 	generalID := insertRole(t, ctx, "general")
 
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.SetUserRolesTx(ctx, tx, userID, []string{adminID, generalID})
+		return repo.SetUserRolesTx(ctx, repository.NewTxForTest(tx), userID, []string{adminID, generalID})
 	})
 	if err != nil {
 		t.Fatalf("SetUserRolesTx(first): %v", err)
 	}
 	err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.SetUserRolesTx(ctx, tx, userID, []string{generalID, adminID})
+		return repo.SetUserRolesTx(ctx, repository.NewTxForTest(tx), userID, []string{generalID, adminID})
 	})
 	if err != nil {
 		t.Fatalf("SetUserRolesTx(second): %v", err)
@@ -112,7 +112,7 @@ func TestUserRoleRepository_SetUserRolesTx_UserNotFound(t *testing.T) {
 	missingUser := uuid.NewString()
 
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.SetUserRolesTx(ctx, tx, missingUser, []string{adminID})
+		return repo.SetUserRolesTx(ctx, repository.NewTxForTest(tx), missingUser, []string{adminID})
 	})
 	if !errors.Is(err, repository.ErrUserNotFound) {
 		t.Fatalf("SetUserRolesTx(missing user): want ErrUserNotFound, got %v", err)
@@ -136,7 +136,7 @@ func TestUserRoleRepository_SetUserRolesTx_RoleNotFoundRollsBack(t *testing.T) {
 
 	missingRole := uuid.NewString()
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.SetUserRolesTx(ctx, tx, userID, []string{missingRole})
+		return repo.SetUserRolesTx(ctx, repository.NewTxForTest(tx), userID, []string{missingRole})
 	})
 	if !errors.Is(err, repository.ErrRoleNotFound) {
 		t.Fatalf("SetUserRolesTx(missing role): want ErrRoleNotFound, got %v", err)
@@ -163,7 +163,7 @@ func TestUserRoleRepository_SetUserRolesTx_MalformedRoleID(t *testing.T) {
 
 	for _, malformed := range []string{"not-a-uuid", "urn:uuid:" + adminID} {
 		err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			return repo.SetUserRolesTx(ctx, tx, userID, []string{adminID, malformed})
+			return repo.SetUserRolesTx(ctx, repository.NewTxForTest(tx), userID, []string{adminID, malformed})
 		})
 		if !errors.Is(err, repository.ErrRoleNotFound) {
 			t.Fatalf("SetUserRolesTx(%q): want ErrRoleNotFound, got %v", malformed, err)
@@ -188,7 +188,7 @@ func TestUserRoleRepository_SetUserRolesTx_DuplicateRoleIDsDeDupe(t *testing.T) 
 	generalID := insertRole(t, ctx, "general")
 
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.SetUserRolesTx(ctx, tx, userID, []string{adminID, adminID, generalID, adminID})
+		return repo.SetUserRolesTx(ctx, repository.NewTxForTest(tx), userID, []string{adminID, adminID, generalID, adminID})
 	})
 	if err != nil {
 		t.Fatalf("SetUserRolesTx(duplicates of existing roles): %v", err)
@@ -200,7 +200,7 @@ func TestUserRoleRepository_SetUserRolesTx_DuplicateRoleIDsDeDupe(t *testing.T) 
 	// two unique ids but only one exists, so COUNT=1 != len=2 → ErrRoleNotFound.
 	missingRole := uuid.NewString()
 	err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.SetUserRolesTx(ctx, tx, userID, []string{adminID, missingRole, adminID})
+		return repo.SetUserRolesTx(ctx, repository.NewTxForTest(tx), userID, []string{adminID, missingRole, adminID})
 	})
 	if !errors.Is(err, repository.ErrRoleNotFound) {
 		t.Fatalf("SetUserRolesTx(dup + missing): want ErrRoleNotFound, got %v", err)

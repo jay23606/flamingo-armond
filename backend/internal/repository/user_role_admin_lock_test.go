@@ -27,11 +27,11 @@ func TestUserRoleRepository_AdminLockAndCountTx(t *testing.T) {
 
 	var before int64
 	if terr := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if lerr := repo.AcquireAdminRoleLockTx(ctx, tx); lerr != nil {
+		if lerr := repo.AcquireAdminRoleLockTx(ctx, repository.NewTxForTest(tx)); lerr != nil {
 			return lerr
 		}
 		var cerr error
-		before, cerr = repo.CountAdminsTx(ctx, tx)
+		before, cerr = repo.CountAdminsTx(ctx, repository.NewTxForTest(tx))
 		return cerr
 	}); terr != nil {
 		t.Fatalf("lock + count (before assign): %v", terr)
@@ -47,11 +47,11 @@ func TestUserRoleRepository_AdminLockAndCountTx(t *testing.T) {
 	// first transaction's commit rather than leaked for the session's lifetime.
 	var after int64
 	if terr := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if lerr := repo.AcquireAdminRoleLockTx(ctx, tx); lerr != nil {
+		if lerr := repo.AcquireAdminRoleLockTx(ctx, repository.NewTxForTest(tx)); lerr != nil {
 			return lerr
 		}
 		var cerr error
-		after, cerr = repo.CountAdminsTx(ctx, tx)
+		after, cerr = repo.CountAdminsTx(ctx, repository.NewTxForTest(tx))
 		return cerr
 	}); terr != nil {
 		t.Fatalf("lock + count (after assign): %v", terr)

@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"backend/internal/domain"
 )
 
 func TestAdmitNewCardgroupTx_OrderLockAdminCount(t *testing.T) {
 	t.Parallel()
-	tx := &gorm.DB{}
+	tx := &fakeTx{}
 	repo := &mockCardgroupRepository{countResult: 6}
 	roles := &mockAdminRoleTxReader{onCall: func() {
 		repo.events = append(repo.events, "admin")
@@ -36,7 +35,7 @@ func TestAdmitNewCardgroupTx_AdminExempt(t *testing.T) {
 	repo := &mockCardgroupRepository{countResult: 6}
 	roles := &mockAdminRoleTxReader{isAdmin: true}
 
-	q, err := admitNewCardgroupTx(context.Background(), &gorm.DB{}, repo, roles, "owner")
+	q, err := admitNewCardgroupTx(context.Background(), &fakeTx{}, repo, roles, "owner")
 
 	require.NoError(t, err)
 	require.Equal(t, 6, q.Current())
@@ -66,7 +65,7 @@ func TestAdmitNewCardgroupTx_ErrorsWrappedWithLabel(t *testing.T) {
 			}}
 			step.inject(repo, roles, cause)
 
-			_, err := admitNewCardgroupTx(context.Background(), &gorm.DB{}, repo, roles, "owner")
+			_, err := admitNewCardgroupTx(context.Background(), &fakeTx{}, repo, roles, "owner")
 
 			require.ErrorIs(t, err, cause)
 			assertInternalChain(t, err, step.label)
@@ -85,7 +84,7 @@ func TestAdmitNewCardgroupTx_ContextErrorPassesThroughUnwrapped(t *testing.T) {
 				roles := &mockAdminRoleTxReader{}
 				step.inject(repo, roles, cause)
 
-				_, err := admitNewCardgroupTx(context.Background(), &gorm.DB{}, repo, roles, "owner")
+				_, err := admitNewCardgroupTx(context.Background(), &fakeTx{}, repo, roles, "owner")
 
 				require.ErrorIs(t, err, cause)
 				if err != cause {

@@ -201,7 +201,7 @@ func TestUserCardFSRSRepository_FindByUserAndCardIDsTx_EmptySlice(t *testing.T) 
 	var got map[string]*domain.UserCardFSRS
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var inner error
-		got, inner = ucsRepo.FindByUserAndCardIDsTx(ctx, tx, "00000000-0000-0000-0000-000000000001", nil)
+		got, inner = ucsRepo.FindByUserAndCardIDsTx(ctx, repository.NewTxForTest(tx), "00000000-0000-0000-0000-000000000001", nil)
 		return inner
 	})
 	require.NoError(t, err)

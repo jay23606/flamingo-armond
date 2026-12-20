@@ -40,7 +40,7 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 		var result repository.UpsertManyTxResult
 		err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var txErr error
-			result, txErr = repo.UpsertManyTx(ctx, tx, cards)
+			result, txErr = repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), cards)
 			return txErr
 		})
 		require.NoError(t, err)
@@ -79,7 +79,7 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 		var result repository.UpsertManyTxResult
 		err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var txErr error
-			result, txErr = repo.UpsertManyTx(ctx, tx, upsertBatch)
+			result, txErr = repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), upsertBatch)
 			return txErr
 		})
 		require.NoError(t, err)
@@ -110,7 +110,7 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 		var result repository.UpsertManyTxResult
 		err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var txErr error
-			result, txErr = repo.UpsertManyTx(ctx, tx, nil)
+			result, txErr = repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), nil)
 			return txErr
 		})
 		require.NoError(t, err)
@@ -129,7 +129,7 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 
 		// Insert (group A, "hello").
 		err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			_, txErr := repo.UpsertManyTx(ctx, tx, []*domain.Card{
+			_, txErr := repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), []*domain.Card{
 				newCard(cgA.ID, "hello", "back-A"),
 			})
 			return txErr
@@ -141,7 +141,7 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 		var result repository.UpsertManyTxResult
 		err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var txErr error
-			result, txErr = repo.UpsertManyTx(ctx, tx, []*domain.Card{
+			result, txErr = repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), []*domain.Card{
 				newCard(cgB.ID, "hello", "back-B"),
 			})
 			return txErr
@@ -188,7 +188,7 @@ func TestCardRepository_UpsertManyTx_UpdatesPositionOnConflict(t *testing.T) {
 
 	// First batch: positions 0,1,2.
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		_, txErr := repo.UpsertManyTx(ctx, tx, makeBatch([]int{0, 1, 2}))
+		_, txErr := repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), makeBatch([]int{0, 1, 2}))
 		return txErr
 	})
 	require.NoError(t, err)
@@ -202,7 +202,7 @@ func TestCardRepository_UpsertManyTx_UpdatesPositionOnConflict(t *testing.T) {
 	// Second batch: SAME fronts, DIFFERENT positions 10,11,12. The conflict
 	// path must refresh position.
 	err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		_, txErr := repo.UpsertManyTx(ctx, tx, makeBatch([]int{10, 11, 12}))
+		_, txErr := repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), makeBatch([]int{10, 11, 12}))
 		return txErr
 	})
 	require.NoError(t, err)
@@ -233,7 +233,7 @@ func TestCardRepository_UpsertManyTx_SpansChunks(t *testing.T) {
 	var result repository.UpsertManyTxResult
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var txErr error
-		result, txErr = repo.UpsertManyTx(ctx, tx, cards)
+		result, txErr = repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), cards)
 		return txErr
 	})
 	require.NoError(t, err)
@@ -244,7 +244,7 @@ func TestCardRepository_UpsertManyTx_SpansChunks(t *testing.T) {
 	}
 	err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var txErr error
-		result, txErr = repo.UpsertManyTx(ctx, tx, cards)
+		result, txErr = repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), cards)
 		return txErr
 	})
 	require.NoError(t, err)
@@ -283,7 +283,7 @@ func TestCardRepository_FoldFrontCaseToTx_SpansChunks(t *testing.T) {
 		fronts[pad+i] = strings.ToUpper(front)
 	}
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		_, txErr := repo.UpsertManyTx(ctx, tx, cards)
+		_, txErr := repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), cards)
 		return txErr
 	})
 	require.NoError(t, err)
@@ -291,7 +291,7 @@ func TestCardRepository_FoldFrontCaseToTx_SpansChunks(t *testing.T) {
 	var folded int64
 	err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var txErr error
-		folded, txErr = repo.FoldFrontCaseToTx(ctx, tx, string(cg.ID), fronts)
+		folded, txErr = repo.FoldFrontCaseToTx(ctx, repository.NewTxForTest(tx), string(cg.ID), fronts)
 		return txErr
 	})
 	require.NoError(t, err)
@@ -323,11 +323,11 @@ func TestCardRepository_FoldFrontCaseToTx(t *testing.T) {
 		var result repository.UpsertManyTxResult
 		err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var txErr error
-			folded, txErr = repo.FoldFrontCaseToTx(ctx, tx, string(cg.ID), []string{"Apple"})
+			folded, txErr = repo.FoldFrontCaseToTx(ctx, repository.NewTxForTest(tx), string(cg.ID), []string{"Apple"})
 			if txErr != nil {
 				return txErr
 			}
-			result, txErr = repo.UpsertManyTx(ctx, tx, []*domain.Card{newCard(cg.ID, "Apple", "catalog")})
+			result, txErr = repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), []*domain.Card{newCard(cg.ID, "Apple", "catalog")})
 			return txErr
 		})
 		require.NoError(t, err)
@@ -354,11 +354,11 @@ func TestCardRepository_FoldFrontCaseToTx(t *testing.T) {
 		var folded int64
 		err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var txErr error
-			folded, txErr = repo.FoldFrontCaseToTx(ctx, tx, string(cg.ID), []string{"Apple"})
+			folded, txErr = repo.FoldFrontCaseToTx(ctx, repository.NewTxForTest(tx), string(cg.ID), []string{"Apple"})
 			if txErr != nil {
 				return txErr
 			}
-			_, txErr = repo.UpsertManyTx(ctx, tx, []*domain.Card{newCard(cg.ID, "Apple", "catalog")})
+			_, txErr = repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), []*domain.Card{newCard(cg.ID, "Apple", "catalog")})
 			return txErr
 		})
 		require.NoError(t, err)
@@ -389,11 +389,11 @@ func TestCardRepository_FoldFrontCaseToTx(t *testing.T) {
 		var folded int64
 		err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var txErr error
-			folded, txErr = repo.FoldFrontCaseToTx(ctx, tx, string(cg.ID), []string{"Apple"})
+			folded, txErr = repo.FoldFrontCaseToTx(ctx, repository.NewTxForTest(tx), string(cg.ID), []string{"Apple"})
 			if txErr != nil {
 				return txErr
 			}
-			_, txErr = repo.UpsertManyTx(ctx, tx, []*domain.Card{newCard(cg.ID, "Apple", "catalog")})
+			_, txErr = repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), []*domain.Card{newCard(cg.ID, "Apple", "catalog")})
 			return txErr
 		})
 		require.NoError(t, err)
@@ -417,7 +417,7 @@ func TestCardRepository_FoldFrontCaseToTx(t *testing.T) {
 		cancelledCtx, cancel := context.WithCancel(ctx)
 		cancel()
 
-		folded, err := repo.FoldFrontCaseToTx(cancelledCtx, testDB.GORM, string(cg.ID), []string{"Apple"})
+		folded, err := repo.FoldFrontCaseToTx(cancelledCtx, repository.NewTxForTest(testDB.GORM), string(cg.ID), []string{"Apple"})
 		require.Equal(t, context.Canceled, err)
 		require.Zero(t, folded)
 	})
@@ -459,7 +459,7 @@ func TestCardRepository_FoldFrontCaseToTx_ConcurrentExactInsert_ReturnsDuplicate
 	done := make(chan error, 1)
 	go func() {
 		done <- testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			_, foldErr := repo.FoldFrontCaseToTx(ctx, tx, string(cg.ID), []string{"Apple"})
+			_, foldErr := repo.FoldFrontCaseToTx(ctx, repository.NewTxForTest(tx), string(cg.ID), []string{"Apple"})
 			return foldErr
 		})
 	}()

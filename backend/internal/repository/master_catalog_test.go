@@ -143,9 +143,9 @@ func TestCatalogVisibility_SQLMatchesDomainRule(t *testing.T) {
 				tx := testDB.GORM.WithContext(ctx).Begin()
 				require.NoError(t, tx.Error)
 				defer tx.Rollback()
-				checkLookup(repo.FindPublishedByIDTx(ctx, tx, m.ID))
+				checkLookup(repo.FindPublishedByIDTx(ctx, repository.NewTxForTest(tx), m.ID))
 
-				starters, err := repo.ListPublishedDefaultStartersTx(ctx, tx)
+				starters, err := repo.ListPublishedDefaultStartersTx(ctx, repository.NewTxForTest(tx))
 				require.NoError(t, err)
 				ours := filterMasterCardgroupsByIDs(starters, []string{m.ID})
 				require.Len(t, ours, len(wantIDs))
@@ -342,17 +342,17 @@ func TestMasterCardgroupRepository_FindPublishedByIDTx_MatchesPooledVisibility(t
 	require.NoError(t, tx.Error)
 	defer tx.Rollback()
 
-	got, err := repo.FindPublishedByIDTx(ctx, tx, pub.ID)
+	got, err := repo.FindPublishedByIDTx(ctx, repository.NewTxForTest(tx), pub.ID)
 	require.NoError(t, err)
 	require.Equal(t, pub.ID, got.ID)
 
-	_, err = repo.FindPublishedByIDTx(ctx, tx, draft.ID)
+	_, err = repo.FindPublishedByIDTx(ctx, repository.NewTxForTest(tx), draft.ID)
 	require.True(t, errors.Is(err, repository.ErrNotFound), "draft id must return ErrNotFound")
 
-	_, err = repo.FindPublishedByIDTx(ctx, tx, empty.ID)
+	_, err = repo.FindPublishedByIDTx(ctx, repository.NewTxForTest(tx), empty.ID)
 	require.True(t, errors.Is(err, repository.ErrNotFound), "published card-less deck must return ErrNotFound")
 
-	_, err = repo.FindPublishedByIDTx(ctx, tx, uuid.NewString())
+	_, err = repo.FindPublishedByIDTx(ctx, repository.NewTxForTest(tx), uuid.NewString())
 	require.True(t, errors.Is(err, repository.ErrNotFound), "absent id must return ErrNotFound")
 }
 
@@ -372,7 +372,7 @@ func TestMasterCardgroupRepository_FindPublishedByIDTx_LocksRowForShare(t *testi
 	tx1 := testDB.GORM.WithContext(ctx).Begin()
 	require.NoError(t, tx1.Error)
 	defer tx1.Rollback()
-	_, err := repo.FindPublishedByIDTx(ctx, tx1, pub.ID)
+	_, err := repo.FindPublishedByIDTx(ctx, repository.NewTxForTest(tx1), pub.ID)
 	require.NoError(t, err)
 
 	tx2 := testDB.GORM.WithContext(ctx).Begin()

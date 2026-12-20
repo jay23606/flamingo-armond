@@ -52,7 +52,7 @@ func TestPageQuery_Property_WalkReturnsEveryRowOnce(t *testing.T) {
 				require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 					for i := start; i < end; i++ {
 						decks[i] = newCardgroup(owner, fmt.Sprintf("%s-%d", search, i))
-						if err := groups.CreateTx(ctx, tx, decks[i]); err != nil {
+						if err := groups.CreateTx(ctx, repository.NewTxForTest(tx), decks[i]); err != nil {
 							return err
 						}
 					}

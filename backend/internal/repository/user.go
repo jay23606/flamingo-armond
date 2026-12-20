@@ -66,7 +66,7 @@ type UserRepository interface {
 	// It always issues an UPDATE and bumps version, even for an empty patch.
 	// A missing row returns ErrNotFound; an existing row with a different
 	// version returns ErrConcurrentUpdate.
-	UpdateTxVersioned(ctx context.Context, tx *gorm.DB, id string, patch UserUpdate, expectedVersion int64) error
+	UpdateTxVersioned(ctx context.Context, tx Tx, id string, patch UserUpdate, expectedVersion int64) error
 	// ListPage returns a page of users ordered by created_at DESC with id ASC
 	// as a stable tiebreaker. The cursor is the user UUID. Paging is
 	// forward-only: at most `first` rows strictly after `after`.
@@ -102,7 +102,7 @@ type UserRepository interface {
 	// (the same statement is exercised by the repository integration tests). This
 	// is the single isolation point for auth-account deletion: swapping to the
 	// Supabase Admin REST API is a change to this method body alone.
-	DeleteAuthUserTx(ctx context.Context, tx *gorm.DB, id string) error
+	DeleteAuthUserTx(ctx context.Context, tx Tx, id string) error
 
 	// AuthUserExists reports whether an auth.users row with the given id exists.
 	// It is the existence probe that lets a caller distinguish a deleted account
@@ -161,11 +161,11 @@ func (r *userRepo) Update(ctx context.Context, id string, patch UserUpdate) (*do
 		func() (*domain.User, error) { return r.FindByID(ctx, id) }, "")
 }
 
-func (r *userRepo) UpdateTxVersioned(ctx context.Context, tx *gorm.DB, id string, patch UserUpdate, expectedVersion int64) error {
+func (r *userRepo) UpdateTxVersioned(ctx context.Context, tx Tx, id string, patch UserUpdate, expectedVersion int64) error {
 	updates := userUpdates(patch)
 	updates["version"] = gorm.Expr("version + 1")
 
-	res := tx.WithContext(ctx).
+	res := tx.conn().WithContext(ctx).
 		Model(&gormUser{}).
 		Where("id = ? AND version = ?", id, expectedVersion).
 		Updates(updates)
@@ -181,7 +181,7 @@ func (r *userRepo) UpdateTxVersioned(ctx context.Context, tx *gorm.DB, id string
 	}
 
 	var row gormUser
-	err := tx.WithContext(ctx).Select("id").Where("id = ?", id).Take(&row).Error
+	err := tx.conn().WithContext(ctx).Select("id").Where("id = ?", id).Take(&row).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
@@ -194,11 +194,11 @@ func (r *userRepo) UpdateTxVersioned(ctx context.Context, tx *gorm.DB, id string
 // DeleteAuthUserTx deletes the auth.users row, cascading to public.users and all
 // child data via the schema's ON DELETE CASCADE foreign keys. See the interface
 // doc for the privilege, transaction-scoping, and isolation rationale.
-func (r *userRepo) DeleteAuthUserTx(ctx context.Context, tx *gorm.DB, id string) error {
+func (r *userRepo) DeleteAuthUserTx(ctx context.Context, tx Tx, id string) error {
 	if tx == nil {
 		return eris.New("repository: user: delete auth user tx is nil")
 	}
-	res := tx.WithContext(ctx).Exec("DELETE FROM auth.users WHERE id = ?", id)
+	res := tx.conn().WithContext(ctx).Exec("DELETE FROM auth.users WHERE id = ?", id)
 	if res.Error != nil {
 		// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.
 		if pgInvalidTextRepresentation(res.Error) {

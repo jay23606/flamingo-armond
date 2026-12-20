@@ -42,7 +42,7 @@ func TestSwipe_ConcurrentReviewsOfOneCard_RecordsOnce(t *testing.T) {
 	first := db.WithContext(ctx).Begin()
 	require.NoError(t, first.Error)
 	defer first.Rollback()
-	_, err := cards.LockSwipeTargetTx(ctx, first, sr.CardID, sr.CardgroupID, sr.UserID)
+	_, err := cards.LockSwipeTargetTx(ctx, repository.NewTxForTest(first), sr.CardID, sr.CardgroupID, sr.UserID)
 	require.NoError(t, err)
 	var pid int
 	require.NoError(t, first.Raw("SELECT pg_backend_pid()").Row().Scan(&pid))
@@ -63,7 +63,7 @@ func TestSwipe_ConcurrentReviewsOfOneCard_RecordsOnce(t *testing.T) {
 		err := db.WithContext(ctx).Raw("SELECT EXISTS (SELECT FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)))", pid).Row().Scan(&blocked)
 		return err == nil && blocked
 	}, 5*time.Second, 10*time.Millisecond)
-	require.NoError(t, records.SaveReviewTx(ctx, first, review))
+	require.NoError(t, records.SaveReviewTx(ctx, repository.NewTxForTest(first), review))
 	require.NoError(t, first.Commit().Error)
 	select {
 	case second := <-done:

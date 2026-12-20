@@ -11,7 +11,6 @@ import (
 
 	"github.com/rotisserie/eris"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"backend/internal/cursor"
 	"backend/internal/domain"
@@ -59,7 +58,7 @@ func (m *mockCardRepository) FindByID(_ context.Context, _ string) (*domain.Card
 	m.findByIDCalls++
 	return m.findResult, m.findErr
 }
-func (m *mockCardRepository) LockSwipeTargetTx(_ context.Context, _ *gorm.DB, _ string, _ domain.CardgroupID, _ domain.UserID) (repository.SwipeTarget, error) {
+func (m *mockCardRepository) LockSwipeTargetTx(_ context.Context, _ repository.Tx, _ string, _ domain.CardgroupID, _ domain.UserID) (repository.SwipeTarget, error) {
 	m.findForUpdateCalls++
 	if m.findErr != nil {
 		return repository.SwipeTarget{}, m.findErr
@@ -128,7 +127,7 @@ func (m *mockUserCardFSRSRepository) FindByUserAndCardIDs(_ context.Context, _ s
 	return out, nil
 }
 
-func (m *mockUserCardFSRSRepository) FindByUserAndCardIDsTx(_ context.Context, _ *gorm.DB, _ string, ids []string) (map[string]*domain.UserCardFSRS, error) {
+func (m *mockUserCardFSRSRepository) FindByUserAndCardIDsTx(_ context.Context, _ repository.Tx, _ string, ids []string) (map[string]*domain.UserCardFSRS, error) {
 	return m.FindByUserAndCardIDs(context.Background(), "", ids)
 }
 

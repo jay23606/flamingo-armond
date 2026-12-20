@@ -384,7 +384,7 @@ func TestUser_OnDeleteCascade(t *testing.T) {
 // the closure's error is returned verbatim.
 func deleteAuthUserInTx(ctx context.Context, repo repository.UserRepository, id string) error {
 	return testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.DeleteAuthUserTx(ctx, tx, id)
+		return repo.DeleteAuthUserTx(ctx, repository.NewTxForTest(tx), id)
 	})
 }
 
@@ -519,7 +519,7 @@ func TestUpdateTxVersioned_EmptyPatchIncrementsVersion(t *testing.T) {
 	time.Sleep(5 * time.Millisecond)
 
 	err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.UpdateTxVersioned(ctx, tx, id, repository.UserUpdate{}, 0)
+		return repo.UpdateTxVersioned(ctx, repository.NewTxForTest(tx), id, repository.UserUpdate{}, 0)
 	})
 	if err != nil {
 		t.Fatalf("UpdateTxVersioned: %v", err)
@@ -546,7 +546,7 @@ func TestUpdateTxVersioned_StaleVersionReturnsConcurrentUpdate(t *testing.T) {
 
 	firstName := "first"
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.UpdateTxVersioned(ctx, tx, id, repository.UserUpdate{DisplayName: &firstName}, 0)
+		return repo.UpdateTxVersioned(ctx, repository.NewTxForTest(tx), id, repository.UserUpdate{DisplayName: &firstName}, 0)
 	})
 	if err != nil {
 		t.Fatalf("UpdateTxVersioned (first): %v", err)
@@ -554,7 +554,7 @@ func TestUpdateTxVersioned_StaleVersionReturnsConcurrentUpdate(t *testing.T) {
 
 	staleName := "stale"
 	err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.UpdateTxVersioned(ctx, tx, id, repository.UserUpdate{DisplayName: &staleName}, 0)
+		return repo.UpdateTxVersioned(ctx, repository.NewTxForTest(tx), id, repository.UserUpdate{DisplayName: &staleName}, 0)
 	})
 	if !errors.Is(err, repository.ErrConcurrentUpdate) {
 		t.Fatalf("UpdateTxVersioned stale: want ErrConcurrentUpdate, got %v", err)
@@ -580,7 +580,7 @@ func TestUpdateTxVersioned_NotFound(t *testing.T) {
 	name := "nobody"
 	missing := uuid.NewString()
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.UpdateTxVersioned(ctx, tx, missing, repository.UserUpdate{DisplayName: &name}, 0)
+		return repo.UpdateTxVersioned(ctx, repository.NewTxForTest(tx), missing, repository.UserUpdate{DisplayName: &name}, 0)
 	})
 	if !errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("UpdateTxVersioned(missing): want ErrNotFound, got %v", err)
@@ -667,7 +667,7 @@ func TestUserRepository_SelfUpdateInvalidatesStaleAdminVersion(t *testing.T) {
 
 	stale := "admin-stale"
 	err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.UpdateTxVersioned(ctx, tx, id, repository.UserUpdate{DisplayName: &stale}, before.Version)
+		return repo.UpdateTxVersioned(ctx, repository.NewTxForTest(tx), id, repository.UserUpdate{DisplayName: &stale}, before.Version)
 	})
 	if !errors.Is(err, repository.ErrConcurrentUpdate) {
 		t.Fatalf("UpdateTxVersioned (stale admin): want ErrConcurrentUpdate, got %v", err)

@@ -8,8 +8,6 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"gorm.io/gorm"
-
 	"backend/internal/domain"
 	"backend/internal/loader"
 	"backend/internal/repository"
@@ -25,11 +23,11 @@ func (s *roleBatchRepoStub) HasRole(_ context.Context, _ string, _ domain.RoleNa
 	panic("roleBatchRepoStub.HasRole not configured")
 }
 
-func (s *roleBatchRepoStub) HasRoleTx(_ context.Context, _ *gorm.DB, _ string, _ domain.RoleName) (bool, error) {
+func (s *roleBatchRepoStub) HasRoleTx(_ context.Context, _ repository.Tx, _ string, _ domain.RoleName) (bool, error) {
 	panic("roleBatchRepoStub.HasRoleTx not configured")
 }
 
-func (s *roleBatchRepoStub) SetUserRolesTx(_ context.Context, _ *gorm.DB, _ string, _ []string) error {
+func (s *roleBatchRepoStub) SetUserRolesTx(_ context.Context, _ repository.Tx, _ string, _ []string) error {
 	panic("roleBatchRepoStub.SetUserRolesTx not configured")
 }
 
@@ -44,11 +42,11 @@ func (s *roleBatchRepoStub) CountAdmins(_ context.Context) (int64, error) {
 	panic("roleBatchRepoStub.CountAdmins not configured")
 }
 
-func (s *roleBatchRepoStub) CountAdminsTx(_ context.Context, _ *gorm.DB) (int64, error) {
+func (s *roleBatchRepoStub) CountAdminsTx(_ context.Context, _ repository.Tx) (int64, error) {
 	panic("roleBatchRepoStub.CountAdminsTx not configured")
 }
 
-func (s *roleBatchRepoStub) AcquireAdminRoleLockTx(_ context.Context, _ *gorm.DB) error {
+func (s *roleBatchRepoStub) AcquireAdminRoleLockTx(_ context.Context, _ repository.Tx) error {
 	panic("roleBatchRepoStub.AcquireAdminRoleLockTx not configured")
 }
 

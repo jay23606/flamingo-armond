@@ -83,17 +83,17 @@ type CardgroupRepository interface {
 	CountByOwnerMatching(ctx context.Context, ownerID string, search *string) (int64, error)
 	// CountByOwnerTx counts every cardgroup owned by ownerID on tx, so a caller
 	// holding AcquireUserCardgroupLockTx reads the count on the locked connection.
-	CountByOwnerTx(ctx context.Context, tx *gorm.DB, ownerID string) (int64, error)
+	CountByOwnerTx(ctx context.Context, tx Tx, ownerID string) (int64, error)
 	// CreateTx inserts a new cardgroup row using the supplied transaction
 	// handle so the insert participates in the caller's transaction. The caller
 	// is responsible for pre-filling cg.ID (uuid v7) and CreatedAt. UpdatedAt is
 	// assigned by the database and copied back into cg.
-	CreateTx(ctx context.Context, tx *gorm.DB, cg *domain.Cardgroup) error
+	CreateTx(ctx context.Context, tx Tx, cg *domain.Cardgroup) error
 	// AcquireUserCardgroupLockTx takes a per-owner transaction-scoped advisory
 	// lock. Every write that adds cardgroups to an owner under the general-user
 	// quota (create, master import, default-starter seed) takes it first, so the
 	// count-then-insert sequences for one owner serialize.
-	AcquireUserCardgroupLockTx(ctx context.Context, tx *gorm.DB, userID string) error
+	AcquireUserCardgroupLockTx(ctx context.Context, tx Tx, userID string) error
 	Update(ctx context.Context, id string, patch CardgroupUpdate) (*domain.Cardgroup, error)
 	Delete(ctx context.Context, id string) error
 }
@@ -167,9 +167,9 @@ func (r *cardgroupRepo) FindPageByOwner(
 }
 
 // CountByOwnerTx counts every cardgroup owned by ownerID on the supplied tx.
-func (r *cardgroupRepo) CountByOwnerTx(ctx context.Context, tx *gorm.DB, ownerID string) (int64, error) {
+func (r *cardgroupRepo) CountByOwnerTx(ctx context.Context, tx Tx, ownerID string) (int64, error) {
 	var total int64
-	if err := tx.WithContext(ctx).Model(&gormCardgroup{}).Where("owner_id = ?", ownerID).Count(&total).Error; err != nil {
+	if err := tx.conn().WithContext(ctx).Model(&gormCardgroup{}).Where("owner_id = ?", ownerID).Count(&total).Error; err != nil {
 		return 0, eris.Wrap(err, "repository: cardgroup: count by owner tx")
 	}
 	return total, nil
@@ -220,9 +220,9 @@ func (r *cardgroupRepo) FindByIDs(ctx context.Context, ids []string) (map[string
 // responsible for pre-filling cg.ID (uuid v7) and CreatedAt. UpdatedAt is
 // assigned by the database and copied back into cg. An owner_id that no longer
 // resolves to a public.users row returns ErrCardgroupOwnerNotFound.
-func (r *cardgroupRepo) CreateTx(ctx context.Context, tx *gorm.DB, cg *domain.Cardgroup) error {
+func (r *cardgroupRepo) CreateTx(ctx context.Context, tx Tx, cg *domain.Cardgroup) error {
 	row := cardgroupToRow(cg)
-	if err := tx.WithContext(ctx).
+	if err := tx.conn().WithContext(ctx).
 		Clauses(clause.Returning{Columns: []clause.Column{{Name: "updated_at"}}}).
 		Create(row).Error; err != nil {
 		if fkErr := classifyCardgroupOwnerFKError(err); fkErr != nil {
@@ -242,8 +242,8 @@ func (r *cardgroupRepo) CreateTx(ctx context.Context, tx *gorm.DB, cg *domain.Ca
 // import, default-starter seed) serializes. hashtext returns int4, so
 // pg_advisory_xact_lock(0, hashtext(userID)) keys the lock on the user within a
 // fixed namespace where unrelated callers do not contend.
-func (r *cardgroupRepo) AcquireUserCardgroupLockTx(ctx context.Context, tx *gorm.DB, userID string) error {
-	if err := tx.WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(0, hashtext(?))", userID).Error; err != nil {
+func (r *cardgroupRepo) AcquireUserCardgroupLockTx(ctx context.Context, tx Tx, userID string) error {
+	if err := tx.conn().WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(0, hashtext(?))", userID).Error; err != nil {
 		return eris.Wrap(err, "repository: cardgroup: acquire user cardgroup lock")
 	}
 	return nil

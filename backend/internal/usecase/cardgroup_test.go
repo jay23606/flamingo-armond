@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 	"pgregory.net/rapid"
 
 	"backend/internal/auth"
@@ -45,9 +44,9 @@ type mockCardgroupRepository struct {
 	// events records the quota-transaction calls in order ("lock", "count",
 	// "create"); lockTx/countTx/createTx capture the handle each one received.
 	events   []string
-	lockTx   *gorm.DB
-	countTx  *gorm.DB
-	createTx *gorm.DB
+	lockTx   repository.Tx
+	countTx  repository.Tx
+	createTx repository.Tx
 	lockErr  error
 
 	// Update
@@ -99,14 +98,14 @@ func (m *mockCardgroupRepository) FindByID(_ context.Context, id string) (*domai
 	return m.findResult, m.findErr
 }
 
-func (m *mockCardgroupRepository) CreateTx(_ context.Context, tx *gorm.DB, cg *domain.Cardgroup) error {
+func (m *mockCardgroupRepository) CreateTx(_ context.Context, tx repository.Tx, cg *domain.Cardgroup) error {
 	m.events = append(m.events, "create")
 	m.createTx = tx
 	m.capturedCreate = cg
 	return m.createErr
 }
 
-func (m *mockCardgroupRepository) AcquireUserCardgroupLockTx(_ context.Context, tx *gorm.DB, _ string) error {
+func (m *mockCardgroupRepository) AcquireUserCardgroupLockTx(_ context.Context, tx repository.Tx, _ string) error {
 	m.events = append(m.events, "lock")
 	m.lockTx = tx
 	return m.lockErr
@@ -150,7 +149,7 @@ func (m *mockCardgroupRepository) CountByOwnerMatching(ctx context.Context, owne
 }
 
 // CountByOwnerTx returns countResult/countErr when set; otherwise 0, nil.
-func (m *mockCardgroupRepository) CountByOwnerTx(_ context.Context, tx *gorm.DB, ownerID string) (int64, error) {
+func (m *mockCardgroupRepository) CountByOwnerTx(_ context.Context, tx repository.Tx, ownerID string) (int64, error) {
 	m.events = append(m.events, "count")
 	m.countTx = tx
 	m.countCalls = append(m.countCalls, countByOwnerCall{OwnerID: ownerID})
@@ -501,7 +500,7 @@ func TestCardgroupUsecase_Create_AdmissionFailures(t *testing.T) {
 
 // sentinelTxRunner hands fn one fixed non-nil handle so tests can assert every
 // quota-transaction call received the same transaction.
-func sentinelTxRunner(sentinel *gorm.DB) repository.TxRunner {
+func sentinelTxRunner(sentinel repository.Tx) repository.TxRunner {
 	return func(_ context.Context, fn func(tx repository.Tx) error) error {
 		return fn(sentinel)
 	}
@@ -512,7 +511,7 @@ func sentinelTxRunner(sentinel *gorm.DB) repository.TxRunner {
 func TestCardgroupUsecase_Create_ReadsAdminRoleAfterOwnerLockOnSameTx(t *testing.T) {
 	t.Parallel()
 
-	sentinel := &gorm.DB{}
+	sentinel := &fakeTx{}
 	repo := &mockCardgroupRepository{countResult: 4}
 	var eventsAtRoleRead []string
 	roles := &mockAdminRoleTxReader{onCall: func() {

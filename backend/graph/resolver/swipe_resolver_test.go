@@ -7,7 +7,6 @@ import (
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
-	"gorm.io/gorm"
 
 	"backend/graph/generated"
 	"backend/graph/resolver"
@@ -26,7 +25,7 @@ type swipeCardRepo struct {
 	lockSwipeTargetTxErr    error
 }
 
-func (m *swipeCardRepo) LockSwipeTargetTx(_ context.Context, _ *gorm.DB, _ string, _ domain.CardgroupID, _ domain.UserID) (repository.SwipeTarget, error) {
+func (m *swipeCardRepo) LockSwipeTargetTx(_ context.Context, _ repository.Tx, _ string, _ domain.CardgroupID, _ domain.UserID) (repository.SwipeTarget, error) {
 	return m.lockSwipeTargetTxResult, m.lockSwipeTargetTxErr
 }
 
@@ -45,7 +44,7 @@ type swipeRecordRepo struct {
 	saveReviewErr error
 }
 
-func (m *swipeRecordRepo) SaveReviewTx(_ context.Context, _ *gorm.DB, _ domain.CardReview) error {
+func (m *swipeRecordRepo) SaveReviewTx(_ context.Context, _ repository.Tx, _ domain.CardReview) error {
 	return m.saveReviewErr
 }
 
@@ -55,7 +54,7 @@ type userCardFSRSRepo struct {
 	findByIDsTxErr    error
 }
 
-func (m *userCardFSRSRepo) FindByUserAndCardIDsTx(_ context.Context, _ *gorm.DB, _ string, _ []string) (map[string]*domain.UserCardFSRS, error) {
+func (m *userCardFSRSRepo) FindByUserAndCardIDsTx(_ context.Context, _ repository.Tx, _ string, _ []string) (map[string]*domain.UserCardFSRS, error) {
 	return m.findByIDsTxResult, m.findByIDsTxErr
 }
 
@@ -63,10 +62,10 @@ func (m *userCardFSRSRepo) FindByUserAndCardIDsTx(_ context.Context, _ *gorm.DB,
 // Server construction helpers
 // ---------------------------------------------------------------------------
 
-// swipeFakeTx returns a repository.TxRunner stub that executes fn with a nil *gorm.DB.
+// swipeFakeTx returns a repository.TxRunner stub that executes fn with a nil repository.Tx.
 // The swipe mock repos ignore the tx argument.
-func swipeFakeTx() func(context.Context, func(*gorm.DB) error) error {
-	return func(_ context.Context, fn func(*gorm.DB) error) error {
+func swipeFakeTx() func(context.Context, func(repository.Tx) error) error {
+	return func(_ context.Context, fn func(repository.Tx) error) error {
 		return fn(nil)
 	}
 }

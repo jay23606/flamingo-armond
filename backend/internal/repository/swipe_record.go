@@ -125,7 +125,7 @@ INSERT INTO swipe_records (id, user_id, card_id, cardgroup_id, rating, reviewed_
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	f := userCardFSRSToRow(review.Schedule)
 	sr := swipeRecordToRow(review.Record)
-	if err := tx.WithContext(ctx).Exec(query,
+	if err := tx.conn().WithContext(ctx).Exec(query,
 		f.UserID, f.CardID, f.State, f.Due, f.Stability, f.Difficulty, f.Reps, f.Lapses, f.LastReview, f.ScheduledDays, f.CreatedAt,
 		sr.ID, sr.UserID, sr.CardID, sr.CardgroupID, sr.Rating, sr.ReviewedAt, sr.Difficulty, sr.PhaseBefore, sr.StabilityBefore, sr.DueBefore,
 	).Error; err != nil {

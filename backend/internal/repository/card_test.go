@@ -204,7 +204,7 @@ func TestCardRepository_LockSwipeTargetTx_LocksCardOnly(t *testing.T) {
 	tx1 := testDB.GORM.WithContext(ctx).Begin()
 	require.NoError(t, tx1.Error)
 	defer tx1.Rollback()
-	target, err := repo.LockSwipeTargetTx(ctx, tx1, strings.ToUpper(card.ID), cg.ID, domain.UserID(ownerID))
+	target, err := repo.LockSwipeTargetTx(ctx, repository.NewTxForTest(tx1), strings.ToUpper(card.ID), cg.ID, domain.UserID(ownerID))
 	require.NoError(t, err)
 
 	tx2 := testDB.GORM.WithContext(ctx).Begin()
@@ -242,7 +242,7 @@ func TestCardRepository_LockSwipeTargetTx_RejectsMismatch(t *testing.T) {
 			tx := testDB.GORM.Begin()
 			require.NoError(t, tx.Error)
 			defer tx.Rollback()
-			_, err := repo.LockSwipeTargetTx(ctx, tx, tc.id, tc.group, domain.UserID(tc.user))
+			_, err := repo.LockSwipeTargetTx(ctx, repository.NewTxForTest(tx), tc.id, tc.group, domain.UserID(tc.user))
 			require.ErrorIs(t, err, repository.ErrNotFound)
 			var id string
 			require.NoError(t, testDB.GORM.Raw("SELECT id FROM cards WHERE id = ? FOR UPDATE NOWAIT", card.ID).Row().Scan(&id))
@@ -1540,7 +1540,7 @@ func TestCardRepo_CountMatchingFrontsFold_SpansChunks(t *testing.T) {
 	}
 	fronts = append(fronts, "front-00000")
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		_, txErr := repo.UpsertManyTx(ctx, tx, cards)
+		_, txErr := repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), cards)
 		return txErr
 	}))
 

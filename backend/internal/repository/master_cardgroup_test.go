@@ -447,7 +447,7 @@ func TestMasterCardgroupRepository_ListPublishedDefaultStartersTx_FilterAndOrder
 	mE.SortOrder = 3
 	require.NoError(t, repo.Create(ctx, mE))
 
-	all, err := repo.ListPublishedDefaultStartersTx(ctx, testDB.GORM)
+	all, err := repo.ListPublishedDefaultStartersTx(ctx, repository.NewTxForTest(testDB.GORM))
 	require.NoError(t, err)
 
 	// Filter down to only the rows we created in this test.
@@ -473,7 +473,7 @@ func TestMasterCardgroupRepository_ListPublishedDefaultStartersTx_FilterAndOrder
 	// Self-healing: adding a card to (e) makes it a valid starter again with no
 	// admin action, and it lands last by sort_order.
 	insertMasterCards(t, ctx, mE.ID, 1)
-	all, err = repo.ListPublishedDefaultStartersTx(ctx, testDB.GORM)
+	all, err = repo.ListPublishedDefaultStartersTx(ctx, repository.NewTxForTest(testDB.GORM))
 	require.NoError(t, err)
 	healed := filterMasterCardgroupsByIDs(all, []string{mA.ID, mB.ID, mE.ID})
 	require.Equal(t, []string{mB.ID, mA.ID, mE.ID}, masterCardgroupIDs(healed),

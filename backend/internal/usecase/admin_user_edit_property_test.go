@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 	"pgregory.net/rapid"
 
 	"backend/internal/domain"
@@ -64,7 +63,7 @@ func (db *adminEditDB) usecaseFor(caller string) AdminUserUsecase {
 	uc.tx = func(_ context.Context, fn func(repository.Tx) error) error {
 		db.transactions++
 		before := maps.Clone(db.rows)
-		db.tx = &gorm.DB{}
+		db.tx = &fakeTx{}
 		db.locks = 0
 		err := fn(db.tx)
 		db.tx = nil

@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"gorm.io/gorm"
-
 	"backend/internal/auth"
 	"backend/internal/domain"
 	"backend/internal/repository"
@@ -44,7 +42,7 @@ func (m *mockUserRepository) Update(_ context.Context, _ string, patch repositor
 	return m.updateResult, m.updateErr
 }
 
-func (m *mockUserRepository) DeleteAuthUserTx(_ context.Context, _ *gorm.DB, id string) error {
+func (m *mockUserRepository) DeleteAuthUserTx(_ context.Context, _ repository.Tx, id string) error {
 	m.deleteAuthCalls++
 	m.lastDeleteAuthID = id
 	return m.deleteAuthErr
@@ -68,7 +66,7 @@ type mockUserRolesRepository struct {
 
 // AcquireAdminRoleLockTx increments lockCalls, which HasRoleTx snapshots in
 // lockCallsAtHasRole so tests can assert that the membership read holds the lock.
-func (m *mockUserRolesRepository) AcquireAdminRoleLockTx(_ context.Context, _ *gorm.DB) error {
+func (m *mockUserRolesRepository) AcquireAdminRoleLockTx(_ context.Context, _ repository.Tx) error {
 	m.lockCalls++
 	return m.lockErr
 }
@@ -79,7 +77,7 @@ func (m *mockUserRolesRepository) HasRoleTx(_ context.Context, _ repository.Tx, 
 	return m.isAdmin, m.hasRoleErr
 }
 
-func (m *mockUserRolesRepository) CountAdminsTx(_ context.Context, _ *gorm.DB) (int64, error) {
+func (m *mockUserRolesRepository) CountAdminsTx(_ context.Context, _ repository.Tx) (int64, error) {
 	m.countCalls++
 	return m.adminCount, m.countAdminsErr
 }

@@ -194,7 +194,7 @@ func TestCardgroupRepository_CreateTx_CheckViolation_ClassifiesAsTextLengthError
 
 	overBound := strings.Repeat("a", 2001)
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.CreateTx(ctx, tx, newCardgroup(ownerID, overBound))
+		return repo.CreateTx(ctx, repository.NewTxForTest(tx), newCardgroup(ownerID, overBound))
 	})
 	require.Error(t, err)
 
@@ -219,7 +219,7 @@ func TestCardRepository_UpsertManyTx_CheckViolation_ClassifiesAsTextLengthError(
 	// 500-grapheme cap = 10000), and unreachable through domain.ParseCardBack.
 	overBound := strings.Repeat("a", 10001)
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		_, txErr := repo.UpsertManyTx(ctx, tx, []*domain.Card{
+		_, txErr := repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), []*domain.Card{
 			newCard(cg.ID, "upsert-cap-front", overBound),
 		})
 		return txErr
@@ -328,7 +328,7 @@ func TestCardRepository_UpsertManyTx_FrontIndexRowTooLarge_ClassifiesAsTextLengt
 	for _, tc := range frontIndexShapes {
 		t.Run(tc.name, func(t *testing.T) {
 			err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-				_, txErr := repo.UpsertManyTx(ctx, tx, []*domain.Card{
+				_, txErr := repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), []*domain.Card{
 					newCard(cg.ID, incompressibleFront(tc.marks), "back"),
 				})
 				return txErr
@@ -405,7 +405,7 @@ func TestMasterCardRepository_UpsertManyTx_FrontIndexRowTooLarge_ClassifiesAsTex
 	for _, tc := range frontIndexShapes {
 		t.Run(tc.name, func(t *testing.T) {
 			err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-				_, txErr := repo.UpsertManyTx(ctx, tx, []*domain.MasterCard{
+				_, txErr := repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), []*domain.MasterCard{
 					newMasterCard(mcg.ID, incompressibleFront(tc.marks), "back", 0),
 				})
 				return txErr

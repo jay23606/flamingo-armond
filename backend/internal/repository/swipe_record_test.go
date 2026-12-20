@@ -46,7 +46,7 @@ func TestSwipeRecordRepository_SaveReviewTx_WritesBoth(t *testing.T) {
 	created := review.Schedule.CreatedAt
 	saveAndCheck := func(count int64) {
 		t.Helper()
-		require.NoError(t, repo.SaveReviewTx(ctx, testDB.GORM, review))
+		require.NoError(t, repo.SaveReviewTx(ctx, repository.NewTxForTest(testDB.GORM), review))
 		got, err := fsrs.FindByUserAndCardIDs(ctx, string(sr.UserID), []string{sr.CardID})
 		require.NoError(t, err)
 		actual := got[sr.CardID]
@@ -149,7 +149,7 @@ func TestSwipeRecordRepository_SaveReviewTx_FailureWritesNothing(t *testing.T) {
 	review := swipeReviewFixture(t, ctx)
 	review.Record.CardgroupID = "00000000-0000-0000-0000-000000000000"
 	// Use autocommit so an outer rollback cannot mask a partial write.
-	err := repository.NewSwipeRecordRepository(testDB.GORM).SaveReviewTx(ctx, testDB.GORM, review)
+	err := repository.NewSwipeRecordRepository(testDB.GORM).SaveReviewTx(ctx, repository.NewTxForTest(testDB.GORM), review)
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
 	require.Equal(t, "23503", pgErr.Code)
@@ -165,8 +165,8 @@ func TestSwipeRecordRepository_SaveReviewTx_RejectsUnacceptedReview(t *testing.T
 	ctx := context.Background()
 	review := swipeReviewFixture(t, ctx)
 	repo := repository.NewSwipeRecordRepository(testDB.GORM)
-	require.Error(t, repo.SaveReviewTx(ctx, testDB.GORM, domain.CardReview{Record: review.Record}))
-	require.Error(t, repo.SaveReviewTx(ctx, testDB.GORM, domain.CardReview{Schedule: review.Schedule}))
+	require.Error(t, repo.SaveReviewTx(ctx, repository.NewTxForTest(testDB.GORM), domain.CardReview{Record: review.Record}))
+	require.Error(t, repo.SaveReviewTx(ctx, repository.NewTxForTest(testDB.GORM), domain.CardReview{Schedule: review.Schedule}))
 	for _, table := range []string{"user_card_fsrs", "swipe_records"} {
 		var n int64
 		require.NoError(t, testDB.GORM.Table(table).Where("card_id = ?", review.Record.CardID).Count(&n).Error)

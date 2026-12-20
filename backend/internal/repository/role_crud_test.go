@@ -73,7 +73,7 @@ func TestRoleRepository_FindByIDsTx_ReturnsRolesInTx(t *testing.T) {
 	missing := uuid.NewString()
 
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		got, err := repo.FindByIDsTx(ctx, tx, []string{roleAID, missing, roleBID})
+		got, err := repo.FindByIDsTx(ctx, repository.NewTxForTest(tx), []string{roleAID, missing, roleBID})
 		require.NoError(t, err)
 		require.Len(t, got, 2)
 		require.NotNil(t, got[roleAID])
@@ -100,7 +100,7 @@ func TestRoleRepository_FindByIDsTx_DropsMalformedKeepsValid(t *testing.T) {
 	ids := []string{roleID, "not-a-uuid", "urn:uuid:" + roleID}
 
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		got, err := repo.FindByIDsTx(ctx, tx, ids)
+		got, err := repo.FindByIDsTx(ctx, repository.NewTxForTest(tx), ids)
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		require.NotNil(t, got[roleID])
@@ -132,7 +132,7 @@ func TestRoleRepository_FindByIDsTx_LocksRowsForUpdate(t *testing.T) {
 	tx1 := testDB.GORM.WithContext(ctx).Begin()
 	require.NoError(t, tx1.Error)
 	defer tx1.Rollback()
-	got, err := repo.FindByIDsTx(ctx, tx1, []string{roleID})
+	got, err := repo.FindByIDsTx(ctx, repository.NewTxForTest(tx1), []string{roleID})
 	require.NoError(t, err)
 	require.NotNil(t, got[roleID])
 
