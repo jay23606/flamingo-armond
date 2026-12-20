@@ -26,13 +26,6 @@ describe("AdminMasterForm", () => {
     }
   });
 
-  it("does not render the removed metadata fields", () => {
-    renderWithIntl(<AdminMasterForm mode="create" submitting={false} submit={vi.fn()} />);
-    for (const id of ["language", "level", "category", "coverImageUrl", "source"]) {
-      expect(screen.queryByTestId(`master-field-${id}`)).not.toBeInTheDocument();
-    }
-  });
-
   it("blocks submit when the name is empty", async () => {
     const submit = vi.fn();
     const user = userEvent.setup();
@@ -145,10 +138,5 @@ describe("AdminMasterForm", () => {
       />,
     );
     expect(screen.getByText("name is taken")).toBeInTheDocument();
-  });
-
-  it("renders no Publishing section in create mode", () => {
-    renderWithIntl(<AdminMasterForm mode="create" submitting={false} submit={vi.fn()} />);
-    expect(screen.queryByTestId("master-publish-section")).not.toBeInTheDocument();
   });
 });

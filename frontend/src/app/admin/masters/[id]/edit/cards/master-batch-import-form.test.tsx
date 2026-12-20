@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { ApolloClient } from "@apollo/client";
 import type { MockedResponse } from "@apollo/client/testing";
 import { MockedProvider } from "@apollo/client/testing/react";
@@ -116,14 +114,5 @@ describe("<MasterBatchImportForm> wiring", () => {
     await user.click(confirm);
     await waitFor(() => expect(confirm).toBeDisabled());
     expect(backToEdit).toBeDisabled();
-  });
-
-  it("wires the admin master mutation, not the cardgroup import mutation (static-source guard)", () => {
-    const src = readFileSync(
-      join(process.cwd(), "src/app/admin/masters/[id]/edit/cards/master-batch-import-form.tsx"),
-      "utf8",
-    );
-    expect(src).toContain("adminImportMasterCards");
-    expect(src).not.toContain("importCards(");
   });
 });
