@@ -98,15 +98,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type SectionHeader =
-  | React.ReactNode
-  | ((args: {
-      totalCount: number;
-      onAddCard: () => void;
-      onBatchImport: () => void;
-    }) => React.ReactNode);
-
-function renderClient(sectionHeader?: SectionHeader, extraMocks: object[] = []) {
+function renderClient(
+  sectionHeader: React.ComponentProps<typeof MasterCardsClient>["sectionHeader"] = ({
+    totalCount,
+  }) => <h2>Cards ({totalCount})</h2>,
+  extraMocks: object[] = [],
+) {
   renderWithIntl(
     <MockedProvider mocks={[seed, ...extraMocks] as never}>
       <UndoDeleteProvider>
@@ -292,6 +289,7 @@ describe("<MasterCardsClient>", () => {
               pageInfo: pageInfoWithNext,
               totalCount: 1,
             }}
+            sectionHeader={({ totalCount }) => <h2>Cards ({totalCount})</h2>}
           />
         </UndoDeleteProvider>
       </MockedProvider>,

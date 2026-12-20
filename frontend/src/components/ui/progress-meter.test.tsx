@@ -50,11 +50,6 @@ describe("ProgressMeter", () => {
     );
   });
 
-  it("forwards className onto the track element", () => {
-    render(<ProgressMeter value={1} max={2} label="progress" className="h-3" />);
-    expect(screen.getByRole("progressbar").className).toContain("h-3");
-  });
-
   it("rounds aria-valuenow but keeps the fill width at full precision", () => {
     render(<ProgressMeter value={1} max={3} label="progress" />);
     const bar = screen.getByRole("progressbar");

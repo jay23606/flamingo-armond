@@ -20,12 +20,12 @@ const (
 type CardRepoForLearn interface {
 	// FindDueCardsForUser fetches one learn-queue batch bounded by window; see
 	// domain.LearnWindow for the field-to-SQL-comparator mapping.
-	FindDueCardsForUser(ctx context.Context, userID, cardgroupID string, window domain.LearnWindow, limit int) ([]domain.DueCard, error)
+	FindDueCardsForUser(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID, window domain.LearnWindow, limit int) ([]domain.DueCard, error)
 	// FindPracticeCardsForUser returns cards FindDueCardsForUser withholds because of
 	// their last_review (reviewed in today's JST learn day or on the current UTC date):
 	// last_review at or after reviewedAfter. The server randomizes row order; the
 	// usecase preserves it verbatim.
-	FindPracticeCardsForUser(ctx context.Context, userID, cardgroupID string, reviewedAfter time.Time, limit int) ([]domain.DueCard, error)
+	FindPracticeCardsForUser(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID, reviewedAfter time.Time, limit int) ([]domain.DueCard, error)
 }
 
 type CardgroupRepoForLearn interface {
@@ -144,7 +144,7 @@ func (u *learnUsecase) NextDueCards(ctx context.Context, cardgroupID string, lim
 	// LearnWindow.CreditReviewedBefore is the UTC-date credit bound for the
 	// review window: a card repeated on the same UTC calendar date
 	// earns zero FSRS scheduling credit, so it must not be served.
-	due, err := u.cardRepo.FindDueCardsForUser(ctx, user.Sub, cardgroupID, domain.NewLearnWindow(now), n)
+	due, err := u.cardRepo.FindDueCardsForUser(ctx, domain.UserID(user.Sub), domain.CardgroupID(cardgroupID), domain.NewLearnWindow(now), n)
 	if err != nil {
 		return nil, wrapInfraErr(err, "usecase: learn: find due cards")
 	}
@@ -178,7 +178,7 @@ func (u *learnUsecase) PracticeTodaysCards(ctx context.Context, cardgroupID stri
 	n = u.clampPracticeLimit(n)
 	now := u.clock.Now().UTC()
 	reviewedAfter := domain.NewLearnWindow(now).PracticeReviewedAfter()
-	rows, err := u.cardRepo.FindPracticeCardsForUser(ctx, user.Sub, cardgroupID, reviewedAfter, n)
+	rows, err := u.cardRepo.FindPracticeCardsForUser(ctx, domain.UserID(user.Sub), domain.CardgroupID(cardgroupID), reviewedAfter, n)
 	if err != nil {
 		return nil, wrapInfraErr(err, "usecase: learn: find practice cards")
 	}

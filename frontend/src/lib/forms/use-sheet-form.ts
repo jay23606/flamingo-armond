@@ -1,13 +1,9 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import type { ValidationError, ValidationFailure } from "@/lib/apollo/mutation-outcome";
 
-/** Field-level validation error surfaced inline under a form control. */
-export type ValidationError = { field: string; message: string };
-
-function isValidationOutcome(outcome: {
-  status: string;
-}): outcome is { status: "validation"; field: string; message: string } {
+function isValidationOutcome(outcome: { status: string }): outcome is ValidationFailure {
   return outcome.status === "validation" && "field" in outcome && "message" in outcome;
 }
 

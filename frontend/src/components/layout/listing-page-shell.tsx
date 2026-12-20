@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { cn } from "@/lib/utils";
 
 interface ListingPageShellProps {
   /** Page title. Centered on mobile, left-aligned on desktop. */
@@ -16,8 +15,6 @@ interface ListingPageShellProps {
   toolbar?: ReactNode;
   /** Main content (table, list, grid). */
   children: ReactNode;
-  /** Optional class merge for the outer <main>. */
-  className?: string;
 }
 
 /**
@@ -46,10 +43,9 @@ export function ListingPageShell({
   primaryActions,
   toolbar,
   children,
-  className,
 }: ListingPageShellProps) {
   return (
-    <main className={cn("flex flex-1 flex-col gap-4 p-8 sm:gap-6", className)}>
+    <main className="flex flex-1 flex-col gap-4 p-8 sm:gap-6">
       <div
         data-slot="page-header"
         className="flex flex-col items-center gap-2 text-center md:flex-row md:items-center md:justify-between md:gap-4 md:text-left"

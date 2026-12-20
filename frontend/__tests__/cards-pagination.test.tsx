@@ -202,6 +202,7 @@ describe("CardsClient pagination via IntersectionObserver", () => {
               cardgroupId={CG_ID}
               cardgroupName="Test Cardgroup"
               initialConnection={initialConnection}
+              sectionHeader={({ totalCount }) => <h2>Cards ({totalCount})</h2>}
             />
           </UndoDeleteProvider>
         </NextIntlClientProvider>
@@ -289,6 +290,7 @@ describe("CardsClient pagination via IntersectionObserver", () => {
               cardgroupId={CG_ID}
               cardgroupName="Test Cardgroup"
               initialConnection={initialConnection}
+              sectionHeader={({ totalCount }) => <h2>Cards ({totalCount})</h2>}
             />
           </UndoDeleteProvider>
         </NextIntlClientProvider>
@@ -373,6 +375,7 @@ describe("CardsClient pagination via IntersectionObserver", () => {
               cardgroupId={CG_ID}
               cardgroupName="Test Cardgroup"
               initialConnection={initialConnection}
+              sectionHeader={({ totalCount }) => <h2>Cards ({totalCount})</h2>}
             />
           </UndoDeleteProvider>
         </NextIntlClientProvider>
