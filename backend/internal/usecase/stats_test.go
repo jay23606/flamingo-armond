@@ -17,17 +17,22 @@ import (
 )
 
 type fakeStatsFSRSRepo struct {
-	states    []domain.FSRSStat
-	totals    map[domain.CardgroupID]int
-	statesErr error
-	totalsErr error
+	tallies       []domain.MasteryTally
+	struggling    []domain.StrugglingCard
+	totals        map[domain.CardgroupID]int
+	masteryErr    error
+	strugglingErr error
+	totalsErr     error
+	limit         int
 }
 
-func (f *fakeStatsFSRSRepo) ListFSRSStatesByUser(_ context.Context, _ string) ([]domain.FSRSStat, error) {
-	if f.statesErr != nil {
-		return nil, f.statesErr
-	}
-	return f.states, nil
+func (f *fakeStatsFSRSRepo) TallyMasteryByUser(context.Context, string) ([]domain.MasteryTally, error) {
+	return f.tallies, f.masteryErr
+}
+
+func (f *fakeStatsFSRSRepo) ListStrugglingCards(_ context.Context, _ string, limit int) ([]domain.StrugglingCard, error) {
+	f.limit = limit
+	return f.struggling, f.strugglingErr
 }
 
 func (f *fakeStatsFSRSRepo) CountCardsByCardgroupForUser(_ context.Context, _ string) (map[domain.CardgroupID]int, error) {
@@ -61,36 +66,16 @@ func authedStatsCtx(sub string) context.Context {
 	return auth.ContextWithUser(context.Background(), &auth.AuthUser{Sub: sub})
 }
 
-func strugglingRow(card string, lapses int, stability float64) domain.FSRSStat {
-	return domain.FSRSStat{CardID: card, CardgroupID: "cg1", Phase: domain.FSRSPhaseReview, Stability: stability, Lapses: lapses}
-}
-
-func strugglingCardIDs(cards []service.StrugglingCard) []string {
-	out := make([]string, 0, len(cards))
-	for _, c := range cards {
-		out = append(out, c.CardID)
-	}
-	return out
-}
-
-func reviewRow(card string, cg domain.CardgroupID, stability float64) domain.FSRSStat {
-	return domain.FSRSStat{CardID: card, CardgroupID: cg, Phase: domain.FSRSPhaseReview, Stability: stability}
-}
-
-func phaseRow(card string, cg domain.CardgroupID, phase domain.FSRSPhase) domain.FSRSStat {
-	return domain.FSRSStat{CardID: card, CardgroupID: cg, Phase: phase}
-}
-
 func TestStatsUsecase_MyLearningStats_BucketsGlobalAndPerDeck(t *testing.T) {
 	t.Parallel()
 
 	repo := &fakeStatsFSRSRepo{
-		states: []domain.FSRSStat{
-			reviewRow("a", "cg1", 30),                         // mature
-			reviewRow("b", "cg1", 10),                         // learned
-			phaseRow("c", "cg1", domain.FSRSPhaseNew),         // in progress
-			reviewRow("d", "cg2", domain.MatureStabilityDays), // mature (boundary, >=)
-			phaseRow("e", "cg2", domain.FSRSPhaseLearning),    // in progress
+		tallies: []domain.MasteryTally{
+			{CardgroupID: "cg1", Tier: domain.TierMature, Count: 1},
+			{CardgroupID: "cg1", Tier: domain.TierLearned, Count: 1},
+			{CardgroupID: "cg1", Tier: domain.TierInProgress, Count: 1},
+			{CardgroupID: "cg2", Tier: domain.TierMature, Count: 1},
+			{CardgroupID: "cg2", Tier: domain.TierInProgress, Count: 1},
 		},
 		totals: map[domain.CardgroupID]int{"cg1": 5, "cg2": 3, "cg3": 2},
 	}
@@ -100,12 +85,10 @@ func TestStatsUsecase_MyLearningStats_BucketsGlobalAndPerDeck(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, res)
 
-	// Global breakdown; the three tiers sum to TotalStudied = len(states).
 	assert.Equal(t, 2, res.Mastery.InProgress)
 	assert.Equal(t, 1, res.Mastery.Learned)
 	assert.Equal(t, 2, res.Mastery.Mature)
 	assert.Equal(t, 5, res.Mastery.TotalStudied)
-	assert.Equal(t, len(repo.states), res.Mastery.TotalStudied)
 	assert.Equal(t,
 		res.Mastery.TotalStudied,
 		res.Mastery.InProgress+res.Mastery.Learned+res.Mastery.Mature,
@@ -134,7 +117,7 @@ func TestStatsUsecase_MyLearningStats_BucketsGlobalAndPerDeck(t *testing.T) {
 
 func TestStatsUsecase_MyLearningStats_EmptyHistory(t *testing.T) {
 	t.Parallel()
-	repo := &fakeStatsFSRSRepo{states: nil, totals: map[domain.CardgroupID]int{}}
+	repo := &fakeStatsFSRSRepo{totals: map[domain.CardgroupID]int{}}
 	uc := NewStats(repo, &fakeStatsSwipeRepo{}, nil)
 
 	res, err := uc.MyLearningStats(authedStatsCtx("user-1"))
@@ -167,13 +150,21 @@ func TestStatsUsecase_MyLearningStats_EmptySubUnauthenticated(t *testing.T) {
 func TestStatsUsecase_MyLearningStats_ListStatesError(t *testing.T) {
 	t.Parallel()
 	sentinel := eris.New("boom")
-	uc := NewStats(&fakeStatsFSRSRepo{statesErr: sentinel}, &fakeStatsSwipeRepo{}, nil)
-
-	res, err := uc.MyLearningStats(authedStatsCtx("user-1"))
-	require.Error(t, err)
-	assert.Nil(t, res)
-	assert.True(t, errors.Is(err, sentinel))
-	assert.Contains(t, err.Error(), "usecase: stats: list fsrs states")
+	for _, tc := range []struct {
+		name string
+		repo fakeStatsFSRSRepo
+	}{
+		{"tally mastery", fakeStatsFSRSRepo{masteryErr: sentinel}},
+		{"list struggling cards", fakeStatsFSRSRepo{strugglingErr: sentinel}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uc := NewStats(&tc.repo, &fakeStatsSwipeRepo{}, nil)
+			res, err := uc.MyLearningStats(authedStatsCtx("user-1"))
+			require.Nil(t, res)
+			require.ErrorIs(t, err, sentinel)
+			require.ErrorContains(t, err, "usecase: stats: "+tc.name)
+		})
+	}
 }
 
 func TestStatsUsecase_MyLearningStats_CountError(t *testing.T) {
@@ -282,24 +273,13 @@ func TestStatsUsecase_MyLearningStats_StreakCappedAtStatsWindowDays(t *testing.T
 
 func TestStatsUsecase_MyLearningStats_StrugglingCardsFromFSRSRows(t *testing.T) {
 	t.Parallel()
-	fixedNow := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
-	repo := &fakeStatsFSRSRepo{
-		states: []domain.FSRSStat{
-			strugglingRow("clean", 0, 20), // excluded (no lapses)
-			strugglingRow("worst", 4, 2),  // most lapses
-			strugglingRow("mid", 2, 15),
-			strugglingRow("mid-fragile", 2, 3), // ties on lapses with "mid"; lower stability ranks first
-		},
-		totals: map[domain.CardgroupID]int{},
-	}
-	uc := NewStats(repo, &fakeStatsSwipeRepo{}, fixedClock{now: fixedNow})
-
+	want := []domain.StrugglingCard{{CardID: "z", Lapses: 2}, {CardID: "a", Lapses: 4}}
+	repo := &fakeStatsFSRSRepo{struggling: append([]domain.StrugglingCard(nil), want...)}
+	uc := NewStats(repo, &fakeStatsSwipeRepo{}, nil)
 	res, err := uc.MyLearningStats(authedStatsCtx("user-1"))
 	require.NoError(t, err)
-	require.NotNil(t, res)
-
-	require.Equal(t, []string{"worst", "mid-fragile", "mid"}, strugglingCardIDs(res.StrugglingCards))
-	assert.Equal(t, service.StrugglingCard{CardID: "worst", Lapses: 4, Stability: 2}, res.StrugglingCards[0])
+	require.Equal(t, 10, repo.limit)
+	require.Equal(t, want, res.StrugglingCards)
 }
 
 func TestStatsUsecase_MyLearningStats_TallyReviewsError(t *testing.T) {
@@ -316,7 +296,7 @@ func TestStatsUsecase_MyLearningStats_TallyReviewsError(t *testing.T) {
 
 func TestStatsUsecase_MyLearningStats_OwnsAnyDeck_TrulyNew(t *testing.T) {
 	t.Parallel()
-	repo := &fakeStatsFSRSRepo{states: nil, totals: map[domain.CardgroupID]int{}}
+	repo := &fakeStatsFSRSRepo{totals: map[domain.CardgroupID]int{}}
 	uc := NewStats(repo, &fakeStatsSwipeRepo{}, nil)
 
 	res, err := uc.MyLearningStats(authedStatsCtx("user-1"))
@@ -328,7 +308,7 @@ func TestStatsUsecase_MyLearningStats_OwnsAnyDeck_TrulyNew(t *testing.T) {
 
 func TestStatsUsecase_MyLearningStats_OwnsAnyDeck_EmptyDeck(t *testing.T) {
 	t.Parallel()
-	repo := &fakeStatsFSRSRepo{states: nil, totals: map[domain.CardgroupID]int{"cg1": 0}}
+	repo := &fakeStatsFSRSRepo{totals: map[domain.CardgroupID]int{"cg1": 0}}
 	uc := NewStats(repo, &fakeStatsSwipeRepo{}, nil)
 
 	res, err := uc.MyLearningStats(authedStatsCtx("user-1"))
@@ -341,8 +321,8 @@ func TestStatsUsecase_MyLearningStats_OwnsAnyDeck_EmptyDeck(t *testing.T) {
 func TestStatsUsecase_MyLearningStats_OwnsAnyDeck_DeckWithCards(t *testing.T) {
 	t.Parallel()
 	repo := &fakeStatsFSRSRepo{
-		states: []domain.FSRSStat{reviewRow("a", "cg1", 30)},
-		totals: map[domain.CardgroupID]int{"cg1": 1},
+		tallies: []domain.MasteryTally{{CardgroupID: "cg1", Tier: domain.TierMature, Count: 1}},
+		totals:  map[domain.CardgroupID]int{"cg1": 1},
 	}
 	uc := NewStats(repo, &fakeStatsSwipeRepo{}, nil)
 
@@ -361,7 +341,8 @@ func TestStatsUsecase_MyLearningStats_PropagatesCancelled(t *testing.T) {
 		fsrs  fakeStatsFSRSRepo
 		swipe fakeStatsSwipeRepo
 	}{
-		{name: "list fsrs states", fsrs: fakeStatsFSRSRepo{statesErr: context.Canceled}},
+		{name: "tally mastery", fsrs: fakeStatsFSRSRepo{masteryErr: context.Canceled}},
+		{name: "list struggling cards", fsrs: fakeStatsFSRSRepo{strugglingErr: context.Canceled}},
 		{name: "count cards by cardgroup", fsrs: fakeStatsFSRSRepo{totalsErr: context.Canceled}},
 		{name: "tally reviews", swipe: fakeStatsSwipeRepo{err: context.Canceled}},
 	}
