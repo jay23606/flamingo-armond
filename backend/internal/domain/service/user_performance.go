@@ -2,7 +2,6 @@ package service
 
 import (
 	"slices"
-	"sort"
 	"time"
 
 	"github.com/rotisserie/eris"
@@ -16,7 +15,7 @@ type MasteryBreakdown struct{ InProgress, Learned, Mature, TotalStudied int }
 
 // DeckMastery is a per-deck acquisition summary. LearnedCards and MatureCards
 // are disjoint; acquired == LearnedCards + MatureCards. Because the stats
-// usecase reads FSRS states and deck totals in two separate, non-transactional
+// usecase reads mastery tallies and deck totals in two separate, non-transactional
 // queries, a concurrent card deletion can transiently make acquired exceed
 // TotalCards; consumers must clamp acquired to TotalCards at display time.
 type DeckMastery struct {
@@ -26,55 +25,35 @@ type DeckMastery struct {
 	MatureCards  int // disjoint: stability >= mature threshold
 }
 
-// StrugglingCard identifies a card the learner struggles with (high lapses /
-// low stability). CardID is hydrated to a Card by the resolver.
-type StrugglingCard struct {
-	CardID    string
-	Lapses    int
-	Stability float64
-}
-
-// AggregateMastery buckets studied FSRS stats into the global three-tier
-// MasteryBreakdown and a per-deck DeckMastery split. This is the definition of
-// "mastered" — a card's tier is decided by domain.ClassifyMastery, so the three
-// tiers are disjoint and cover every studied card (InProgress + Learned + Mature
-// == len(stats) == TotalStudied).
-//
+// AggregateMastery sums tier counts globally and for each non-empty owned deck.
 // deckCardTotals includes all owned decks. Only non-empty decks appear in
 // the result, ordered by CardgroupID, even if none of their cards have been
 // studied. Cards from decks missing from deckCardTotals still contribute
 // to the global breakdown.
-//
-// The default arm is defensive: domain.ClassifyMastery only ever returns the
-// three known tiers, so an unhandled tier signals a domain invariant break.
-func AggregateMastery(stats []domain.FSRSStat, deckCardTotals map[domain.CardgroupID]int) (MasteryBreakdown, []DeckMastery, error) {
+func AggregateMastery(tallies []domain.MasteryTally, deckCardTotals map[domain.CardgroupID]int) (MasteryBreakdown, []DeckMastery, error) {
 	// perDeck accumulates the disjoint learned/mature split per cardgroup while
 	// the global breakdown accrues across every studied card.
 	type deckAcc struct{ learned, mature int }
 	perDeck := make(map[domain.CardgroupID]*deckAcc, len(deckCardTotals))
-	mastery := MasteryBreakdown{TotalStudied: len(stats)}
-	for _, s := range stats {
-		tier := domain.ClassifyMastery(
-			domain.FSRSState{Stability: s.Stability},
-			domain.LearnedStabilityDays,
-			domain.MatureStabilityDays,
-		)
+	var mastery MasteryBreakdown
+	for _, s := range tallies {
+		mastery.TotalStudied += s.Count
 		acc := perDeck[s.CardgroupID]
 		if acc == nil {
 			acc = &deckAcc{}
 			perDeck[s.CardgroupID] = acc
 		}
-		switch tier {
+		switch s.Tier {
 		case domain.TierInProgress:
-			mastery.InProgress++
+			mastery.InProgress += s.Count
 		case domain.TierLearned:
-			mastery.Learned++
-			acc.learned++
+			mastery.Learned += s.Count
+			acc.learned += s.Count
 		case domain.TierMature:
-			mastery.Mature++
-			acc.mature++
+			mastery.Mature += s.Count
+			acc.mature += s.Count
 		default:
-			return MasteryBreakdown{}, nil, eris.Errorf("service: aggregate mastery: unhandled MasteryTier %d", tier)
+			return MasteryBreakdown{}, nil, eris.Errorf("service: aggregate mastery: unhandled MasteryTier %d", s.Tier)
 		}
 	}
 
@@ -102,30 +81,6 @@ func AggregateMastery(stats []domain.FSRSStat, deckCardTotals map[domain.Cardgro
 		})
 	}
 	return mastery, decks, nil
-}
-
-// TopStruggling ranks studied FSRS stats by struggle: filter to cards with at
-// least one lapse, sort by (Lapses desc, Stability asc), and cap at limit. This
-// is the definition of "struggling" — a card with no lapse is never struggling,
-// and among lapsed cards more lapses (then lower stability) rank higher. The
-// result is always non-nil (an empty, non-nil slice when no card has lapsed).
-func TopStruggling(stats []domain.FSRSStat, limit int) []StrugglingCard {
-	out := make([]StrugglingCard, 0, len(stats))
-	for _, s := range stats {
-		if s.Lapses >= 1 {
-			out = append(out, StrugglingCard{CardID: s.CardID, Lapses: s.Lapses, Stability: s.Stability})
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Lapses != out[j].Lapses {
-			return out[i].Lapses > out[j].Lapses // more lapses first
-		}
-		return out[i].Stability < out[j].Stability // ties: lower stability first
-	})
-	if len(out) > limit {
-		out = out[:limit]
-	}
-	return out
 }
 
 type PerformanceMetrics struct {

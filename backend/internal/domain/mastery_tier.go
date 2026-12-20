@@ -14,15 +14,16 @@ const MatureStabilityDays = 21.0
 
 // LearnedStabilityDays is the FSRS stability (in days) at or above which a
 // card counts as learned/known: the model projects at least a week of
-// retention. It is the single boundary both ClassifyMastery and the stats
-// known-review gate test a card's stability against, so the mastery tiles and
-// the retention/lapse population describe the same set of cards.
+// retention. It is the single boundary both the mastery tiles (via
+// MasteryTierBounds) and the stats known-review gate test a card's stability
+// against, so the mastery tiles and the retention/lapse population describe
+// the same set of cards.
 //
 // That parity is conditional on the scheduler running in long-term mode.
 // service.NewFSRSScheduler sets params.EnableShortTerm = false (see
 // backend/internal/domain/service/fsrs_scheduler.go), so cards never sit in the
 // Learning/Relearning phases. The stats known-review gate additionally requires
-// PhaseBefore == Review, a conjunct ClassifyMastery does not test; parity holds
+// PhaseBefore == Review, a conjunct the mastery tiles do not test; parity holds
 // for rows written under long-term mode. A first-ever swipe does fail it,
 // carrying PhaseBefore == FSRSPhaseNew, but its stability is below the boundary,
 // so both populations exclude it and the parity holds.
@@ -38,7 +39,7 @@ const MatureStabilityDays = 21.0
 // constant's own site. Revisit this boundary if the scheduler mode changes.
 const LearnedStabilityDays = 7.0
 
-// MasteryTier is the disjoint learning tier a card sits in.
+// MasteryTier counts how many inclusive stability bounds a card has reached.
 type MasteryTier int
 
 const (
@@ -47,15 +48,18 @@ const (
 	TierMature                        // Stability at or above the mature threshold
 )
 
-// ClassifyMastery buckets an FSRS state into exactly one tier by memory
-// stability. Thresholds are passed (not read from the consts) so tests can pin
-// the boundaries.
-func ClassifyMastery(state FSRSState, learnedStabilityDays, matureStabilityDays float64) MasteryTier {
-	if state.Stability < learnedStabilityDays {
-		return TierInProgress
-	}
-	if state.Stability >= matureStabilityDays {
-		return TierMature
-	}
-	return TierLearned
+// MasteryTierBounds are the ascending, inclusive lower bounds of TierLearned and TierMature.
+var MasteryTierBounds = [...]float64{LearnedStabilityDays, MatureStabilityDays}
+
+// MasteryTally counts one deck's studied cards in one tier.
+type MasteryTally struct {
+	CardgroupID CardgroupID
+	Tier        MasteryTier
+	Count       int
+}
+
+// StrugglingCard identifies a card the learner keeps forgetting.
+type StrugglingCard struct {
+	CardID string
+	Lapses int
 }

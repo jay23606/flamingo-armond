@@ -268,7 +268,7 @@ func TestMyLearningStats_LoadsDecksAndCardsTogether(t *testing.T) {
 	mock := &mockStatsUsecase{
 		result: &usecase.LearningStatsResult{
 			Decks:           []service.DeckMastery{{CardgroupID: "cg-1", TotalCards: 1}},
-			StrugglingCards: []service.StrugglingCard{{CardID: "card-1", Lapses: 2}},
+			StrugglingCards: []domain.StrugglingCard{{CardID: "card-1", Lapses: 2}},
 		},
 	}
 	srv := newStatsSrv(mock)
@@ -335,9 +335,9 @@ func TestMyLearningStats_PerformanceAndStrugglingCards(t *testing.T) {
 				Days30:  service.PerformanceMetrics{SuccessRate: 0.82, AvgDifficulty: 0.42, RetentionRate: 0.92, StudyStreak: 5, LapseRate: 0.12, ReviewCount: 30, KnownReviewCount: 25},
 				Days7:   service.PerformanceMetrics{SuccessRate: 0.83, AvgDifficulty: 0.43, RetentionRate: 0.93, StudyStreak: 5, LapseRate: 0.13, ReviewCount: 7, KnownReviewCount: 0},
 			},
-			StrugglingCards: []service.StrugglingCard{
-				{CardID: "card-1", Lapses: 5, Stability: 2.5},
-				{CardID: "card-2", Lapses: 3, Stability: 8},
+			StrugglingCards: []domain.StrugglingCard{
+				{CardID: "card-1", Lapses: 5},
+				{CardID: "card-2", Lapses: 3},
 			},
 		},
 	}
@@ -413,7 +413,7 @@ func TestMyLearningStats_NoLapses_ReturnsEmptyStrugglingCards(t *testing.T) {
 	mock := &mockStatsUsecase{
 		result: &usecase.LearningStatsResult{
 			Mastery:         service.MasteryBreakdown{TotalStudied: 2},
-			StrugglingCards: []service.StrugglingCard{},
+			StrugglingCards: []domain.StrugglingCard{},
 		},
 	}
 	srv := newStatsSrv(mock)
@@ -443,7 +443,7 @@ func TestMyLearningStats_StrugglingCardLoadError_ReturnsInternal(t *testing.T) {
 
 	mock := &mockStatsUsecase{
 		result: &usecase.LearningStatsResult{
-			StrugglingCards: []service.StrugglingCard{{CardID: "card-1", Lapses: 2, Stability: 1}},
+			StrugglingCards: []domain.StrugglingCard{{CardID: "card-1", Lapses: 2}},
 		},
 	}
 	srv := newStatsSrv(mock)

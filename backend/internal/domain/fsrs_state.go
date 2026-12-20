@@ -49,10 +49,8 @@ const (
 // IsValidStability reports whether s is a stability the scheduler can produce:
 // finite and within [MinStability, MaxStability]. Both ends matter. Below
 // MinStability, go-fsrs rejects the card and FSRSScheduler.Apply panics, so
-// admitting such a row only defers the failure to the next swipe. NaN and the
-// infinities fail every ordered comparison silently — an unchecked NaN stability
-// falls through both ClassifyMastery comparisons and is reported as the Learned
-// tier, and it fails both comparisons of the TopStruggling stability tie-break.
+// admitting such a row only defers the failure to the next swipe. The bounds also
+// reject NaN and both infinities.
 func IsValidStability(s float64) bool {
 	return s >= MinStability && s <= MaxStability
 }

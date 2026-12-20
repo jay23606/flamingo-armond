@@ -22,8 +22,7 @@ func TestComputeMetrics(t *testing.T) {
 		want   PerformanceMetrics
 	}{
 		{
-			// Exactly at the learned boundary the gate is inclusive, matching
-			// ClassifyMastery, so the review counts.
+			// Exactly at the learned boundary the gate is inclusive, matching the learned tier.
 			name: "stability at the learned boundary counts the review",
 			swipes: []domain.SwipeRecord{
 				swipeStability(domain.RatingGood, now, state(5, 9, domain.FSRSPhaseReview).Difficulty, domain.FSRSPhaseReview, 7.0, now),
