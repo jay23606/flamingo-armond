@@ -2,7 +2,12 @@
 
 import { useMutation } from "@apollo/client/react";
 import { useCallback } from "react";
-import { classifyAndLogAuthOutcome, type MutationAuthKind } from "@/lib/apollo/errors";
+import { classifyAndLogAuthOutcome } from "@/lib/apollo/errors";
+import type {
+  MutationOutcome,
+  UnexpectedPayload,
+  ValidationFailure,
+} from "@/lib/apollo/mutation-outcome";
 import { toLowerLikeGo, trimLikeGo } from "@/schemas/go-text";
 import {
   AdminCreateRoleMutation,
@@ -10,23 +15,11 @@ import {
   AdminUpdateRoleMutation,
 } from "./queries";
 
-/** Auth-relevant failure kind surfaced to the caller for banner copy selection. */
-export type AuthKind = MutationAuthKind;
-
-export type CreateRoleOutcome =
-  | { status: "success" }
-  | { status: "validation"; field: string; message: string }
-  | { status: "auth"; kind: AuthKind }
-  | { status: "unexpected" }
-  | { status: "rejected" };
-
-export type UpdateRoleOutcome =
-  | { status: "success" }
-  | { status: "validation"; field: string; message: string }
-  | { status: "systemRole"; message: string }
-  | { status: "auth"; kind: AuthKind }
-  | { status: "unexpected" }
-  | { status: "rejected" };
+export type CreateRoleOutcome = MutationOutcome<object, ValidationFailure | UnexpectedPayload>;
+export type UpdateRoleOutcome = MutationOutcome<
+  object,
+  { status: "systemRole"; message: string } | ValidationFailure | UnexpectedPayload
+>;
 
 /** Normalize a role name like roleSchema and Go ParseRoleName: TrimSpace, then per-code-point ToLower. */
 function normalizeName(name: string): string {
@@ -73,7 +66,7 @@ export function useRoleMutations() {
         console.warn("[useRoleMutations] unexpected createRole payload", { typename });
         return { status: "unexpected" };
       } catch (err) {
-        return classifyAndLogAuthOutcome<AuthKind>(err, "useRoleMutations", "createRole");
+        return classifyAndLogAuthOutcome(err, "useRoleMutations", "createRole");
       }
     },
     [runCreate],
@@ -97,7 +90,7 @@ export function useRoleMutations() {
         console.warn("[useRoleMutations] unexpected updateRole payload", { typename });
         return { status: "unexpected" };
       } catch (err) {
-        return classifyAndLogAuthOutcome<AuthKind>(err, "useRoleMutations", "updateRole", {
+        return classifyAndLogAuthOutcome(err, "useRoleMutations", "updateRole", {
           roleId: id,
         });
       }

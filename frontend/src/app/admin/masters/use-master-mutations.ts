@@ -6,7 +6,12 @@ import {
   prependConnectionEdge,
   removeConnectionEdgeAcrossVariants,
 } from "@/lib/apollo/connection-cache";
-import { classifyAndLogAuthOutcome, type MutationAuthKind } from "@/lib/apollo/errors";
+import { classifyAndLogAuthOutcome } from "@/lib/apollo/errors";
+import type {
+  MutationOutcome,
+  UnexpectedPayload,
+  ValidationFailure,
+} from "@/lib/apollo/mutation-outcome";
 import type { MasterFormValues } from "./admin-master-form";
 import {
   ADMIN_MASTERS_DEFAULT_VARS,
@@ -18,40 +23,14 @@ import {
   AdminUpdateMasterMutation,
 } from "./queries";
 
-/** Auth-relevant failure kind surfaced to the caller for toast copy selection. */
-export type AuthKind = MutationAuthKind;
-
-export type CreateMasterOutcome =
-  | { status: "success"; id: string }
-  | { status: "validation"; field: string; message: string }
-  | { status: "auth"; kind: AuthKind }
-  | { status: "unexpected" }
-  | { status: "rejected" };
-
-export type UpdateMasterOutcome =
-  | { status: "success" }
-  | { status: "validation"; field: string; message: string }
-  | { status: "auth"; kind: AuthKind }
-  | { status: "unexpected" }
-  | { status: "rejected" };
-
-export type DeleteMasterOutcome =
-  | { status: "success" }
-  | { status: "auth"; kind: AuthKind }
-  | { status: "rejected" };
-
-export type PublishMasterOutcome =
-  | { status: "success" }
-  | { status: "empty" }
-  | { status: "auth"; kind: AuthKind }
-  | { status: "unexpected" }
-  | { status: "rejected" };
-
-export type UnpublishMasterOutcome =
-  | { status: "success" }
-  | { status: "auth"; kind: AuthKind }
-  | { status: "unexpected" }
-  | { status: "rejected" };
+export type CreateMasterOutcome = MutationOutcome<
+  { id: string },
+  ValidationFailure | UnexpectedPayload
+>;
+export type UpdateMasterOutcome = MutationOutcome<object, ValidationFailure | UnexpectedPayload>;
+export type DeleteMasterOutcome = MutationOutcome;
+export type PublishMasterOutcome = MutationOutcome<object, { status: "empty" } | UnexpectedPayload>;
+export type UnpublishMasterOutcome = MutationOutcome<object, UnexpectedPayload>;
 
 /**
  * Owns the five admin-masters mutations and their Apollo cache writes. The client
@@ -123,7 +102,7 @@ export function useMasterMutations() {
         console.warn("[useMasterMutations] unexpected createMaster payload", { typename });
         return { status: "unexpected" };
       } catch (err) {
-        return classifyAndLogAuthOutcome<AuthKind>(err, "useMasterMutations", "createMaster");
+        return classifyAndLogAuthOutcome(err, "useMasterMutations", "createMaster");
       }
     },
     [runCreate],
@@ -144,7 +123,7 @@ export function useMasterMutations() {
         console.warn("[useMasterMutations] unexpected updateMaster payload", { typename });
         return { status: "unexpected" };
       } catch (err) {
-        return classifyAndLogAuthOutcome<AuthKind>(err, "useMasterMutations", "updateMaster", {
+        return classifyAndLogAuthOutcome(err, "useMasterMutations", "updateMaster", {
           masterId: id,
         });
       }
@@ -157,7 +136,8 @@ export function useMasterMutations() {
       try {
         const result = await runDelete({ variables: { id } });
         if (!result.data?.adminDeleteMasterCardgroup) {
-          throw new Error("adminDeleteMasterCardgroup returned false");
+          console.warn("[useMasterMutations] deleteMaster returned false", { masterId: id });
+          return { status: "rejected" };
         }
         removeConnectionEdgeAcrossVariants(apolloClient.cache, {
           connectionField: "adminMasters",
@@ -166,7 +146,7 @@ export function useMasterMutations() {
         });
         return { status: "success" };
       } catch (err) {
-        return classifyAndLogAuthOutcome<AuthKind>(err, "useMasterMutations", "deleteMaster", {
+        return classifyAndLogAuthOutcome(err, "useMasterMutations", "deleteMaster", {
           masterId: id,
         });
       }
@@ -192,7 +172,7 @@ export function useMasterMutations() {
         });
         return { status: "unexpected" };
       } catch (err) {
-        return classifyAndLogAuthOutcome<AuthKind>(err, "useMasterMutations", "publishMaster", {
+        return classifyAndLogAuthOutcome(err, "useMasterMutations", "publishMaster", {
           masterId: id,
         });
       }
@@ -212,7 +192,7 @@ export function useMasterMutations() {
         }
         return { status: "success" };
       } catch (err) {
-        return classifyAndLogAuthOutcome<AuthKind>(err, "useMasterMutations", "unpublishMaster", {
+        return classifyAndLogAuthOutcome(err, "useMasterMutations", "unpublishMaster", {
           masterId: id,
         });
       }
