@@ -14,16 +14,15 @@ import (
 // The Card's Position defaults to 0.
 func dueCard(id string, state domain.FSRSPhase, due time.Time) domain.DueCard {
 	return domain.DueCard{
-		Card:  &domain.Card{ID: id},
-		Phase: state,
-		Due:   due,
+		Card:     &domain.Card{ID: id},
+		Schedule: &domain.UserCardFSRS{State: domain.FSRSState{Phase: state, Due: due}},
 	}
 }
 
-func cardIDs(cards []*domain.Card) []string {
+func cardIDs(cards []domain.DueCard) []string {
 	out := make([]string, len(cards))
 	for i, card := range cards {
-		out[i] = card.ID
+		out[i] = card.Card.ID
 	}
 	return out
 }
@@ -60,9 +59,9 @@ func TestOrderingPolicy_Apply_MixedCompositionSlots(t *testing.T) {
 
 	for i, c := range got {
 		if i%5 == 2 {
-			require.True(t, newSet[c.ID], "slot %d must be a new card, got %q", i, c.ID)
+			require.True(t, newSet[c.Card.ID], "slot %d must be a new card, got %q", i, c.Card.ID)
 		} else {
-			require.False(t, newSet[c.ID], "slot %d must be a review card, got %q", i, c.ID)
+			require.False(t, newSet[c.Card.ID], "slot %d must be a review card, got %q", i, c.Card.ID)
 		}
 	}
 }
@@ -122,7 +121,7 @@ func TestOrderingPolicy_Apply_EveryAcceptedRatioServesNewCardInSessionPrefix(t *
 			ordered := NewOrderingPolicy().Apply(in, ratio)
 			hasNew := false
 			for _, card := range ordered[:domain.DefaultLearnSessionSize] {
-				if newSet[card.ID] {
+				if newSet[card.Card.ID] {
 					hasNew = true
 					break
 				}
@@ -156,7 +155,7 @@ func TestOrderingPolicy_Apply_SetEquality(t *testing.T) {
 	}
 	gotPtrs := make(map[*domain.Card]struct{}, len(got))
 	for _, c := range got {
-		gotPtrs[c] = struct{}{}
+		gotPtrs[c.Card] = struct{}{}
 	}
 	require.Equal(t, wantPtrs, gotPtrs,
 		"output Card pointer set must equal input Card pointer set")
@@ -166,7 +165,7 @@ func TestOrderingPolicy_Apply_PanicsOnNilCard(t *testing.T) {
 	t.Parallel()
 
 	due := []domain.DueCard{
-		{Card: nil, Phase: domain.FSRSPhaseNew},
+		{Card: nil},
 	}
 	require.PanicsWithValue(t,
 		"domain/service: OrderingPolicy.Apply: DueCard.Card must not be nil",
@@ -422,10 +421,10 @@ func TestOrderingPolicy_Apply_PreservesRepositoryOrderWithinKind(t *testing.T) {
 	got := NewOrderingPolicy().Apply(in, domain.DefaultNewCardRatio)
 	var newIDs, reviewIDs []string
 	for _, card := range got {
-		if newSet[card.ID] {
-			newIDs = append(newIDs, card.ID)
+		if newSet[card.Card.ID] {
+			newIDs = append(newIDs, card.Card.ID)
 		} else {
-			reviewIDs = append(reviewIDs, card.ID)
+			reviewIDs = append(reviewIDs, card.Card.ID)
 		}
 	}
 	require.Equal(t, []string{"new-0", "new-1", "new-2", "new-3", "new-4"}, newIDs)

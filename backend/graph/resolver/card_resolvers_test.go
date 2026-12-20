@@ -4,16 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
 
+	"github.com/stretchr/testify/require"
+
 	"backend/graph/generated"
 	"backend/graph/resolver"
 	"backend/internal/domain"
 	"backend/internal/domain/service"
+	"backend/internal/loader"
 	"backend/internal/repository"
 	"backend/internal/usecase"
 )
@@ -218,6 +222,50 @@ func TestResolver_DeleteCards_RepoError_Internal(t *testing.T) {
 	}
 }
 
+type countingScheduleReader struct {
+	calls    atomic.Int32
+	reviewed *domain.UserCardFSRS
+}
+
+func (r *countingScheduleReader) FindByUserAndCardIDs(context.Context, string, []string) (map[string]*domain.UserCardFSRS, error) {
+	r.calls.Add(1)
+	return map[string]*domain.UserCardFSRS{r.reviewed.CardID: r.reviewed}, nil
+}
+
+func TestResolver_LearnNextDueCards_DoesNotReloadSchedules(t *testing.T) {
+	t.Parallel()
+	assertSchedulesNotReloaded(t, "learnNextDueCards")
+}
+
+func TestResolver_PracticeTodaysCards_DoesNotReloadSchedules(t *testing.T) {
+	t.Parallel()
+	assertSchedulesNotReloaded(t, "practiceTodaysCards")
+}
+
+func assertSchedulesNotReloaded(t *testing.T, field string) {
+	t.Helper()
+	created := time.Date(2026, 5, 13, 9, 0, 0, 0, time.UTC)
+	reviewed := domain.NewUserCardFSRSForNewCard("u1", "reviewed", created)
+	reviewed.State.Phase = domain.FSRSPhaseReview
+	reviewed.State.Due = created.Add(24 * time.Hour)
+	rows := []domain.DueCard{
+		{Card: &domain.Card{ID: "reviewed", CreatedAt: created}, Schedule: reviewed},
+		{Card: &domain.Card{ID: "unseen", CreatedAt: created}},
+	}
+	srv := newLearnSrv(&cardMockRepo{findDueRows: rows, findPracticeRows: rows}, &cardMockCGRepo{findResult: &domain.Cardgroup{ID: "cg1", OwnerID: "u1"}})
+	reader := &countingScheduleReader{reviewed: reviewed}
+	ctx := loader.WithContext(authedCtx("u1"), loader.NewWithUserCardFSRS(nil, nil, nil, nil, nil, reader, "u1"))
+	body := `{"query":"{ ` + field + `(cardgroupId: \"cg1\", limit: 5) { id userCardState { state due } } }"}`
+	resp := gqlRequest(t, srv, ctx, body)
+	require.NotContains(t, resp, "errors")
+	cards := resp["data"].(map[string]any)[field]
+	require.ElementsMatch(t, []any{
+		map[string]any{"id": "reviewed", "userCardState": map[string]any{"state": float64(domain.FSRSPhaseReview), "due": reviewed.State.Due.Format(time.RFC3339)}},
+		map[string]any{"id": "unseen", "userCardState": map[string]any{"state": float64(domain.FSRSPhaseNew), "due": created.Format(time.RFC3339)}},
+	}, cards)
+	require.Zero(t, reader.calls.Load(), "loader repository calls")
+}
+
 func TestResolver_LearnNextDueCards_ReturnsDueCards(t *testing.T) {
 	t.Parallel()
 
@@ -231,7 +279,7 @@ func TestResolver_LearnNextDueCards_ReturnsDueCards(t *testing.T) {
 	}
 	cardRepo := &cardMockRepo{
 		findDueRows: []domain.DueCard{
-			{Card: c1, Phase: domain.FSRSPhaseNew, Due: c1.CreatedAt},
+			{Card: c1},
 		},
 	}
 	srv := newLearnSrv(
@@ -563,8 +611,8 @@ func TestResolver_PracticeTodaysCards_ReturnsCards(t *testing.T) {
 	c2 := &domain.Card{ID: "p2", CardgroupID: domain.CardgroupID("cg1"), CardFace: domain.CardFace{Front: "practice front 2", Back: "back 2"}}
 	cardRepo := &cardMockRepo{
 		findPracticeRows: []domain.DueCard{
-			{Card: c1, Phase: domain.FSRSPhaseReview, Due: c1.CreatedAt},
-			{Card: c2, Phase: domain.FSRSPhaseReview, Due: c2.CreatedAt},
+			{Card: c1},
+			{Card: c2},
 		},
 	}
 	srv := newLearnSrv(
