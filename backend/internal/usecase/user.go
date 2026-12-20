@@ -58,7 +58,6 @@ type UserUsecase interface {
 type userUsecase struct {
 	repo   UserRepository
 	roles  UserRolesRepository
-	auth   AdminChecker
 	tx     txRunner
 	logger *slog.Logger
 }
@@ -66,11 +65,11 @@ type userUsecase struct {
 // NewUserUsecase constructs the user profile usecase. db backs the transaction
 // runner that scopes DeleteMyAccount's last-admin guard together with the
 // delete; tests that inject repository fakes may pass nil (see runInTx).
-func NewUserUsecase(db repository.Tx, repo UserRepository, roles UserRolesRepository, authSvc AdminChecker, logger *slog.Logger) UserUsecase {
+func NewUserUsecase(db repository.Tx, repo UserRepository, roles UserRolesRepository, logger *slog.Logger) UserUsecase {
 	if logger == nil {
 		panic("usecase: user: logger is required")
 	}
-	return &userUsecase{repo: repo, roles: roles, auth: authSvc, tx: newTxRunner(db), logger: logger}
+	return &userUsecase{repo: repo, roles: roles, tx: newTxRunner(db), logger: logger}
 }
 
 func (u *userUsecase) Me(ctx context.Context) (*domain.User, error) {
@@ -214,7 +213,7 @@ func (u *userUsecase) DeleteMyAccount(ctx context.Context) error {
 		return err
 	}
 
-	if u.auth == nil || u.roles == nil {
+	if u.roles == nil {
 		return eris.New("usecase: user: delete my account: admin guard deps not configured")
 	}
 	return runInTx(ctx, u.tx, func(tx repository.Tx) error {

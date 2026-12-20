@@ -67,7 +67,7 @@ func dnPtr(s string) *domain.DisplayName {
 // newServer builds a gqlgen handler.Server backed by a resolver that uses the
 // given mock repository.
 func newServer(mock *mockUserRepository) *handler.Server {
-	uc := usecase.NewUserUsecase(nil, mock, nil, nil, newDiscardLogger())
+	uc := usecase.NewUserUsecase(nil, mock, nil, newDiscardLogger())
 	r := resolver.NewResolver(uc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: r}))
 	srv.AddTransport(transport.POST{})
@@ -396,8 +396,7 @@ func TestResolver_UpdateProfile_NilVariant_ReturnsInternal(t *testing.T) {
 // admin-guard dependencies DeleteMyAccount needs. The roles repo reports the
 // caller's admin membership and the global admin count.
 func newDeleteMyAccountSrv(repo *mockUserRepository, isAdmin bool, adminCount int64) *handler.Server {
-	authSvc := auth.NewService(&mockUserRoleRepository{})
-	uc := usecase.NewUserUsecase(nil, repo, &mockRoleByUserIDRepo{isAdmin: isAdmin, adminCount: adminCount}, authSvc, newDiscardLogger())
+	uc := usecase.NewUserUsecase(nil, repo, &mockRoleByUserIDRepo{isAdmin: isAdmin, adminCount: adminCount}, newDiscardLogger())
 	r := resolver.NewResolver(uc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: r}))
 	srv.AddTransport(transport.POST{})
