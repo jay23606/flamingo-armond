@@ -1,25 +1,35 @@
 package resolver
 
 import (
-	"context"
-	"log/slog"
-
 	"github.com/rotisserie/eris"
 
 	"backend/graph/model"
 	"backend/internal/usecase"
 )
 
-func cardImportKindOrPanic(ctx context.Context, raw string) model.CardImportErrorKind {
-	k := model.CardImportErrorKind(raw)
-	if !k.IsValid() {
-		slog.ErrorContext(ctx, "card import: invalid Kind escaped to resolver - programmer bug", "raw", raw)
-		panic(eris.Errorf("card import: invalid Kind escaped to resolver: %q", raw))
+// toCardImportErrorKindModel maps the usecase classifier onto the GraphQL enum.
+func toCardImportErrorKindModel(k usecase.CardImportErrorKind) (model.CardImportErrorKind, error) {
+	switch k {
+	case usecase.CardImportErrKindHard:
+		return model.CardImportErrorKindHard, nil
+	case usecase.CardImportErrKindFrontOnly:
+		return model.CardImportErrorKindFrontOnly, nil
+	case usecase.CardImportErrKindBackOnly:
+		return model.CardImportErrorKindBackOnly, nil
+	case usecase.CardImportErrKindUnrecognized:
+		return model.CardImportErrorKindUnrecognized, nil
+	case usecase.CardImportErrKindDuplicate:
+		return model.CardImportErrorKindDuplicate, nil
+	default:
+		return "", eris.Errorf("resolver: unknown card import error kind %q", k)
 	}
-	return k
 }
 
-func toCardImportValidationResultModel(ctx context.Context, out usecase.ValidateCardImportOutcome) *model.CardImportValidationResult {
+func toCardImportValidationResultModel(out usecase.ValidateCardImportOutcome) (*model.CardImportValidationResult, error) {
+	errs, err := toCardImportErrors(out.Errors)
+	if err != nil {
+		return nil, err
+	}
 	parsed := make([]*model.ParsedCard, 0, len(out.ParsedCards))
 	for _, w := range out.ParsedCards {
 		parsed = append(parsed, &model.ParsedCard{Front: w.Front, Back: w.Back, Line: w.Line})
@@ -27,18 +37,22 @@ func toCardImportValidationResultModel(ctx context.Context, out usecase.Validate
 	return &model.CardImportValidationResult{
 		Valid:       out.Valid,
 		ParsedCards: parsed,
-		Errors:      toCardImportErrors(ctx, out.Errors),
-	}
+		Errors:      errs,
+	}, nil
 }
 
-func toCardImportErrors(ctx context.Context, errs []usecase.CardImportError) []*model.CardImportError {
+func toCardImportErrors(errs []usecase.CardImportError) ([]*model.CardImportError, error) {
 	out := make([]*model.CardImportError, 0, len(errs))
 	for _, e := range errs {
+		kind, err := toCardImportErrorKindModel(e.Kind)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, &model.CardImportError{
 			Line:    e.Line,
 			Message: e.Message,
-			Kind:    cardImportKindOrPanic(ctx, string(e.Kind)),
+			Kind:    kind,
 		})
 	}
-	return out
+	return out, nil
 }

@@ -76,7 +76,7 @@ func (h *Handler) Handle(c *echo.Context) error {
 	if err != nil {
 		return h.handleError(c, err)
 	}
-	return c.JSON(http.StatusOK, out)
+	return c.JSON(http.StatusOK, toSyncResponse(out))
 }
 
 func validBearer(authHeader, expected string) bool {

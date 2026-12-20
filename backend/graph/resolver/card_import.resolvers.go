@@ -21,10 +21,14 @@ func (r *mutationResolver) ImportCards(ctx context.Context, input model.ImportCa
 	if err != nil {
 		return nil, gqlerr.FromUsecaseError(ctx, err)
 	}
+	errs, err := toCardImportErrors(out.Errors)
+	if err != nil {
+		return nil, gqlerr.Internal(ctx, err)
+	}
 	return &model.ImportCardsPayload{
 		Inserted: int(out.Inserted),
 		Updated:  int(out.Updated),
-		Errors:   toCardImportErrors(ctx, out.Errors),
+		Errors:   errs,
 	}, nil
 }
 
@@ -34,5 +38,9 @@ func (r *queryResolver) ValidateCardImport(ctx context.Context, input model.Vali
 	if err != nil {
 		return nil, gqlerr.FromUsecaseError(ctx, err)
 	}
-	return toCardImportValidationResultModel(ctx, out), nil
+	result, err := toCardImportValidationResultModel(out)
+	if err != nil {
+		return nil, gqlerr.Internal(ctx, err)
+	}
+	return result, nil
 }

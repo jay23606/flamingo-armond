@@ -91,10 +91,14 @@ func (r *mutationResolver) AdminImportMasterCards(ctx context.Context, input mod
 	if err != nil {
 		return nil, gqlerr.FromUsecaseError(ctx, err)
 	}
+	errs, err := toCardImportErrors(out.Errors)
+	if err != nil {
+		return nil, gqlerr.Internal(ctx, err)
+	}
 	return &model.ImportCardsPayload{
 		Inserted: int(out.Inserted),
 		Updated:  int(out.Updated),
-		Errors:   toCardImportErrors(ctx, out.Errors),
+		Errors:   errs,
 	}, nil
 }
 
