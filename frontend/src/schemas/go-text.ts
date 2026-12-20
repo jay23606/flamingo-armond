@@ -16,3 +16,18 @@ export function trimLikeGo(s: string): string {
 export function toLowerLikeGo(s: string): string {
   return Array.from(s, (c) => (c === "\u0130" ? "i" : c.toLowerCase())).join("");
 }
+
+export function hasVisibleText(s: string): boolean {
+  return /[^\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(s);
+}
+
+export function isStorableText(s: string): boolean {
+  return !s.includes("\0") && !/\p{Cs}/u.test(s);
+}
+
+export function reservedNameKey(s: string): string {
+  const normalized = s
+    .normalize("NFKC")
+    .replace(/(?!\p{White_Space})[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "");
+  return toLowerLikeGo(trimLikeGo(normalized));
+}

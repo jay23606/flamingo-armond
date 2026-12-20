@@ -101,7 +101,7 @@ func TestToMasterCatalogConnectionModel_Nil(t *testing.T) {
 func TestToMasterCatalogConnectionModel_Mapping(t *testing.T) {
 	t.Parallel()
 
-	out := &usecase.MasterCatalogConnectionOutput{
+	out := &usecase.Connection[*usecase.MasterCatalogItem]{
 		Items: []*usecase.MasterCatalogItem{
 			{Cardgroup: &domain.MasterCardgroup{ID: "a", Name: domain.CardgroupName("A"), Status: domain.MasterStatusPublished}, CardCount: 1},
 			{Cardgroup: &domain.MasterCardgroup{ID: "b", Name: domain.CardgroupName("B"), Status: domain.MasterStatusPublished}, CardCount: 2},
@@ -141,7 +141,7 @@ func TestToMasterCatalogConnectionModel_Mapping(t *testing.T) {
 func TestToMasterCatalogConnectionModel_SkipsNilNode(t *testing.T) {
 	t.Parallel()
 
-	out := &usecase.MasterCatalogConnectionOutput{
+	out := &usecase.Connection[*usecase.MasterCatalogItem]{
 		Items: []*usecase.MasterCatalogItem{
 			{Cardgroup: nil, CardCount: 0},
 			{Cardgroup: &domain.MasterCardgroup{ID: "b", Name: domain.CardgroupName("B"), Status: domain.MasterStatusPublished}, CardCount: 2},

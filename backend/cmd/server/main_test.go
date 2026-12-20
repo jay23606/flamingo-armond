@@ -194,6 +194,21 @@ func TestRootEndpoint(t *testing.T) {
 	}
 }
 
+func TestRootEndpoint_Head(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t)
+
+	res, err := http.Head(ts.URL + "/")
+	if err != nil {
+		t.Fatalf("HEAD %s/: %v", ts.URL, err)
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want %d", res.StatusCode, http.StatusOK)
+	}
+}
+
 // TestBuildResolver_WiresResolverAndHandlers is a wiring smoke test: it asserts
 // buildResolver returns a non-nil resolver and ping handler, and a nil notion
 // sync handler when notion sync is disabled. It uses the testcontainer Postgres
@@ -213,7 +228,7 @@ func TestBuildResolver_WiresResolverAndHandlers(t *testing.T) {
 	adminGate := usecase.NewAdminGate(authSvc)
 
 	resolvers, pingHandler, notionSyncHandler, err := buildResolver(
-		repos, authSvc, adminGate, slog.New(slog.DiscardHandler),
+		repos, adminGate, slog.New(slog.DiscardHandler),
 		notionsync.EnvConfig{}, true /* notionSyncDisabled */, "ping-token",
 	)
 	if err != nil {
@@ -251,7 +266,7 @@ func TestBuildResolver_NotionEnabledRetryConfigError(t *testing.T) {
 	adminGate := usecase.NewAdminGate(authSvc)
 
 	resolvers, _, _, err := buildResolver(
-		repos, authSvc, adminGate, slog.New(slog.DiscardHandler),
+		repos, adminGate, slog.New(slog.DiscardHandler),
 		notionsync.EnvConfig{}, false /* notionSyncDisabled */, "ping-token",
 	)
 	if err == nil {

@@ -31,7 +31,7 @@ type CardUsecase interface {
 	Create(ctx context.Context, in CreateCardInput) (CreateCardOutcome, error)
 	Update(ctx context.Context, id string, in UpdateCardInput) (UpdateCardOutcome, error)
 	Delete(ctx context.Context, id string) error
-	ListCardsByCardgroupConnection(ctx context.Context, in CardConnectionInput) (*CardConnectionOutput, error)
+	ListCardsByCardgroupConnection(ctx context.Context, in CardConnectionInput) (*Connection[*domain.Card], error)
 	BulkDelete(ctx context.Context, ids []string) (int64, error)
 }
 
@@ -108,19 +108,6 @@ type CardConnectionInput struct {
 	// Search is optional; nil disables the filter. The usecase normalizes
 	// whitespace-only strings to nil before reaching the repository.
 	Search *string
-}
-
-// CardConnectionOutput carries raw IDs for the resolver's shared v2 encoder.
-// Ordering is fixed at id ASC; OrderKeys is empty because IDs are the keys.
-type CardConnectionOutput struct {
-	Cards      []*domain.Card
-	TotalCount int64
-	HasNext    bool
-	HasPrev    bool
-	StartCur   string
-	EndCur     string
-	Ordering   PageOrdering
-	OrderKeys  map[string]string
 }
 
 const (
@@ -240,7 +227,7 @@ func (u *cardUsecase) Delete(ctx context.Context, id string) error {
 // Relay-style forward-only (first/after) cursors.
 func (u *cardUsecase) ListCardsByCardgroupConnection(
 	ctx context.Context, in CardConnectionInput,
-) (*CardConnectionOutput, error) {
+) (*Connection[*domain.Card], error) {
 	user := auth.UserFrom(ctx)
 	if err := requireCallerSub(user); err != nil {
 		return nil, err
@@ -266,33 +253,18 @@ func (u *cardUsecase) ListCardsByCardgroupConnection(
 	// string — the repository can rely on this invariant.
 	search := normalizeSearch(in.Search)
 
-	var total int64
-	cards, hasNext, hasPrev, err := assemblePage(first, after != nil,
-		func(want int) ([]*domain.Card, error) {
-			rows, t, e := u.cardRepo.FindPageByCardgroup(
-				ctx, in.CardgroupID, after, want, search,
-			)
-			if e != nil {
-				return nil, wrapInfraErr(e, "usecase: card: list by cardgroup: find page")
-			}
-			total = t
-			return rows, nil
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	out := &CardConnectionOutput{
-		TotalCount: total,
-		HasNext:    hasNext,
-		HasPrev:    hasPrev,
-		Cards:      cards,
-		Ordering:   ordering,
-		OrderKeys:  map[string]string{},
-	}
-	out.StartCur, out.EndCur = firstLastCursor(cards, func(c *domain.Card) string { return c.ID })
-	return out, nil
+	return buildConnection(first, after != nil, connectionSpec[*domain.Card]{
+		ordering: ordering,
+		id:       func(c *domain.Card) string { return c.ID },
+	}, func(want int) ([]*domain.Card, int64, error) {
+		rows, t, e := u.cardRepo.FindPageByCardgroup(
+			ctx, in.CardgroupID, after, want, search,
+		)
+		if e != nil {
+			return nil, 0, wrapInfraErr(e, "usecase: card: list by cardgroup: find page")
+		}
+		return rows, t, nil
+	})
 }
 
 // resolveCardCursor skips FindByID because ID ordering needs no hydration.
