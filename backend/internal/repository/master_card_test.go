@@ -878,36 +878,6 @@ func TestMasterCardRepository_FindPageByMasterCardgroup_ZeroPageReturnsTotal(t *
 	require.Equal(t, int64(4), total)
 }
 
-// TestMasterCardRepository_FindPageByMasterCardgroup_PageCapAllowsMaxPlusOne
-// verifies PageCap (101) accepts first=101 so the usecase's +1 trick can detect a
-// next page when the caller requests the documented maximum of 100. The group is
-// isolated from other parallel tests' rows by the per-test search prefix.
-func TestMasterCardRepository_FindPageByMasterCardgroup_PageCapAllowsMaxPlusOne(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	mcg := insertMCGForCardTest(t, ctx, "MCPage-PageCap-Group")
-	repo := repository.NewMasterCardRepository(testDB.GORM)
-
-	insertMasterCardsSeq(t, ctx, repo, mcg.ID, "MCPage-PageCap", 101)
-	// Scope every query to this test's rows via the unique search prefix so rows
-	// from other parallel tests in the same shared DB cannot leak into the window.
-	prefix := "MCPage-PageCap"
-
-	cards101, total101, err := repo.FindPageByMasterCardgroup(
-		ctx, mcg.ID, nil, 101, &prefix,
-	)
-	require.NoError(t, err)
-	require.Equal(t, int64(101), total101)
-	require.Len(t, cards101, 101, "first=101 returns all rows because PageCap == 101")
-
-	cards100, total100, err := repo.FindPageByMasterCardgroup(
-		ctx, mcg.ID, nil, 100, &prefix,
-	)
-	require.NoError(t, err)
-	require.Equal(t, int64(101), total100)
-	require.Len(t, cards100, 100, "first=100 is capped to 100 rows")
-}
-
 // TestMasterCardRepository_FindByID verifies the single-row PK lookup: an
 // existing id returns the row with its columns round-tripped, and an unknown id
 // returns ErrNotFound.

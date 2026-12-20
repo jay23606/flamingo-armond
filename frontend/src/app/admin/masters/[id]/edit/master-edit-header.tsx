@@ -7,7 +7,7 @@ import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { AdminMasterForm, type MasterFormValues } from "@/app/admin/masters/admin-master-form";
 import { MasterStatusBadge } from "@/app/admin/masters/master-status-badge";
-import { type AuthKind, useMasterMutations } from "@/app/admin/masters/use-master-mutations";
+import { useMasterMutations } from "@/app/admin/masters/use-master-mutations";
 import { DetailPageHeader } from "@/components/nav/detail-page-header";
 import { Button } from "@/components/ui/button";
 import { ConfirmDestructiveDialog } from "@/components/ui/confirm-destructive-dialog";
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { FormSheet } from "@/components/ui/form-sheet";
 import { SplitButtonMenu } from "@/components/ui/split-button-menu";
+import type { MutationAuthKind } from "@/lib/apollo/errors";
 import { useSheetForm } from "@/lib/forms/use-sheet-form";
 import { cn } from "@/lib/utils";
 import type { AdminMasterDeck } from "./queries";
@@ -54,7 +55,7 @@ export function MasterEditHeader({ master, cardCount }: Props) {
   const emptyDraft = master.status === "DRAFT" && cardCount === 0;
 
   const showAuthToast = useCallback(
-    (kind: AuthKind) => {
+    (kind: MutationAuthKind) => {
       toast.error(kind === "forbidden" ? t("forbidden") : t("unauthenticated"));
     },
     [t],
@@ -71,8 +72,12 @@ export function MasterEditHeader({ master, cardCount }: Props) {
         case "auth":
           showAuthToast(outcome.kind);
           return;
-        default:
+        case "unexpected":
+        case "rejected":
           toast.error(t("unexpectedError"));
+          return;
+        default:
+          outcome satisfies never;
       }
     },
     [master.id, updateMaster, run, t, showAuthToast],
@@ -91,9 +96,12 @@ export function MasterEditHeader({ master, cardCount }: Props) {
           case "auth":
             showAuthToast(outcome.kind);
             return;
-          default:
+          case "unexpected":
+          case "rejected":
             toast.error(t("unexpectedError"));
             return;
+          default:
+            outcome satisfies never;
         }
       }
       const outcome = await publishMaster(master.id);
@@ -108,8 +116,12 @@ export function MasterEditHeader({ master, cardCount }: Props) {
         case "auth":
           showAuthToast(outcome.kind);
           return;
-        default:
+        case "unexpected":
+        case "rejected":
           toast.error(t("unexpectedError"));
+          return;
+        default:
+          outcome satisfies never;
       }
     } finally {
       setPublishing(false);
@@ -129,8 +141,11 @@ export function MasterEditHeader({ master, cardCount }: Props) {
         case "auth":
           showAuthToast(outcome.kind);
           return;
-        default:
+        case "rejected":
           toast.error(t("deleteMasterFailed"));
+          return;
+        default:
+          outcome satisfies never;
       }
     } finally {
       setDeleting(false);

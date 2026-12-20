@@ -10,6 +10,7 @@ import { PaginatedListScreen } from "@/components/layout/paginated-list-screen";
 import { Button } from "@/components/ui/button";
 import { FormSheet } from "@/components/ui/form-sheet";
 import { useHeaderTakeoverSearch } from "@/hooks/use-header-takeover-search";
+import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import {
   defineListConnectionConfig,
   useSearchableConnection,
@@ -38,10 +39,7 @@ export function AdminMastersClient() {
   const search = useHeaderTakeoverSearch();
   const searchQuery = search.query;
   const [createDirty, setCreateDirty] = useState(false);
-  const [createValidationError, setCreateValidationError] = useState<{
-    field: string;
-    message: string;
-  } | null>(null);
+  const [createValidationError, setCreateValidationError] = useState<ValidationError | null>(null);
   const sheet = useSheetSearchParam();
 
   const connection = useSearchableConnection(ADMIN_MASTERS_CONNECTION_CONFIG, {
@@ -68,8 +66,12 @@ export function AdminMastersClient() {
         case "auth":
           toast.error(outcome.kind === "forbidden" ? t("forbidden") : t("unauthenticated"));
           return;
-        default:
+        case "unexpected":
+        case "rejected":
           toast.error(t("unexpectedError"));
+          return;
+        default:
+          outcome satisfies never;
       }
     },
     [createMaster, router, t],

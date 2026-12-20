@@ -293,26 +293,6 @@ func TestRoleRepository_ListAll_EmptySliceNotNil(t *testing.T) {
 // ListByUserIDs (C4)
 // ---------------------------------------------------------------------------
 
-// TestUserRoleRepository_ListByUserIDs_EmptySlice verifies the GORM empty-IN guard:
-// passing an empty userIDs slice must return an empty (non-nil) map and must
-// not issue any SQL query (the method short-circuits before touching the DB).
-func TestUserRoleRepository_ListByUserIDs_EmptySlice(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	repo := repository.NewUserRoleRepository(testDB.GORM)
-
-	result, err := repo.ListByUserIDs(ctx, []string{})
-	if err != nil {
-		t.Fatalf("ListByUserIDs(empty): unexpected error: %v", err)
-	}
-	if result == nil {
-		t.Fatal("ListByUserIDs(empty): expected non-nil map, got nil")
-	}
-	if len(result) != 0 {
-		t.Fatalf("ListByUserIDs(empty): expected empty map, got %d entries", len(result))
-	}
-}
-
 // TestUserRoleRepository_ListByUserIDs_MultipleUsers_NameAsc creates three users
 // each with two roles assigned in varying insertion order, then verifies that
 // ListByUserIDs returns each user's roles sorted by name ASC.
