@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { InMemoryCache, NetworkStatus } from "@apollo/client";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -20,6 +21,7 @@ function cardsDefaultVars(cardgroupId: string): CardsByCardgroupConnectionQueryV
 }
 
 const CONFIG = defineEntityCardsConnectionConfig({
+  seedMode: "fill",
   document: CardsByCardgroupConnectionDocument,
   connectionField: "cardsByCardgroupConnection",
   defaultVars: cardsDefaultVars,
@@ -80,7 +82,63 @@ function wrapper({ children }: { children: ReactNode }) {
   );
 }
 
+const serverPage = {
+  __typename: "CardConnection" as const,
+  edges: [edge("c-1")],
+  pageInfo: seedPageInfo,
+  totalCount: 1,
+};
+
+const input = {
+  ownerId: CARDGROUP_ID,
+  searchQuery: null,
+  initialConnection: serverPage,
+  fetchMoreErrorMessage: "fetch-more-failed",
+};
+
 describe("useEntityCardsConnection", () => {
+  it("does not request the first page when the server supplied it", () => {
+    const { result } = renderHook(() => useEntityCardsConnection(CONFIG, input), {
+      wrapper: ({ children }) => <MockedProvider mocks={[]}>{children}</MockedProvider>,
+    });
+    expect(result.current.queryError).toBeUndefined();
+    expect(result.current.networkStatus).toBe(NetworkStatus.ready);
+    expect(result.current.edges).toEqual(serverPage.edges);
+  });
+
+  it("requests the first page when the server supplied none", async () => {
+    const { result } = renderHook(
+      () => useEntityCardsConnection(CONFIG, { ...input, initialConnection: null }),
+      { wrapper },
+    );
+    expect(result.current.networkStatus).toBe(NetworkStatus.loading);
+    await waitFor(() => expect(result.current.networkStatus).toBe(NetworkStatus.ready));
+    expect(result.current.edges).toEqual(serverPage.edges);
+  });
+
+  it("seeds the unfiltered list even when mounted with a search query", () => {
+    const cache = new InMemoryCache();
+    const query = CONFIG.document;
+    const variables = cardsDefaultVars(CARDGROUP_ID);
+    const search = "apple";
+    const request = { query, variables: { ...variables, search } };
+    const { result } = renderHook(
+      () => useEntityCardsConnection(CONFIG, { ...input, searchQuery: search }),
+      {
+        wrapper: ({ children }) => (
+          <MockedProvider cache={cache} mocks={[{ request, delay: Infinity }]}>
+            {children}
+          </MockedProvider>
+        ),
+      },
+    );
+    expect(cache.readQuery({ query, variables })).toEqual({
+      cardsByCardgroupConnection: serverPage,
+    });
+    expect(cache.readQuery(request)).toBeNull();
+    expect(result.current.edges).toEqual(serverPage.edges);
+  });
+
   it("renders prop-seeded edges before the query resolves and exposes queryVariables", () => {
     const { result } = renderHook(
       () =>
@@ -124,12 +182,7 @@ describe("useEntityCardsConnection", () => {
         useEntityCardsConnection(CONFIG, {
           ownerId: CARDGROUP_ID,
           searchQuery: null,
-          initialConnection: {
-            __typename: "CardConnection",
-            edges: [],
-            pageInfo: seedPageInfo,
-            totalCount: 0,
-          },
+          initialConnection: null,
           fetchMoreErrorMessage: "fetch-more-failed",
         }),
       { wrapper },

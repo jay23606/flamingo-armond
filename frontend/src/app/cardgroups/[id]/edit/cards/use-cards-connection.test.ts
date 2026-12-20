@@ -172,7 +172,7 @@ const FETCH_MORE_MSG = "Could not load more cards. Please try again.";
 type HarnessOptions = {
   mocks: ReadonlyArray<unknown>;
   cache?: InMemoryCache;
-  seedCards?: ReadonlyArray<CardLike>;
+  seedCards?: ReadonlyArray<CardLike> | null;
   seedHasNext?: boolean;
   initialSearchQuery?: string | null;
 };
@@ -199,10 +199,10 @@ function HookProbe({ props, holder }: { props: HookProps; holder: HookHolder }) 
 
 function renderUseCardsConnection(opts: HarnessOptions) {
   const seedCards = opts.seedCards ?? [CARD_1, CARD_2];
-  const seed = connection(seedCards, opts.seedHasNext ?? false);
+  const seed = opts.seedCards === null ? null : connection(seedCards, opts.seedHasNext ?? false);
 
   const cache = opts.cache ?? new InMemoryCache();
-  if (!opts.cache) {
+  if (!opts.cache && seed) {
     cache.writeQuery({
       query: CardsByCardgroupConnectionDocument,
       variables: DEFAULT_VARS,
@@ -380,13 +380,10 @@ describe("useCardsConnection", () => {
       result: { data: { cardsByCardgroupConnection: connection([CARD_1]) } },
     };
 
-    // seedCards=[] so the harness writes an empty connection to the cache and
-    // passes an initial connection with no edges to the hook. No SSR seed → Apollo fires a
-    // network fetch (networkStatus=loading), and edges.length === 0.
     const { result } = renderUseCardsConnection({
       mocks: [initialLoadMock],
       cache: coldCache,
-      seedCards: [],
+      seedCards: null,
     });
 
     // During the initial load: loading=true, edges=[] → fetchingMore=false.
@@ -418,6 +415,7 @@ describe("useCardsConnection", () => {
     const { result } = renderUseCardsConnection({
       mocks: [failingMock],
       cache,
+      seedCards: null,
     });
 
     await waitFor(() => {
