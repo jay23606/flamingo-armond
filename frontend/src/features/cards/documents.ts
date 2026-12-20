@@ -3,13 +3,11 @@ import type {
   CardsByCardgroupConnectionQuery as CardsByCardgroupConnectionQueryData,
   CardsByCardgroupConnectionQueryVariables,
 } from "@/generated/graphql";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 
 type Connection = CardsByCardgroupConnectionQueryData["cardsByCardgroupConnection"];
 export type CardEdge = Connection["edges"][number];
 export type CardConnectionPageInfo = Connection["pageInfo"];
-
-/** Default page size for the cards-by-cardgroup connection. Must stay in sync between SSR seed and client useQuery/cache reads. */
-const CARDS_PAGE_SIZE = 20;
 
 export const CardsByCardgroupConnectionQuery = graphql(`
   query CardsByCardgroupConnection(
@@ -64,7 +62,7 @@ export const CardsByCardgroupConnectionQuery = graphql(`
 export function cardsDefaultVars(cardgroupId: string): CardsByCardgroupConnectionQueryVariables {
   return {
     cardgroupId,
-    first: CARDS_PAGE_SIZE,
+    first: LIST_PAGE_SIZE,
     search: null,
   };
 }

@@ -12,8 +12,8 @@ import (
 // pattern restricts input to ASCII, byte length equals grapheme count.
 const RoleNameMax = 50
 
-// roleNamePattern allows lowercase letters, digits, underscores, and hyphens.
-var roleNamePattern = regexp.MustCompile(`^[a-z0-9_-]+$`)
+// roleNamePattern allows ASCII letters, digits, underscores, and hyphens.
+var roleNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // Role name validation sentinels. The bound-free reasons use plain errors.New so
 // errors.Is matches by identity rather than by eris's message equality; the
@@ -31,19 +31,19 @@ var (
 // The zero value (RoleName("")) is invalid; use ParseRoleName to construct.
 type RoleName string
 
-// ParseRoleName normalizes s (trim whitespace, lowercase) and validates it.
+// ParseRoleName validates the trimmed input before lowercasing it.
 // It returns ErrRoleNameRequired, ErrRoleNameTooLong, or ErrRoleNameInvalid on
 // failure, or the validated RoleName on success.
 func ParseRoleName(s string) (RoleName, error) {
-	normalized := strings.ToLower(strings.TrimSpace(s))
-	if normalized == "" {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
 		return "", ErrRoleNameRequired
 	}
-	if len(normalized) > RoleNameMax {
+	if len(trimmed) > RoleNameMax {
 		return "", ErrRoleNameTooLong
 	}
-	if !roleNamePattern.MatchString(normalized) {
+	if !roleNamePattern.MatchString(trimmed) {
 		return "", ErrRoleNameInvalid
 	}
-	return RoleName(normalized), nil
+	return RoleName(strings.ToLower(trimmed)), nil
 }

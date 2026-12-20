@@ -106,11 +106,11 @@ func (s *stubMasterCatalogUC) SeedDefaultStarters(_ context.Context) ([]*domain.
 	return s.seedOut, s.seedErr
 }
 
-func (s *stubMasterCatalogUC) MergeMaster(_ context.Context, _, _ string) (usecase.MergeMasterOutcome, error) {
+func (s *stubMasterCatalogUC) MergeMaster(_ context.Context, _ string, _ domain.CardgroupID) (usecase.MergeMasterOutcome, error) {
 	return s.mergeOut, s.mergeErr
 }
 
-func (s *stubMasterCatalogUC) PreviewMergeMaster(_ context.Context, _, _ string) (usecase.PreviewMergeOutcome, error) {
+func (s *stubMasterCatalogUC) PreviewMergeMaster(_ context.Context, _ string, _ domain.CardgroupID) (usecase.PreviewMergeOutcome, error) {
 	return s.previewOut, s.previewErr
 }
 

@@ -4,6 +4,7 @@ import type {
   AdminUserProfileFieldsFragment as AdminUserProfileFieldsData,
   AdminUsersQueryVariables,
 } from "@/generated/graphql";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 import type { AdminRoleView } from "../roles/queries";
 
 export type AdminUserRowView = Omit<AdminUserFieldsData, "__typename"> & {
@@ -14,11 +15,8 @@ export type AdminUserProfileView = Omit<AdminUserProfileFieldsData, "__typename"
   roles: AdminRoleView[];
 };
 
-/** Default page size for the admin users connection. Must stay in sync between SSR seed and client useQuery/cache reads. */
-export const ADMIN_USERS_PAGE_SIZE = 20;
-
 export const ADMIN_USERS_DEFAULT_VARS: AdminUsersQueryVariables = {
-  first: ADMIN_USERS_PAGE_SIZE,
+  first: LIST_PAGE_SIZE,
   search: null,
 };
 

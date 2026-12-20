@@ -15,12 +15,10 @@ type Props = {
   cardgroupName: string;
   initialConnection: CardsByCardgroupConnectionQuery["cardsByCardgroupConnection"] | null;
   /**
-   * Optional section header. When `undefined`, the default `<h2>Cards (n)</h2>`
-   * is rendered. Pass a `ReactNode` to replace the header, `null` to suppress
-   * it entirely, or a render function to access the live `totalCount` from
-   * Apollo cache without spinning up a second `useQuery` in the parent.
+   * Renders the section header with the live `totalCount` from the Apollo
+   * cache and the add-card and batch-import sheet openers.
    */
-  sectionHeader?: ReactNode | ((args: SectionHeaderArgs) => ReactNode);
+  sectionHeader: (args: SectionHeaderArgs) => ReactNode;
 };
 
 export function CardsClient({
@@ -53,11 +51,6 @@ export function CardsClient({
       }}
       bulkDeleteLog={{ scope: "[CardsClient]", ownerKey: "cardgroupId" }}
       sectionHeader={sectionHeader}
-      defaultHeader={({ totalCount }) => (
-        <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-muted-foreground">
-          {t("cardsCount", { count: totalCount })}
-        </h2>
-      )}
       importSheetTitle={
         // Object-first: header shows only the destination cardgroup (the high-risk
         // variable); the verb lives in the sr-only accessible name. Intentional

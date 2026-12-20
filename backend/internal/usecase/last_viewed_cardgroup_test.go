@@ -19,10 +19,10 @@ type mockPrefRepo struct {
 	gotCardgroupID string
 }
 
-func (m *mockPrefRepo) UpsertLastViewedCardgroup(_ context.Context, userID, cardgroupID string) error {
+func (m *mockPrefRepo) UpsertLastViewedCardgroup(_ context.Context, userID domain.UserID, cardgroupID domain.CardgroupID) error {
 	m.called++
-	m.gotUserID = userID
-	m.gotCardgroupID = cardgroupID
+	m.gotUserID = string(userID)
+	m.gotCardgroupID = string(cardgroupID)
 	return m.err
 }
 
