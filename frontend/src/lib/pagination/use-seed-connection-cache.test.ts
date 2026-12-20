@@ -52,7 +52,58 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const list = { query: MyCardgroupsConnectionDocument, variables: DEFAULT_VARS };
+const serverData = { myCardgroupsConnection: makeConnection() };
+const cachedData = {
+  myCardgroupsConnection: { ...makeConnection(), edges: [], totalCount: 0 },
+};
+
+function seed(cache: InMemoryCache, mode: "fill" | "replace") {
+  renderHook(
+    () =>
+      useSeedConnectionCache({
+        document: list.query,
+        variables: list.variables,
+        data: serverData,
+        mode,
+      }),
+    { wrapper: wrapperFor(cache) },
+  );
+}
+
 describe("useSeedConnectionCache", () => {
+  it("fill writes when the cache has no entry for the list", () => {
+    const cache = new InMemoryCache();
+    seed(cache, "fill");
+    expect(cache.readQuery(list)).toEqual(serverData);
+  });
+
+  it("fill leaves an existing list untouched", () => {
+    const cache = new InMemoryCache();
+    cache.writeQuery({ ...list, data: cachedData });
+    seed(cache, "fill");
+    expect(cache.readQuery(list)).toEqual(cachedData);
+  });
+
+  it("fill leaves a list whose node was evicted untouched", () => {
+    const cache = new InMemoryCache();
+    cache.writeQuery({ ...list, data: serverData });
+    expect(cache.evict({ id: "Cardgroup:cg-1" })).toBe(true);
+    expect(cache.readQuery(list)).toBeNull();
+    const partial = { ...list, returnPartialData: true };
+    const before = cache.readQuery(partial);
+    expect(before?.myCardgroupsConnection).toBeDefined();
+    seed(cache, "fill");
+    expect(cache.readQuery(partial)).toEqual(before);
+  });
+
+  it("replace overwrites an existing list", () => {
+    const cache = new InMemoryCache();
+    cache.writeQuery({ ...list, data: cachedData });
+    seed(cache, "replace");
+    expect(cache.readQuery(list)).toEqual(serverData);
+  });
+
   it("seeds the connection into the cache once", () => {
     const cache = new InMemoryCache();
     const writeSpy = vi.spyOn(cache, "writeQuery");

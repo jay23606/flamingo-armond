@@ -10,6 +10,7 @@ import {
   type UseConnectionPaginationResult,
   useConnectionPagination,
 } from "@/lib/pagination/use-connection-pagination";
+import { useSeedConnectionCache } from "@/lib/pagination/use-seed-connection-cache";
 
 /**
  * Query variables every cards connection shares: the forward cursor and the
@@ -45,6 +46,14 @@ export interface EntityCardsConnectionConfig<
   defaultVars: (ownerId: string) => TVars;
   /** Log prefix for the structured `fetchMore failed` warn, e.g. `"[cards-client]"`. */
   logScope: string;
+  /**
+   * How the RSC-fetched first page enters the cache on mount.
+   * - "replace": always overwrite the cached unfiltered list.
+   * - "fill": write only when the cache holds nothing for that list.
+   * Edit screens use "fill" to preserve cached additions and deletions when
+   * back navigation supplies a stale server page.
+   */
+  seedMode: "replace" | "fill";
 }
 
 /**
@@ -132,6 +141,13 @@ export function useEntityCardsConnection<
     () => makeMergeConnection<TData>(connectionField),
     [connectionField],
   );
+
+  useSeedConnectionCache({
+    document,
+    variables: defaultVars(ownerId),
+    data: { [connectionField]: initialConnection },
+    mode: config.seedMode,
+  });
 
   return useConnectionPagination<TData, TVars, TEdge, TPageInfo & PageInfoLike>({
     document,
