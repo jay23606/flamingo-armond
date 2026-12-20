@@ -64,8 +64,7 @@ func AuthMiddleware(kf keyfunc.Keyfunc, cfg Config) (echo.MiddlewareFunc, error)
 			}
 
 			u := &AuthUser{
-				Sub:   claims.Subject,
-				Email: claims.Email,
+				Sub: claims.Subject,
 			}
 			r := c.Request()
 			c.SetRequest(r.WithContext(withUser(r.Context(), u)))

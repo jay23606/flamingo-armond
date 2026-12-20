@@ -4,8 +4,7 @@ package auth
 import "context"
 
 type AuthUser struct {
-	Sub   string
-	Email string
+	Sub string
 }
 
 type contextKey struct{}

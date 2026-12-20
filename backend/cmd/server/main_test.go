@@ -228,7 +228,7 @@ func TestBuildResolver_WiresResolverAndHandlers(t *testing.T) {
 	adminGate := usecase.NewAdminGate(authSvc)
 
 	resolvers, pingHandler, notionSyncHandler, err := buildResolver(
-		repos, authSvc, adminGate, slog.New(slog.DiscardHandler),
+		repos, adminGate, slog.New(slog.DiscardHandler),
 		notionsync.EnvConfig{}, true /* notionSyncDisabled */, "ping-token",
 	)
 	if err != nil {
@@ -266,7 +266,7 @@ func TestBuildResolver_NotionEnabledRetryConfigError(t *testing.T) {
 	adminGate := usecase.NewAdminGate(authSvc)
 
 	resolvers, _, _, err := buildResolver(
-		repos, authSvc, adminGate, slog.New(slog.DiscardHandler),
+		repos, adminGate, slog.New(slog.DiscardHandler),
 		notionsync.EnvConfig{}, false /* notionSyncDisabled */, "ping-token",
 	)
 	if err == nil {
