@@ -17,8 +17,9 @@ import { renderWithIntl } from "@/test/render-with-intl";
 // gesture row also drops the @react-spring / @use-gesture dependency (canonical
 // gesture coverage lives in swipeable-row.test.tsx).
 let cardRowRenders = 0;
+const closedRows = vi.fn();
 vi.mock("@/components/cardgroups/swipeable-row", async () => {
-  const { forwardRef } = await import("react");
+  const { forwardRef, useImperativeHandle, useRef } = await import("react");
   return {
     SwipeableRow: forwardRef(function SwipeableRowMock(
       {
@@ -29,15 +30,27 @@ vi.mock("@/components/cardgroups/swipeable-row", async () => {
         disabled?: boolean;
         ariaLabel: string | null;
       },
-      _ref: React.Ref<{ close(): void }>,
+      ref: React.Ref<{ close(): void }>,
     ) {
       cardRowRenders += 1;
-      return <div data-testid="swipeable-row-mock">{children}</div>;
+      const rowRef = useRef<HTMLDivElement>(null);
+      useImperativeHandle(ref, () => ({
+        close: () => closedRows(rowRef.current?.textContent),
+      }));
+      return (
+        <div ref={rowRef} data-testid="swipeable-row-mock">
+          {children}
+        </div>
+      );
     }),
   };
 });
 
 import { CardListScreen, type CardListScreenProps } from "./card-list-screen";
+
+beforeEach(() => {
+  closedRows.mockClear();
+});
 
 type Edge = { cursor: string; node: { id: string; front: string; back: string } };
 
@@ -161,6 +174,18 @@ describe("<CardListScreen> row memoization", () => {
     const before = cardRowRenders;
     fireEvent.click(screen.getByTestId("card-select-c-1"));
     expect(cardRowRenders).toBe(before + 1);
+  });
+});
+
+describe("<CardListScreen> swipe-open rows", () => {
+  it("closes every other row when a row is tapped for editing", () => {
+    renderWithIntl(<Harness edges={makeEdges(3)} />);
+
+    fireEvent.click(screen.getByTestId("card-edit-target-c-1"));
+
+    expect(closedRows).toHaveBeenCalledTimes(2);
+    expect(closedRows).toHaveBeenCalledWith(expect.stringContaining("Front 0"));
+    expect(closedRows).toHaveBeenCalledWith(expect.stringContaining("Front 2"));
   });
 });
 
