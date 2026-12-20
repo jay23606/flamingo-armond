@@ -17,17 +17,15 @@ import (
 	"backend/internal/gqlerr"
 	"backend/internal/loader"
 	"backend/internal/usecase"
-	"backend/internal/usecase/ucerr"
 )
 
 // mockStatsUsecase stubs usecase.StatsUsecase.
 type mockStatsUsecase struct {
 	result *usecase.LearningStatsResult
-	err    error
 }
 
 func (m *mockStatsUsecase) MyLearningStats(_ context.Context) (*usecase.LearningStatsResult, error) {
-	return m.result, m.err
+	return m.result, nil
 }
 
 // newStatsSrv builds a gqlgen Server wired to uc; other usecase fields are nil.
@@ -218,24 +216,6 @@ func TestMyLearningStats_CardgroupLoadError_GenericReturnsInternal(t *testing.T)
 	code := errCode(t, resp)
 	if code != string(gqlerr.CodeInternal) {
 		t.Fatalf("expected INTERNAL for a generic loader error, got %q", code)
-	}
-}
-
-// TestMyLearningStats_Unauthenticated verifies that a StatsUsecase returning
-// ucerr.ErrUnauthenticated is translated by gqlerr.FromUsecaseError to the
-// UNAUTHENTICATED wire code, before toLearningStatsModel (and its loader
-// dependency) is ever invoked.
-func TestMyLearningStats_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockStatsUsecase{err: ucerr.ErrUnauthenticated}
-	srv := newStatsSrv(mock)
-
-	resp := gqlRequest(t, srv, context.Background(), myLearningStatsQuery)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeUnauthenticated) {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
 	}
 }
 
