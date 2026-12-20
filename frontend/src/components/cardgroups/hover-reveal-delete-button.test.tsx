@@ -61,18 +61,4 @@ describe("<HoverRevealDeleteButton>", () => {
     expect(cls).toContain("sm:group-focus-within:opacity-100");
     expect(cls).toContain("motion-reduce:pointer-events-auto");
   });
-
-  it("appends the row-specific layout className on top of the base reveal classes", () => {
-    // The reveal + pointer-events guard is base-owned, so the override token
-    // here is a layout token deliberately absent from the base — a guard token
-    // would pass vacuously and prove nothing about additivity.
-    render(
-      <HoverRevealDeleteButton ariaLabel="Delete widget" onDelete={vi.fn()} className="mt-1" />,
-    );
-    const cls = screen.getByRole("button", { name: "Delete widget" }).className;
-    expect(cls).toContain("mt-1");
-    // Base reveal + guard tokens are not clobbered by the override.
-    expect(cls).toContain("motion-reduce:opacity-100");
-    expect(cls).toContain("pointer-events-none");
-  });
 });

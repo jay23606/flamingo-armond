@@ -1,10 +1,8 @@
 import { graphql } from "@/generated";
 import type { MyCardgroupsConnectionQueryVariables } from "@/generated/graphql";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 
 // Cardgroup queries
-
-/** Shared page size for myCardgroupsConnection — SSR seed and client must use the same value. */
-export const CARDGROUPS_PAGE_SIZE = 20;
 
 /**
  * Default variables for {@link MyCardgroupsConnectionDocument}. Every read
@@ -15,7 +13,7 @@ export const CARDGROUPS_PAGE_SIZE = 20;
  * and makes SSR seeds dead code.
  */
 export const CARDGROUPS_DEFAULT_VARS: MyCardgroupsConnectionQueryVariables = {
-  first: CARDGROUPS_PAGE_SIZE,
+  first: LIST_PAGE_SIZE,
   search: null,
 };
 

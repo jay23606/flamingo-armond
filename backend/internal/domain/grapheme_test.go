@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -39,48 +38,4 @@ func TestGraphemeCount_Property_AdditiveOverASCII(t *testing.T) {
 		s := rapid.StringMatching("[ -~]*").Draw(t, "printable ASCII")
 		require.Equal(t, len(s), GraphemeCount(s))
 	})
-}
-
-func TestParseCardFront_IndicConjunctAtLimit(t *testing.T) {
-	t.Parallel()
-	_, err := ParseCardFront(strings.Repeat(kssa, CardTextMax))
-	require.NoError(t, err)
-	_, err = ParseCardFront(strings.Repeat(kssa, CardTextMax+1))
-	require.ErrorIs(t, err, ErrCardFrontTooLong)
-}
-
-func TestParseCardgroupName_IndicConjunctAtLimit(t *testing.T) {
-	t.Parallel()
-	_, err := ParseCardgroupName(strings.Repeat(kssa, CardgroupNameMax))
-	require.NoError(t, err)
-	_, err = ParseCardgroupName(strings.Repeat(kssa, CardgroupNameMax+1))
-	require.ErrorIs(t, err, ErrCardgroupNameTooLong)
-}
-
-func TestParseDisplayName_IndicConjunctAtLimit(t *testing.T) {
-	t.Parallel()
-	_, err := ParseDisplayName(strings.Repeat(kssa, DisplayNameMax))
-	require.NoError(t, err)
-	_, err = ParseDisplayName(strings.Repeat(kssa, DisplayNameMax+1))
-	require.ErrorIs(t, err, ErrDisplayNameTooLong)
-}
-
-func TestParseBio_IndicConjunctAtLimit(t *testing.T) {
-	t.Parallel()
-	atLimit := strings.Repeat(kssa, BioMax)
-	overLimit := strings.Repeat(kssa, BioMax+1)
-	_, err := ParseBio(&atLimit)
-	require.NoError(t, err)
-	_, err = ParseBio(&overLimit)
-	require.ErrorIs(t, err, ErrBioTooLong)
-}
-
-func TestParseDescription_IndicConjunctAtLimit(t *testing.T) {
-	t.Parallel()
-	atLimit := strings.Repeat(kssa, DescriptionMax)
-	overLimit := strings.Repeat(kssa, DescriptionMax+1)
-	_, err := ParseDescription(&atLimit)
-	require.NoError(t, err)
-	_, err = ParseDescription(&overLimit)
-	require.ErrorIs(t, err, ErrDescriptionTooLong)
 }

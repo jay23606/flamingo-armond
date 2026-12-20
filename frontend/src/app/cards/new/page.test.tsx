@@ -57,6 +57,8 @@ import { redirect } from "next/navigation";
 import { CardsNewSkeleton } from "@/app/cards/new/_components/cards-new-skeleton";
 import CardsNewPage, { CardsNewContent } from "@/app/cards/new/page";
 import { gqlFetch } from "@/lib/apollo/server";
+import { PICKER_PAGE_SIZE } from "@/lib/pagination/page-size";
+import { CardsNewBootstrapQuery } from "./queries";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -227,6 +229,10 @@ describe("CardsNewPage — cardgroup resolution", () => {
     );
 
     const jsx = await CardsNewContent({ cardgroupParam: "cg-2" });
+    expect(gqlFetch).toHaveBeenCalledWith(CardsNewBootstrapQuery, {
+      variables: { first: PICKER_PAGE_SIZE },
+      revalidate: 0,
+    });
     const props = (
       jsx as {
         props: {

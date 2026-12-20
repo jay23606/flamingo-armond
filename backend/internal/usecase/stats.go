@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"time"
 
 	"github.com/rotisserie/eris"
 
@@ -40,7 +39,7 @@ type statsFSRSRepo interface {
 // statsSwipeRepo is the narrow slice of the swipe-record repository the stats
 // aggregate needs to compute the diagnostic performance snapshots.
 type statsSwipeRepo interface {
-	ListByUserSince(ctx context.Context, userID string, since time.Time) ([]*domain.SwipeRecord, error)
+	TallyReviewsByUser(ctx context.Context, userID string, window domain.ReviewTallyWindow) ([]domain.ReviewTally, error)
 }
 
 // statsCardgroupRepo is the narrow slice of the cardgroup repository the stats
@@ -112,9 +111,10 @@ func (u *statsUsecase) MyLearningStats(ctx context.Context) (*LearningStatsResul
 	// statsWindowDays calendar read (so studyStreak reflects real days, not a
 	// swipe count) plus the struggling-card ranking from the loaded FSRS rows.
 	now := u.clock.Now().UTC()
-	swipes, err := u.swipeRepo.ListByUserSince(ctx, caller.Sub, now.AddDate(0, 0, -statsWindowDays))
+	window := service.NewReviewTallyWindow(now, statsWindowDays)
+	tallies, err := u.swipeRepo.TallyReviewsByUser(ctx, caller.Sub, window)
 	if err != nil {
-		return nil, eris.Wrap(err, "usecase: stats: list swipes since")
+		return nil, eris.Wrap(err, "usecase: stats: tally reviews")
 	}
 
 	// Cheap ownership existence check: count > 0 means the caller owns at least
@@ -124,7 +124,7 @@ func (u *statsUsecase) MyLearningStats(ctx context.Context) (*LearningStatsResul
 		return nil, eris.Wrap(err, "usecase: stats: count cardgroups by owner")
 	}
 
-	windows := service.ComputeWindowedMetrics(swipeRecordsByValue(swipes), now)
+	windows := service.ComputeWindowedMetrics(tallies, now)
 	windows.Days365 = capStreak(windows.Days365)
 	windows.Days30 = capStreak(windows.Days30)
 	windows.Days7 = capStreak(windows.Days7)
@@ -148,14 +148,4 @@ func capStreak(m service.PerformanceMetrics) service.PerformanceMetrics {
 		m.StudyStreak = statsWindowDays
 	}
 	return m
-}
-
-func swipeRecordsByValue(swipes []*domain.SwipeRecord) []domain.SwipeRecord {
-	out := make([]domain.SwipeRecord, 0, len(swipes))
-	for _, swipe := range swipes {
-		if swipe != nil {
-			out = append(out, *swipe)
-		}
-	}
-	return out
 }

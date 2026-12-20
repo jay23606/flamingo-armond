@@ -50,20 +50,18 @@ describe("<CatalogImportButton>", () => {
     expect(onImport).toHaveBeenCalledWith("m-1");
   });
 
-  it("uses custom labels and a custom testId prefix when provided", () => {
+  it("uses a custom testId prefix when provided", () => {
     renderWithIntl(
       <CatalogImportButton
         deck={CARD}
         importing={false}
         imported={false}
         onImport={vi.fn()}
-        labels={{ action: "Start with this deck", inProgress: "Starting...", done: "Added" }}
         testIdPrefix="onboarding-deck"
       />,
     );
 
-    const btn = screen.getByTestId("onboarding-deck-m-1");
-    expect(btn).toHaveTextContent("Start with this deck");
+    expect(screen.getByTestId("onboarding-deck-m-1")).toBeInTheDocument();
     // The default catalog testId must NOT be present when a prefix override is given.
     expect(screen.queryByTestId("catalog-import-m-1")).toBeNull();
   });

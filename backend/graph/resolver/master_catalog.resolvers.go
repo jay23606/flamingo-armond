@@ -7,6 +7,7 @@ package resolver
 
 import (
 	"backend/graph/model"
+	"backend/internal/domain"
 	"backend/internal/gqlerr"
 	"backend/internal/usecase"
 	"context"
@@ -162,7 +163,7 @@ func (r *mutationResolver) SeedDefaultStarterCardgroups(ctx context.Context) (*m
 // Destination cardgroup auth failures (unknown → BAD_USER_INPUT, foreign →
 // UNAUTHENTICATED) travel the error return via FromUsecaseError.
 func (r *mutationResolver) MergeMasterCardgroup(ctx context.Context, input model.MergeMasterCardgroupInput) (model.MergeMasterCardgroupResult, error) {
-	outcome, err := r.MasterCatalogUC.MergeMaster(ctx, input.MasterCardgroupID, input.CardgroupID)
+	outcome, err := r.MasterCatalogUC.MergeMaster(ctx, input.MasterCardgroupID, domain.CardgroupID(input.CardgroupID))
 	if err != nil {
 		return nil, gqlerr.FromUsecaseError(ctx, err)
 	}
@@ -214,7 +215,7 @@ func (r *queryResolver) AdminMasters(ctx context.Context, first *int, after *str
 // (unknown → BAD_USER_INPUT, foreign → UNAUTHENTICATED) travel the error return via
 // FromUsecaseError.
 func (r *queryResolver) MergeMasterCardgroupPreview(ctx context.Context, input model.MergeMasterCardgroupInput) (model.MergeMasterCardgroupPreviewResult, error) {
-	outcome, err := r.MasterCatalogUC.PreviewMergeMaster(ctx, input.MasterCardgroupID, input.CardgroupID)
+	outcome, err := r.MasterCatalogUC.PreviewMergeMaster(ctx, input.MasterCardgroupID, domain.CardgroupID(input.CardgroupID))
 	if err != nil {
 		return nil, gqlerr.FromUsecaseError(ctx, err)
 	}
