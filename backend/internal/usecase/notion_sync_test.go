@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"backend/internal/domain"
@@ -39,11 +41,13 @@ type mockMasterCardgroupRepo struct {
 	err   error
 	calls int
 	name  string
+	now   time.Time
 }
 
-func (m *mockMasterCardgroupRepo) EnsureByName(_ context.Context, name string) (*domain.MasterCardgroup, error) {
+func (m *mockMasterCardgroupRepo) EnsureByName(_ context.Context, name string, now time.Time) (*domain.MasterCardgroup, error) {
 	m.calls++
 	m.name = name
+	m.now = now
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -98,6 +102,34 @@ func (m *mockMasterCardRepo) DeleteByMasterCardgroupAndFrontsTx(_ context.Contex
 		return m.deleteAffected, nil
 	}
 	return int64(len(fronts)), nil
+}
+
+func TestMasterNotionSyncUsecase_UsesOneInstant(t *testing.T) {
+	t.Parallel()
+	fetcher := &stubNotionFetcher{pages: []notion.Page{
+		{ID: "page-1", Text: "apple " + uniqueBack(1) + "\nbanana " + uniqueBack(2) + "\n"},
+	}}
+	cardgroups := &mockMasterCardgroupRepo{}
+	cards := &mockMasterCardRepo{upsertResult: repository.UpsertManyTxResult{Inserted: 2}}
+	tx, _ := dictTxRunner()
+	uc := newMasterNotionSyncUsecaseWithTx(fetcher, cardgroups, cards, tx, newTestLogger())
+	now := time.Date(2024, 1, 2, 3, 4, 5, 0, time.FixedZone("UTC+9", 9*60*60))
+	clock := &advancingClock{fixedClock{now: now}}
+	uc.clock = clock
+
+	out, err := uc.Sync(context.Background(), SyncToMasterInput{
+		PageIDs:             []string{"page-1"},
+		MasterCardgroupName: "English",
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), out.Inserted)
+	require.Equal(t, 1, cardgroups.calls)
+	require.Equal(t, now.UTC(), cardgroups.now)
+	require.Len(t, cards.upserted, 2)
+	for _, card := range cards.upserted {
+		require.Equal(t, now.UTC(), card.CreatedAt)
+	}
+	require.Equal(t, now.Add(time.Second), clock.now)
 }
 
 func TestMasterNotionSyncUsecase_DiffMerge(t *testing.T) {
