@@ -11,7 +11,11 @@ import { Button } from "@/components/ui/button";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { FormSheet, useFormSheetClose } from "@/components/ui/form-sheet";
 import { useFragment } from "@/generated/fragment-masking";
-import { classifyMutationAuthError, getBackendErrorBanner } from "@/lib/apollo/errors";
+import {
+  classifyMutationAuthError,
+  getBackendErrorBanner,
+  type MutationAuthKind,
+} from "@/lib/apollo/errors";
 import { liftGraphQLCodes } from "@/lib/apollo/graphql-errors";
 import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import { isSystemRoleName } from "@/lib/auth/roles";
@@ -20,19 +24,19 @@ import { useSheetEditTarget } from "@/lib/url/use-sheet-edit-target";
 import { useSheetSearchParam } from "@/lib/url/use-sheet-search-param";
 import { AdminRoleFieldsFragment } from "../users/queries";
 import { AdminRoleQuery, type AdminRoleView } from "./queries";
-import { type AuthKind, useRoleMutations } from "./use-role-mutations";
+import { useRoleMutations } from "./use-role-mutations";
 
 /** Collapsed create-sheet banner state — one of the typed outcomes the hook returns. */
 type CreateError =
-  | { kind: "validation"; field: string; message: string }
-  | { kind: "auth"; authError: AuthKind }
+  | ({ kind: "validation" } & ValidationError)
+  | { kind: "auth"; authError: MutationAuthKind }
   | { kind: "unexpected" };
 
 /** Collapsed edit-sheet banner state — one of the typed outcomes the hook returns. */
 type EditError =
-  | { kind: "validation"; field: string; message: string }
+  | ({ kind: "validation" } & ValidationError)
   | { kind: "systemRole"; message: string }
-  | { kind: "auth"; authError: AuthKind }
+  | { kind: "auth"; authError: MutationAuthKind }
   | { kind: "unexpected" };
 
 type Props = { initialRoles: AdminRoleView[] };
@@ -320,9 +324,11 @@ export function AdminRolesClient({ initialRoles }: Props) {
       case "unexpected":
         setCreateError({ kind: "unexpected" });
         return;
-      default:
-        // "rejected" — classifyAndLogAuthOutcome already emitted a scoped warn.
+      case "rejected":
+        // classifyAndLogAuthOutcome already emitted a scoped warn.
         return;
+      default:
+        outcome satisfies never;
     }
   }
 
@@ -349,9 +355,11 @@ export function AdminRolesClient({ initialRoles }: Props) {
       case "unexpected":
         setEditError({ kind: "unexpected" });
         return;
-      default:
-        // "rejected" — classifyAndLogAuthOutcome already emitted a scoped warn.
+      case "rejected":
+        // classifyAndLogAuthOutcome already emitted a scoped warn.
         return;
+      default:
+        outcome satisfies never;
     }
   }
 
