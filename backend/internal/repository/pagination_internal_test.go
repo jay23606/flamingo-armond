@@ -47,12 +47,12 @@ func TestCursorSpec_IDDirection(t *testing.T) {
 
 func TestOrderClause_Card(t *testing.T) {
 	t.Parallel()
-	require.Equal(t, "cards.id ASC", orderClause())
+	require.Equal(t, "cards.id ASC", buildOrderClause(cardCursorSpec(), CardPageOrder.Direction))
 }
 
 func TestCursorWhere_Card(t *testing.T) {
 	t.Parallel()
-	clause, args, err := cursorWhere(&CardCursor{ID: "cid"})
+	clause, args, err := buildCursorWhere(cardCursorSpec(), CardPageOrder.Direction, "cid")
 	require.NoError(t, err)
 	require.Equal(t, "cards.id > ?", clause)
 	require.Equal(t, []any{"cid"}, args)
@@ -60,7 +60,7 @@ func TestCursorWhere_Card(t *testing.T) {
 
 func TestOrderClause_Cardgroup(t *testing.T) {
 	t.Parallel()
-	require.Equal(t, "updated_at DESC, id DESC", cardgroupOrderClause())
+	require.Equal(t, "updated_at DESC, id DESC", buildOrderClause(cardgroupCursorSpec(nil), CardgroupPageOrder.Direction))
 }
 
 func TestCursorWhere_Cardgroup(t *testing.T) {
@@ -69,54 +69,54 @@ func TestCursorWhere_Cardgroup(t *testing.T) {
 	cur := &CardgroupCursor{ID: "gid", UpdatedAt: ptrTime(ua)}
 
 	// The tuple form is unaliased on the id tie-break.
-	clause, args, err := cardgroupCursorWhere(cur)
+	clause, args, err := buildCursorWhere(cardgroupCursorSpec(cur), CardgroupPageOrder.Direction, cur.ID)
 	require.NoError(t, err)
 	require.Equal(t, "(updated_at < ? OR (updated_at = ? AND id < ?))", clause)
 	require.Equal(t, []any{ua, ua, "gid"}, args)
 
-	_, _, err = cardgroupCursorWhere(&CardgroupCursor{ID: "gid"})
+	_, _, err = buildCursorWhere(cardgroupCursorSpec(&CardgroupCursor{}), CardgroupPageOrder.Direction, "gid")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "repository: cardgroup: cursor missing")
 }
 
 func TestOrderClause_MasterCard(t *testing.T) {
 	t.Parallel()
-	require.Equal(t, "master_cards.position ASC, master_cards.id ASC", masterCardOrderClause())
+	require.Equal(t, "master_cards.position ASC, master_cards.id ASC", buildOrderClause(masterCardCursorSpec(nil), MasterCardPageOrder.Direction))
 }
 
 func TestCursorWhere_MasterCard(t *testing.T) {
 	t.Parallel()
 	cur := &MasterCardCursor{ID: "mid", Position: ptrInt(7)}
 
-	clause, args, err := masterCardCursorWhere(cur)
+	clause, args, err := buildCursorWhere(masterCardCursorSpec(cur), MasterCardPageOrder.Direction, cur.ID)
 	require.NoError(t, err)
 	require.Equal(t,
 		"(master_cards.position > ? OR (master_cards.position = ? AND master_cards.id > ?))",
 		clause)
 	require.Equal(t, []any{7, 7, "mid"}, args)
 
-	_, _, err = masterCardCursorWhere(&MasterCardCursor{ID: "mid"})
+	_, _, err = buildCursorWhere(masterCardCursorSpec(&MasterCardCursor{}), MasterCardPageOrder.Direction, "mid")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "repository: master card: cursor missing")
 }
 
 func TestOrderClause_MasterCatalog(t *testing.T) {
 	t.Parallel()
-	require.Equal(t, "mcg.sort_order ASC, mcg.id ASC", masterCatalogOrderClause())
+	require.Equal(t, "mcg.sort_order ASC, mcg.id ASC", buildOrderClause(masterCatalogCursorSpec(nil), MasterCatalogPageOrder.Direction))
 }
 
 func TestCursorWhere_MasterCatalog(t *testing.T) {
 	t.Parallel()
 	cur := &MasterCatalogCursor{ID: "cgid", SortOrder: ptrInt(3)}
 
-	clause, args, err := masterCatalogCursorWhere(cur)
+	clause, args, err := buildCursorWhere(masterCatalogCursorSpec(cur), MasterCatalogPageOrder.Direction, cur.ID)
 	require.NoError(t, err)
 	require.Equal(t,
 		"(mcg.sort_order > ? OR (mcg.sort_order = ? AND mcg.id > ?))",
 		clause)
 	require.Equal(t, []any{3, 3, "cgid"}, args)
 
-	_, _, err = masterCatalogCursorWhere(&MasterCatalogCursor{ID: "cgid"})
+	_, _, err = buildCursorWhere(masterCatalogCursorSpec(&MasterCatalogCursor{}), MasterCatalogPageOrder.Direction, "cgid")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "repository: master cardgroup: cursor missing")
 }

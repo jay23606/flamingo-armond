@@ -5,7 +5,12 @@ package domain
 // The zero value (CardgroupName("")) is invalid; use ParseCardgroupName to construct.
 type CardgroupName string
 
-var cardgroupNameRule = textRule{max: CardgroupNameMax, required: ErrCardgroupNameRequired, tooLong: ErrCardgroupNameTooLong}
+var cardgroupNameRule = textRule{
+	max:              CardgroupNameMax,
+	required:         ErrCardgroupNameRequired,
+	tooLong:          ErrCardgroupNameTooLong,
+	invalidCharacter: ErrCardgroupNameInvalidCharacter,
+}
 
 // ParseCardgroupName trims surrounding whitespace from s, counts grapheme
 // clusters, and returns a validated CardgroupName or a sentinel error.
