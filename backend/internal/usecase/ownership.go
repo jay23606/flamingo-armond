@@ -24,12 +24,11 @@ type CardgroupOwnershipFinder interface {
 // callers pass a validation error when id originates from untrusted input and
 // ucerr.ErrUnauthenticated when a missing row signals an authorization or
 // consistency issue. context.Canceled / context.DeadlineExceeded pass through
-// unwrapped so the resolver can route them to Cancelled via errors.Is; any other
-// infrastructure error is wrapped as INTERNAL. A found-but-foreign row always
-// returns ucerr.ErrUnauthenticated; when the caller passes ucerr.ErrUnauthenticated
-// as notFoundErr, missing and found-but-foreign collapse to one indistinguishable
-// outcome so a stale id cannot be used as an existence oracle over another user's
-// cardgroups.
+// unchanged; any other infrastructure error is wrapped as INTERNAL. A
+// found-but-foreign row always returns ucerr.ErrUnauthenticated; when the caller
+// passes ucerr.ErrUnauthenticated as notFoundErr, missing and found-but-foreign
+// collapse to one indistinguishable outcome so a stale id cannot be used as an
+// existence oracle over another user's cardgroups.
 func findOwnedCardgroup(
 	ctx context.Context,
 	repo CardgroupOwnershipFinder,

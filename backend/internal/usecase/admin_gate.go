@@ -45,7 +45,7 @@ func NewAdminGate(checker AdminChecker) *AdminGate {
 //     or empty Sub), or pass-through if IsAdmin itself returns it
 //     (defensive; current auth.Service.IsAdmin does not).
 //   - context.Canceled / context.DeadlineExceeded — propagated from the
-//     IsAdmin call, unwrapped (so the resolver matches via errors.Is).
+//     IsAdmin call, unwrapped (unchanged, per the error-wrapping rules).
 //   - *ucerr.ForbiddenError — pass-through if IsAdmin returns it
 //     (defensive); also returned directly with "admin only" when the
 //     check completes and the bearer is not an admin.
@@ -56,9 +56,9 @@ func NewAdminGate(checker AdminChecker) *AdminGate {
 //     admin"); an empty prefix produces a malformed error_chain entry.
 //   - nil — the bearer is an admin; callerID == caller.Sub.
 //
-// Sentinels and typed errors that propagate from IsAdmin are returned
-// without applying callerPrefix — the resolver layer matches them via
-// errors.Is / errors.AsType and an additional wrap would defeat that.
+// Authentication, authorization, cancellation and deadline errors from IsAdmin
+// are returned unchanged to preserve their identity and avoid redundant context.
+// errors.Is and errors.AsType also match through an eris wrap.
 func (g *AdminGate) Require(ctx context.Context, callerPrefix string) (callerID string, err error) {
 	caller := auth.UserFrom(ctx)
 	if err := requireCallerSub(caller); err != nil {
