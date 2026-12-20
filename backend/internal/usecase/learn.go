@@ -61,14 +61,6 @@ type learnUsecase struct {
 	maxLimit      int
 }
 
-type Clock interface {
-	Now() time.Time
-}
-
-type systemClock struct{}
-
-func (systemClock) Now() time.Time { return time.Now() }
-
 func NewLearnUsecase(
 	cardRepo CardRepoForLearn,
 	cardgroupRepo CardgroupRepoForLearn,

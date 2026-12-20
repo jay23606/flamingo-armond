@@ -138,19 +138,25 @@ func TestMasterCardgroupRepository_EnsureByName_Idempotent(t *testing.T) {
 
 	name := "Ensure Idempotent " + uuid.NewString()
 
-	first, err := repo.EnsureByName(ctx, name)
+	now := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
+	first, err := repo.EnsureByName(ctx, name, now)
 	require.NoError(t, err)
 	require.NotEmpty(t, first.ID)
 	require.Equal(t, name, first.Name.String())
+	require.True(t, now.Equal(first.CreatedAt), "first call must use the supplied creation time")
 	// The create branch builds its row in-place, so the only source of
 	// updated_at is the RETURNING clause; dropping it leaves the zero time here.
 	require.False(t, first.UpdatedAt.IsZero(),
 		"EnsureByName must return the database-assigned updated_at")
 
 	// Call again with the SAME name — must return same ID, no duplicate row.
-	second, err := repo.EnsureByName(ctx, name)
+	second, err := repo.EnsureByName(ctx, name, now.Add(time.Hour))
 	require.NoError(t, err)
 	require.Equal(t, first.ID, second.ID, "second call must return the same ID")
+	require.True(t, now.Equal(second.CreatedAt), "second call must preserve the stored creation time")
+	stored, err := repo.FindByID(ctx, first.ID)
+	require.NoError(t, err)
+	require.True(t, now.Equal(stored.CreatedAt), "the stored creation time must remain unchanged")
 
 	// Verify default values on create.
 	require.Equal(t, 1, first.Version)
@@ -168,10 +174,10 @@ func TestMasterCardgroupRepository_EnsureByName_DifferentNames_DifferentIDs(t *t
 	nameA := "Ensure A " + base
 	nameB := "Ensure B " + base
 
-	a, err := repo.EnsureByName(ctx, nameA)
+	a, err := repo.EnsureByName(ctx, nameA, time.Now().UTC())
 	require.NoError(t, err)
 
-	b, err := repo.EnsureByName(ctx, nameB)
+	b, err := repo.EnsureByName(ctx, nameB, time.Now().UTC())
 	require.NoError(t, err)
 
 	require.NotEqual(t, a.ID, b.ID, "different names must yield different IDs")
@@ -210,7 +216,7 @@ func TestMasterCardgroupRepository_EnsureByName_InvalidName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := repo.EnsureByName(ctx, tc.input)
+			got, err := repo.EnsureByName(ctx, tc.input, time.Now().UTC())
 			require.Nil(t, got)
 			require.ErrorIs(t, err, tc.wantSentinel,
 				"an invalid name must surface the domain sentinel, not a database constraint error")
@@ -229,11 +235,11 @@ func TestMasterCardgroupRepository_EnsureByName_TrimsName(t *testing.T) {
 
 	name := "Ensure Trim " + uuid.NewString()
 
-	first, err := repo.EnsureByName(ctx, name)
+	first, err := repo.EnsureByName(ctx, name, time.Now().UTC())
 	require.NoError(t, err)
 	require.Equal(t, name, first.Name.String())
 
-	padded, err := repo.EnsureByName(ctx, "  "+name+"  ")
+	padded, err := repo.EnsureByName(ctx, "  "+name+"  ", time.Now().UTC())
 	require.NoError(t, err)
 	require.Equal(t, first.ID, padded.ID,
 		"a whitespace-padded name must resolve to the row its trimmed form created")
@@ -254,7 +260,7 @@ func TestMasterCardgroupRepository_EnsureByName_Race(t *testing.T) {
 	for i := 0; i < workers; i++ {
 		go func(i int) {
 			defer wg.Done()
-			results[i], errs[i] = repo.EnsureByName(ctx, name)
+			results[i], errs[i] = repo.EnsureByName(ctx, name, time.Now().UTC())
 		}(i)
 	}
 	wg.Wait()

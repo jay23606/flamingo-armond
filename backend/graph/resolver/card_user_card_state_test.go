@@ -43,8 +43,7 @@ func TestCardResolver_UserCardState_UnseenCard(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, out)
 
-	want := domain.NewUserCardFSRSForNewCard(domain.UserID("viewer-1"), "card-1", createdAt)
-	require.Equal(t, toUserCardStateModel(want), out)
+	require.Equal(t, &model.UserCardState{Due: createdAt, State: 0}, out)
 }
 
 // TestCardResolver_UserCardState_PassThroughExistingState verifies the resolver
@@ -54,6 +53,7 @@ func TestCardResolver_UserCardState_PassThroughExistingState(t *testing.T) {
 
 	createdAt := time.Date(2026, 5, 13, 9, 0, 0, 0, time.UTC)
 	existing := domain.NewUserCardFSRSForNewCard(domain.UserID("viewer-1"), "card-1", createdAt.Add(-time.Hour))
+	existing.State.Phase = domain.FSRSPhaseReview
 	cr := &cardResolver{&Resolver{}}
 
 	loaders := loader.NewWithUserCardFSRS(
@@ -69,7 +69,7 @@ func TestCardResolver_UserCardState_PassThroughExistingState(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, out)
 
-	require.Equal(t, toUserCardStateModel(existing), out)
+	require.Equal(t, &model.UserCardState{Due: createdAt.Add(-time.Hour), State: 2}, out)
 }
 
 // seededUserCardFSRSReader returns a single stored record keyed by card id.

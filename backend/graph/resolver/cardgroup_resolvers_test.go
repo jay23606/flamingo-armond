@@ -3,7 +3,6 @@ package resolver_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
@@ -26,7 +25,7 @@ import (
 // ---------------------------------------------------------------------------
 
 type mockCardgroupRepoForResolver struct {
-	// FindByID is exercised when a resolver test passes an after cursor.
+	// FindByID is exercised by cardgroup reads and updates.
 	findByIDResult *domain.Cardgroup
 	findByIDErr    error
 
@@ -35,7 +34,6 @@ type mockCardgroupRepoForResolver struct {
 	// cardgroup-limit check).
 	findPageResult []*domain.Cardgroup
 	findPageTotal  int64
-	findPageErr    error
 	countResult    int64
 	countErr       error
 
@@ -43,10 +41,6 @@ type mockCardgroupRepoForResolver struct {
 	// Used by the TestResolver_UpdateCardgroup_* tests.
 	updateResult *domain.Cardgroup
 	updateErr    error
-
-	// createErr controls the return value of CreateTx. Used by the deleted-account
-	// test to inject repository.ErrCardgroupOwnerNotFound.
-	createErr error
 }
 
 func (m *mockCardgroupRepoForResolver) FindByID(_ context.Context, _ string) (*domain.Cardgroup, error) {
@@ -60,7 +54,7 @@ func (m *mockCardgroupRepoForResolver) FindPageByOwner(
 	_ int,
 	_ *string,
 ) ([]*domain.Cardgroup, int64, error) {
-	return m.findPageResult, m.findPageTotal, m.findPageErr
+	return m.findPageResult, m.findPageTotal, nil
 }
 
 func (m *mockCardgroupRepoForResolver) CountByOwnerTx(_ context.Context, _ repository.Tx, _ string) (int64, error) {
@@ -68,7 +62,7 @@ func (m *mockCardgroupRepoForResolver) CountByOwnerTx(_ context.Context, _ repos
 }
 
 func (m *mockCardgroupRepoForResolver) CreateTx(_ context.Context, _ repository.Tx, _ *domain.Cardgroup) error {
-	return m.createErr
+	return nil
 }
 
 func (m *mockCardgroupRepoForResolver) AcquireUserCardgroupLockTx(_ context.Context, _ repository.Tx, _ string) error {
@@ -197,59 +191,6 @@ func TestResolver_MyCardgroupsConnection_Authenticated_DelegatesToUsecase(t *tes
 	}
 }
 
-// TestResolver_MyCardgroupsConnection_Unauthenticated_ReturnsUnauthenticated
-// verifies an anonymous request surfaces extensions.code == UNAUTHENTICATED.
-func TestResolver_MyCardgroupsConnection_Unauthenticated_ReturnsUnauthenticated(t *testing.T) {
-	t.Parallel()
-
-	srv := newCardgroupSrv(&mockCardgroupRepoForResolver{})
-	resp := gqlRequest(t, srv, context.Background(), myCardgroupsConnectionQuery)
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
-	}
-}
-
-// TestResolver_MyCardgroupsConnection_UsecaseError_PropagatesBadUserInput
-// verifies the resolver propagates a typed GraphQL error from the usecase
-// rather than swallowing it. Triggering it: pass after without first so the
-// usecase rejects with BAD_USER_INPUT before reaching the repository.
-func TestResolver_MyCardgroupsConnection_UsecaseError_PropagatesBadUserInput(t *testing.T) {
-	t.Parallel()
-
-	srv := newCardgroupSrv(&mockCardgroupRepoForResolver{})
-	body := `{"query":"{ myCardgroupsConnection(after: \"cg-a\") { totalCount } }"}`
-	resp := gqlRequest(t, srv, authedCtx("u1"), body)
-
-	ext := errExtensions(t, resp)
-	code, _ := ext["code"].(string)
-	if code != "BAD_USER_INPUT" {
-		t.Fatalf("expected BAD_USER_INPUT, got %q", code)
-	}
-	field, _ := ext["field"].(string)
-	if field != "after" {
-		t.Fatalf("expected extensions.field=after, got %q", field)
-	}
-}
-
-// TestResolver_MyCardgroupsConnection_RepoPageError_BecomesInternal
-// verifies that an unexpected repository error from FindPageByOwner (which
-// now also performs the totalCount COUNT) is mapped to
-// extensions.code == INTERNAL.
-func TestResolver_MyCardgroupsConnection_RepoPageError_BecomesInternal(t *testing.T) {
-	t.Parallel()
-
-	repo := &mockCardgroupRepoForResolver{findPageErr: errors.New("db died")}
-	srv := newCardgroupSrv(repo)
-	resp := gqlRequest(t, srv, authedCtx("u1"), myCardgroupsConnectionQuery)
-
-	code := errCode(t, resp)
-	if code != "INTERNAL" {
-		t.Fatalf("expected INTERNAL, got %q", code)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // cardgroup(id:) non-disclosure — a foreign-owned read is byte-indistinguishable
 // from a non-existent id for an authenticated caller (existence is not leaked).
@@ -351,21 +292,8 @@ func TestResolver_MyCardgroupsConnection_Empty_ReturnsEmptyEdges(t *testing.T) {
 // ---------------------------------------------------------------------------
 // CreateCardgroup resolver tests
 // ---------------------------------------------------------------------------
-//
-// Note on the nil-variant (XOR-invariant) guard:
-//
-//   The resolver's CreateCardgroup method contains a defensive guard:
-//
-//     if outcome.Cardgroup == nil {
-//         return nil, gqlerr.Internal(...)
-//     }
-//
-//   CardgroupUsecase is a concrete struct (not an interface), so the resolver
-//   cannot accept a mock implementation at the unit-test layer. The guard is
-//   dead code: the usecase always sets outcome.Cardgroup on a nil-error path.
-//   Its presence is a structural invariant, not a reachable branch. Integration
-//   coverage for the happy path and error paths is provided by the tests in
-//   backend/cmd/server/main_test.go (TestGraphQL_CreateCardgroup_*).
+// Error translation and the nil-variant guard are covered by
+// TestRootFields_TranslateUsecaseErrors.
 
 // createCardgroupBody returns a JSON-encoded mutation body that selects both
 // union variants of CreateCardgroupResult. It is the CreateCardgroup analogue
@@ -403,39 +331,6 @@ func TestResolver_CreateCardgroup_HappyPath(t *testing.T) {
 	}
 	if cg["name"] != "Test Group" {
 		t.Fatalf("expected cardgroup.name=Test Group, got %v", cg["name"])
-	}
-}
-
-// TestResolver_CreateCardgroup_Unauthenticated verifies that an anonymous
-// request is rejected with UNAUTHENTICATED via the usecase auth check.
-func TestResolver_CreateCardgroup_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	repo := &mockCardgroupRepoForResolver{}
-	srv := newCardgroupSrv(repo)
-	resp := gqlRequest(t, srv, context.Background(), createCardgroupBody("Test"))
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q; response: %v", code, resp)
-	}
-}
-
-// TestResolver_CreateCardgroup_DeletedAccount_Unauthenticated verifies the wire
-// outcome of the deleted-account path: a still-valid JWT whose auth.users row is
-// gone violates cardgroups_owner_id_fkey, and the repository → usecase →
-// resolver chain must surface UNAUTHENTICATED (an actionable code the client can
-// sign the caller out on) rather than INTERNAL.
-func TestResolver_CreateCardgroup_DeletedAccount_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	repo := &mockCardgroupRepoForResolver{createErr: repository.ErrCardgroupOwnerNotFound}
-	srv := newCardgroupSrv(repo)
-	resp := gqlRequest(t, srv, authedCtx("u1"), createCardgroupBody("Test Group"))
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q; response: %v", code, resp)
 	}
 }
 
@@ -506,9 +401,7 @@ func TestResolver_CreateCardgroup_LimitReached(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// TestResolver_UpdateCardgroup_* — standard four-case coverage for the
-// UpdateCardgroup union mutation
-// (UpdateCardgroupResult = UpdateCardgroupSuccess | InputValidationError).
+// UpdateCardgroup union mutation tests
 // ---------------------------------------------------------------------------
 
 // updateCardgroupMutation returns a JSON-encoded GraphQL mutation body for
@@ -596,43 +489,5 @@ func TestResolver_UpdateCardgroup_InputValidation(t *testing.T) {
 	}
 	if payload["field"] == nil || payload["field"] == "" {
 		t.Fatalf("expected non-empty field in InputValidationError, got %v", payload["field"])
-	}
-}
-
-// TestResolver_UpdateCardgroup_Unauthenticated verifies that an anonymous
-// request is rejected with UNAUTHENTICATED via gqlerr.FromUsecaseError.
-func TestResolver_UpdateCardgroup_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	repo := &mockCardgroupRepoForResolver{}
-	srv := newCardgroupSrv(repo)
-
-	resp := gqlRequest(t, srv, context.Background(), updateCardgroupMutation("cg-1", "SomeName"))
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
-	}
-}
-
-// TestResolver_UpdateCardgroup_NilVariant_ReturnsInternal covers the defensive
-// guard in the resolver where the usecase returns an UpdateCardgroupOutcome with
-// both Cardgroup and Validation nil (a bug shape). This is triggered by having
-// repo.Update return nil, nil — the usecase returns
-// UpdateCardgroupOutcome{Cardgroup: nil} with nil error, hitting the INTERNAL guard.
-func TestResolver_UpdateCardgroup_NilVariant_ReturnsInternal(t *testing.T) {
-	t.Parallel()
-
-	repo := &mockCardgroupRepoForResolver{
-		findByIDResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "u-1", Name: "OldName"},
-		updateResult:   nil, // triggers nil-variant path
-	}
-	srv := newCardgroupSrv(repo)
-
-	resp := gqlRequest(t, srv, authedCtx("u-1"), updateCardgroupMutation("cg-1", "NewName"))
-
-	code := errCode(t, resp)
-	if code != "INTERNAL" {
-		t.Fatalf("expected INTERNAL, got %q; response: %v", code, resp)
 	}
 }
