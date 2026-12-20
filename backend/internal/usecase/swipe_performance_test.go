@@ -55,12 +55,12 @@ func TestSwipeUsecase_HandleSwipeCreatesUserFSRSStateForFirstSwipe(t *testing.T)
 	swipeRepo := &mockSwipeRecordRepoForSwipe{}
 	userFSRSRepo := &mockUserCardFSRSRepository{byCardID: map[string]*domain.UserCardFSRS{}}
 	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
+	uc := NewSwipeUsecase(
+		tx,
 		cardRepo,
 		cardgroupRepo,
 		swipeRepo,
 		service.NewFSRSScheduler(),
-		tx,
 		userFSRSRepo,
 		newTestLogger(),
 	)
@@ -121,12 +121,12 @@ func TestSwipeUsecase_HandleSwipe_RecordsPreRatingPhase(t *testing.T) {
 	swipeRepo := &mockSwipeRecordRepoForSwipe{}
 	userFSRSRepo := &mockUserCardFSRSRepository{byCardID: map[string]*domain.UserCardFSRS{}}
 	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
+	uc := NewSwipeUsecase(
+		tx,
 		cardRepo,
 		cardgroupRepo,
 		swipeRepo,
 		service.NewFSRSScheduler(),
-		tx,
 		userFSRSRepo,
 		newTestLogger(),
 	)
@@ -174,12 +174,12 @@ func TestSwipeUsecase_HandleSwipe_NonOwner_Unauthenticated(t *testing.T) {
 		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "user-2"},
 	}
 	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
+	uc := NewSwipeUsecase(
+		tx,
 		&mockCardRepository{findErr: repository.ErrNotFound},
 		cardgroupRepo,
 		&mockSwipeRecordRepoForSwipe{},
 		service.NewFSRSScheduler(),
-		tx,
 		&mockUserCardFSRSRepository{byCardID: map[string]*domain.UserCardFSRS{}},
 		newTestLogger(),
 	)
@@ -206,8 +206,8 @@ func TestSwipeUsecase_HandleSwipe_AnonymousRejectedBeforeRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cards := &mockCardRepository{}
 			groups := &mockCardgroupRepoForCard{}
-			uc := NewSwipeUsecaseWithTx(cards, groups, &mockSwipeRecordRepoForSwipe{},
-				service.NewFSRSScheduler(), fakeTxRunner(), &mockUserCardFSRSRepository{}, newTestLogger())
+			uc := NewSwipeUsecase(fakeTxRunner(), cards, groups, &mockSwipeRecordRepoForSwipe{},
+				service.NewFSRSScheduler(), &mockUserCardFSRSRepository{}, newTestLogger())
 
 			_, err := uc.HandleSwipe(tc.ctx, HandleSwipeInput{CardID: "card-1", CardgroupID: "cg-1", Rating: 99})
 			assertUnauthenticated(t, err)
@@ -228,12 +228,12 @@ func TestSwipeUsecase_HandleSwipe_InvalidRating_ValidationVariant(t *testing.T) 
 		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "user-1"},
 	}
 	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
+	uc := NewSwipeUsecase(
+		tx,
 		&mockCardRepository{},
 		cardgroupRepo,
 		&mockSwipeRecordRepoForSwipe{},
 		service.NewFSRSScheduler(),
-		tx,
 		&mockUserCardFSRSRepository{byCardID: map[string]*domain.UserCardFSRS{}},
 		newTestLogger(),
 	)
@@ -272,12 +272,12 @@ func TestSwipeUsecase_HandleSwipe_CardNotFound_ValidationVariant(t *testing.T) {
 	}
 	swipeRepo := &mockSwipeRecordRepoForSwipe{}
 	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
+	uc := NewSwipeUsecase(
+		tx,
 		cardRepo,
 		cardgroupRepo,
 		swipeRepo,
 		service.NewFSRSScheduler(),
-		tx,
 		&mockUserCardFSRSRepository{byCardID: map[string]*domain.UserCardFSRS{}},
 		newTestLogger(),
 	)
@@ -315,12 +315,12 @@ func TestSwipeUsecase_HandleSwipe_CardgroupNotFound_ValidationVariant(t *testing
 		findErr: repository.ErrNotFound,
 	}
 	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
+	uc := NewSwipeUsecase(
+		tx,
 		&mockCardRepository{findErr: repository.ErrNotFound},
 		cardgroupRepo,
 		&mockSwipeRecordRepoForSwipe{},
 		service.NewFSRSScheduler(),
-		tx,
 		&mockUserCardFSRSRepository{byCardID: map[string]*domain.UserCardFSRS{}},
 		newTestLogger(),
 	)
@@ -359,12 +359,12 @@ func TestSwipeUsecase_HandleSwipe_CardCrossCardgroup_ValidationVariant(t *testin
 		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "user-1"},
 	}
 	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
+	uc := NewSwipeUsecase(
+		tx,
 		cardRepo,
 		cardgroupRepo,
 		&mockSwipeRecordRepoForSwipe{},
 		service.NewFSRSScheduler(),
-		tx,
 		&mockUserCardFSRSRepository{byCardID: map[string]*domain.UserCardFSRS{}},
 		newTestLogger(),
 	)

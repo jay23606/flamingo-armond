@@ -91,54 +91,20 @@ type masterCardUsecase struct {
 	masterCardRepo    masterCardRepoForMasterCard
 	gate              publishedMasterGate
 	adminGate         *AdminGate
-	tx                txRunner
+	tx                repository.TxRunner
 	processCardImport func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error)
 	logger            *slog.Logger
 }
 
-// NewMasterCardUsecase constructs a MasterCardUsecase. db is the database handle
-// used to open the transaction that backs ImportMasterCards; production must pass
-// a non-nil db — with a nil db, runInTx hands the import closure a nil handle,
-// which panics inside GORM. adminGate gates every method. Panics when any required
-// dependency (other than db) is nil — a wiring bug must fail at startup.
+// NewMasterCardUsecase uses tx for ImportMasterCards. Production must pass a
+// non-nil runner. Otherwise, runInTx passes a nil handle to the import closure,
+// causing a panic inside GORM. adminGate gates every method. The constructor
+// panics if any required dependency other than tx is nil so that wiring bugs
+// fail at startup.
 func NewMasterCardUsecase(
-	db repository.Tx,
+	tx repository.TxRunner,
 	masterCard masterCardRepoForMasterCard,
 	masterCardgroup masterCardgroupRepoForMasterCard,
-	adminGate *AdminGate,
-	logger *slog.Logger,
-) MasterCardUsecase {
-	if masterCard == nil {
-		panic("usecase: master card: masterCard repository is required")
-	}
-	if masterCardgroup == nil {
-		panic("usecase: master card: masterCardgroup repository is required")
-	}
-	if adminGate == nil {
-		panic("usecase: master card: adminGate is required")
-	}
-	if logger == nil {
-		panic("usecase: master card: logger is required")
-	}
-	uc := &masterCardUsecase{
-		clock:             systemClock{},
-		masterCardRepo:    masterCard,
-		gate:              newPublishedMasterGate(masterCardgroup),
-		adminGate:         adminGate,
-		processCardImport: textdic.Process,
-		logger:            logger,
-	}
-	uc.tx = newTxRunner(db)
-	return uc
-}
-
-// newMasterCardUsecaseWithTx constructs a MasterCardUsecase with an explicit
-// transaction runner. Intended for unit tests that exercise ImportMasterCards
-// without a real database. Production code must use NewMasterCardUsecase.
-func newMasterCardUsecaseWithTx(
-	masterCard masterCardRepoForMasterCard,
-	masterCardgroup masterCardgroupRepoForMasterCard,
-	tx txRunner,
 	adminGate *AdminGate,
 	logger *slog.Logger,
 ) MasterCardUsecase {
@@ -155,11 +121,11 @@ func newMasterCardUsecaseWithTx(
 		panic("usecase: master card: logger is required")
 	}
 	return &masterCardUsecase{
+		tx:                tx,
 		clock:             systemClock{},
 		masterCardRepo:    masterCard,
 		gate:              newPublishedMasterGate(masterCardgroup),
 		adminGate:         adminGate,
-		tx:                tx,
 		processCardImport: textdic.Process,
 		logger:            logger,
 	}

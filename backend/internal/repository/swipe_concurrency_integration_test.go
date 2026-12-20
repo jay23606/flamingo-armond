@@ -48,7 +48,7 @@ func TestSwipe_ConcurrentReviewsOfOneCard_RecordsOnce(t *testing.T) {
 	require.NoError(t, first.Raw("SELECT pg_backend_pid()").Row().Scan(&pid))
 
 	reader := &observingSwipeReader{UserCardFSRSRepository: repository.NewUserCardFSRSRepository(db)}
-	uc := usecase.NewSwipeUsecase(db, cards, repository.NewCardgroupRepository(db), records, nil, reader, slog.Default())
+	uc := usecase.NewSwipeUsecase(repository.NewTxRunner(db), cards, repository.NewCardgroupRepository(db), records, nil, reader, slog.Default())
 	type result struct {
 		out usecase.HandleSwipeOutcome
 		err error

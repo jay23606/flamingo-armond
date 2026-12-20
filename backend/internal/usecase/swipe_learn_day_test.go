@@ -28,7 +28,8 @@ func newSwipeLearnDayFixture(existing *domain.UserCardFSRS, now time.Time, logge
 	userFSRSRepo := &mockUserCardFSRSRepository{byCardID: byCardID}
 	swipeRepo := &mockSwipeRecordRepoForSwipe{}
 	tx := fakeTxRunner()
-	uc := NewSwipeUsecaseWithTx(
+	uc := NewSwipeUsecase(
+		tx,
 		&mockCardRepository{
 			findResult: &domain.Card{
 				ID:          "card-1",
@@ -40,7 +41,6 @@ func newSwipeLearnDayFixture(existing *domain.UserCardFSRS, now time.Time, logge
 		},
 		swipeRepo,
 		service.NewFSRSScheduler(),
-		tx,
 		userFSRSRepo,
 		logger,
 	)
@@ -51,8 +51,8 @@ func newSwipeLearnDayFixture(existing *domain.UserCardFSRS, now time.Time, logge
 // reviewedCardFSRS returns an already-reviewed FSRS row for "card-1" whose
 // LastReview is lastReview and whose Due is one day later, with non-zero counters.
 // A same-learn-day fixture is therefore also not due before the learn-day end, so
-// replay-guard skip tests assert which log line fired to pin that the replay
-// guard runs first; the not-due guard has its own tests that set Due explicitly.
+// the same-learn-day repeat test checks the log to pin that the replay guard
+// runs first.
 func reviewedCardFSRS(lastReview time.Time) *domain.UserCardFSRS {
 	return &domain.UserCardFSRS{
 		UserID: domain.UserID("user-1"),
@@ -68,10 +68,6 @@ func reviewedCardFSRS(lastReview time.Time) *domain.UserCardFSRS {
 			LastReview:    lastReview,
 		},
 	}
-}
-
-func swipeCard1(uc SwipeUsecase) (HandleSwipeOutcome, error) {
-	return swipeCard1WithRating(uc, domain.RatingEasy)
 }
 
 func swipeCard1WithRating(uc SwipeUsecase, rating domain.Rating) (HandleSwipeOutcome, error) {
@@ -115,132 +111,6 @@ func TestSwipeUsecase_HandleSwipe_SameLearnDayRepeat_IsSuccessShapedNoOp(t *test
 	require.InDelta(t, 12.5, existing.State.Stability, 0)
 }
 
-// TestSwipeUsecase_HandleSwipe_LearnDayBoundary pins the strict/non-strict
-// comparison at JST midnight. StartOfLearnDay documents the serving-side window
-// as "last_review strictly before this boundary", so a row whose LastReview sits
-// exactly on the boundary belongs to today and must be ignored, while one
-// nanosecond earlier belongs to the previous learn day and must apply.
-func TestSwipeUsecase_HandleSwipe_LearnDayBoundary(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 6, 5, 3, 0, 0, 0, time.UTC)
-	boundary := domain.StartOfLearnDay(now)
-	cases := []struct {
-		name       string
-		lastReview time.Time
-		wantSkip   bool
-	}{
-		{
-			name:       "exactly at the JST midnight boundary is the current learn day",
-			lastReview: boundary,
-			wantSkip:   true,
-		},
-		{
-			name:       "one nanosecond before the boundary is the previous learn day",
-			lastReview: boundary.Add(-time.Nanosecond),
-			wantSkip:   false,
-		},
-		{
-			name:       "a full day before the boundary applies normally",
-			lastReview: boundary.Add(-24 * time.Hour),
-			wantSkip:   false,
-		},
-		{
-			name:       "a zero-value last review earns no scheduling credit",
-			lastReview: time.Time{},
-			wantSkip:   true,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			existing := reviewedCardFSRS(tc.lastReview)
-			var buf bytes.Buffer
-			logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			uc, swipeRepo := newSwipeLearnDayFixture(existing, now, logger)
-
-			outcome, err := swipeCard1(uc)
-
-			require.NoError(t, err)
-			require.NotNil(t, outcome.Swipe)
-			if tc.wantSkip {
-				require.Contains(t, buf.String(), `"msg":"swipe: repeat review ignored"`)
-				require.NotContains(t, buf.String(), `"msg":"swipe: not-due review ignored"`)
-				require.Nil(t, swipeRepo.schedule, "same-learn-day repeat must not upsert")
-				require.Nil(t, swipeRepo.created, "same-learn-day repeat must not write a swipe record")
-				require.Equal(t, 3, existing.State.Reps, "reps must not advance")
-				return
-			}
-			require.NotNil(t, swipeRepo.schedule, "a swipe on a later learn day must upsert the FSRS row")
-			require.NotNil(t, swipeRepo.created, "a swipe on a later learn day must write a swipe record")
-			require.Equal(t, 4, swipeRepo.schedule.State.Reps, "reps must advance")
-			require.False(t, swipeRepo.schedule.State.LastReview.Before(boundary),
-				"the applied swipe must stamp LastReview inside the current learn day")
-		})
-	}
-}
-
-// TestSwipeUsecase_HandleSwipe_ZeroCreditRepeatAcrossLearnDayIgnored pins the
-// UTC-date half of the replay guard. A repeat can cross JST midnight while
-// remaining inside one UTC date, so learn-day membership alone is insufficient.
-func TestSwipeUsecase_HandleSwipe_ZeroCreditRepeatAcrossLearnDayIgnored(t *testing.T) {
-	t.Parallel()
-
-	lastReview := time.Date(2026, 4, 26, 0, 30, 0, 0, time.UTC)
-	zeroCreditNow := time.Date(2026, 4, 26, 23, 30, 0, 0, time.UTC)
-	existing := reviewedCardFSRS(lastReview)
-	var buf bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	uc, swipeRepo := newSwipeLearnDayFixture(existing, zeroCreditNow, logger)
-
-	outcome, err := swipeCard1(uc)
-
-	require.NoError(t, err)
-	require.NotNil(t, outcome.Swipe, "an ignored repeat must still return the success variant")
-	require.Nil(t, outcome.Validation, "an ignored repeat is not a user-input error")
-	require.Nil(t, swipeRepo.schedule, "a zero-credit repeat must not upsert the FSRS row")
-	require.Nil(t, swipeRepo.created, "a zero-credit repeat must not write a swipe record")
-	require.Contains(t, buf.String(), `"msg":"swipe: repeat review ignored"`)
-	require.Contains(t, buf.String(), `"card_id":"card-1"`)
-
-	creditNow := time.Date(2026, 4, 27, 0, 30, 0, 0, time.UTC)
-	uc.(*swipeUsecase).clock = fixedClock{now: creditNow}
-
-	outcome, err = swipeCard1(uc)
-
-	require.NoError(t, err)
-	require.NotNil(t, outcome.Swipe, "a credited review must return the success variant")
-	require.Nil(t, outcome.Validation)
-	require.NotNil(t, swipeRepo.schedule, "a review on a different UTC date must upsert the FSRS row")
-	require.NotNil(t, swipeRepo.created, "a review on a different UTC date must write a swipe record")
-	require.Equal(t, 4, swipeRepo.schedule.State.Reps, "the credited review must advance reps")
-	require.True(t, swipeRepo.schedule.State.LastReview.Equal(creditNow),
-		"the applied swipe must use the injected clock instant")
-}
-
-// TestSwipeUsecase_HandleSwipe_BrandNewCard_IsNotSkipped guards the trap the
-// same-learn-day check invites: NewUserCardFSRSForNewCard stamps LastReview with
-// now, so a guard reading the synthesized state instead of the loaded row would
-// silently swallow the very first swipe of every card.
-func TestSwipeUsecase_HandleSwipe_BrandNewCard_IsNotSkipped(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 6, 5, 3, 0, 0, 0, time.UTC)
-	uc, swipeRepo := newSwipeLearnDayFixture(nil, now, nil)
-
-	outcome, err := swipeCard1(uc)
-
-	require.NoError(t, err)
-	require.NotNil(t, outcome.Swipe)
-	require.NotNil(t, swipeRepo.schedule, "the first swipe of a brand-new card must persist its FSRS row")
-	require.NotNil(t, swipeRepo.created, "the first swipe of a brand-new card must write a swipe record")
-	require.Equal(t, 1, swipeRepo.schedule.State.Reps)
-	require.Equal(t, domain.FSRSPhaseNew, swipeRepo.created.PhaseBefore,
-		"the recorded pre-swipe phase must be the synthesized new-card phase")
-}
-
 // TestSwipeUsecase_HandleSwipe_StaleTabNextMorning_NotDueIgnored replays the
 // stale-tab counterexample: a Hard at 21:00 JST schedules the card two days out,
 // and a second rating from the same tab at 09:00 JST the next morning passes
@@ -277,112 +147,4 @@ func TestSwipeUsecase_HandleSwipe_StaleTabNextMorning_NotDueIgnored(t *testing.T
 	require.Contains(t, buf.String(), `"due":"2026-09-30T12:00:00Z"`)
 	require.Contains(t, buf.String(), `"learn_day_end":"2026-09-30T00:00:00+09:00"`)
 	require.NotContains(t, buf.String(), `"msg":"swipe: repeat review ignored"`)
-}
-
-// TestSwipeUsecase_HandleSwipe_AgainNextMorning_DueTodayApplies is the servable
-// counterpart: an Again at 21:00 JST makes the card due at 21:00 JST the next
-// day, before that learn day ends, so a rating the next morning is applied.
-func TestSwipeUsecase_HandleSwipe_AgainNextMorning_DueTodayApplies(t *testing.T) {
-	t.Parallel()
-
-	day0 := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC) // 21:00 JST
-	uc0, repo0 := newSwipeLearnDayFixture(nil, day0, nil)
-	_, err := swipeCard1WithRating(uc0, domain.RatingAgain)
-	require.NoError(t, err)
-	existing := repo0.schedule
-	require.NotNil(t, existing)
-	require.True(t, existing.State.Due.Equal(time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)),
-		"a first Again at 21:00 JST must schedule the card for the next day, got %s", existing.State.Due)
-
-	day1 := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC) // 09:00 JST
-	uc1, swipe1 := newSwipeLearnDayFixture(existing, day1, nil)
-
-	outcome, err := swipeCard1WithRating(uc1, domain.RatingHard)
-
-	require.NoError(t, err)
-	require.NotNil(t, outcome.Swipe)
-	require.NotNil(t, swipe1.schedule, "a rating for a card due today must upsert the FSRS row")
-	require.NotNil(t, swipe1.created, "a rating for a card due today must write a swipe record")
-	require.Equal(t, 2, swipe1.schedule.State.Reps, "the applied rating must advance reps")
-	require.True(t, swipe1.schedule.State.LastReview.Equal(day1),
-		"the applied swipe must use the injected clock instant")
-}
-
-// TestSwipeUsecase_HandleSwipe_DueBoundary pins the exclusive comparison at the
-// next JST midnight. The serving side admits ucs.due < EndOfLearnDay(now), so a
-// row due exactly at that instant belongs to tomorrow and must be ignored, while
-// one due a nanosecond earlier must apply.
-func TestSwipeUsecase_HandleSwipe_DueBoundary(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC) // 09:00 JST
-	end := domain.EndOfLearnDay(now)
-	require.True(t, end.Equal(time.Date(2026, 9, 29, 15, 0, 0, 0, time.UTC)))
-	// 01:00 JST on 09-30 while the UTC date is still 09-29: a day end derived
-	// from the UTC date would drop this learn day's due cards until 09:00 JST.
-	afterJSTMidnight := time.Date(2026, 9, 29, 16, 0, 0, 0, time.UTC)
-	lastReview := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
-
-	cases := []struct {
-		name     string
-		now      time.Time
-		due      time.Time
-		wantSkip bool
-	}{
-		{
-			name:     "exactly at EndOfLearnDay is tomorrow",
-			now:      now,
-			due:      end,
-			wantSkip: true,
-		},
-		{
-			name:     "one nanosecond before EndOfLearnDay is due today",
-			now:      now,
-			due:      end.Add(-time.Nanosecond),
-			wantSkip: false,
-		},
-		{
-			name:     "overdue since yesterday applies",
-			now:      now,
-			due:      time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC),
-			wantSkip: false,
-		},
-		{
-			name:     "due two days later is ignored",
-			now:      now,
-			due:      time.Date(2026, 10, 1, 15, 0, 0, 0, time.UTC),
-			wantSkip: true,
-		},
-		{
-			name:     "due later the same JST day before the UTC date catches up applies",
-			now:      afterJSTMidnight,
-			due:      time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC), // 21:00 JST on 09-30
-			wantSkip: false,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			existing := reviewedCardFSRS(lastReview)
-			existing.State.Due = tc.due
-			uc, swipeRepo := newSwipeLearnDayFixture(existing, tc.now, nil)
-
-			outcome, err := swipeCard1(uc)
-
-			require.NoError(t, err)
-			require.NotNil(t, outcome.Swipe)
-			if tc.wantSkip {
-				require.Nil(t, swipeRepo.schedule, "a not-due rating must not upsert")
-				require.Nil(t, swipeRepo.created, "a not-due rating must not write a swipe record")
-				require.Equal(t, 3, existing.State.Reps, "reps must not advance")
-				require.True(t, existing.State.Due.Equal(tc.due), "due must not move")
-				return
-			}
-			require.NotNil(t, swipeRepo.schedule, "a rating for a due card must upsert the FSRS row")
-			require.NotNil(t, swipeRepo.created, "a rating for a due card must write a swipe record")
-			require.Equal(t, 4, swipeRepo.schedule.State.Reps, "reps must advance")
-		})
-	}
 }

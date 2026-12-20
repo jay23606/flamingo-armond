@@ -298,10 +298,10 @@ func newRecordingDB(t *testing.T) (*gorm.DB, *recordPool) {
 	return db, pool
 }
 
-// recordingTxRunner returns a txRunner that runs fn against a recording *gorm.DB
+// recordingTxRunner returns a repository.TxRunner that runs fn against a recording *gorm.DB
 // session, plus the recorder and a pointer to the number of times the runner was
 // invoked.
-func recordingTxRunner(t *testing.T) (txRunner, *recordPool, *int) {
+func recordingTxRunner(t *testing.T) (repository.TxRunner, *recordPool, *int) {
 	t.Helper()
 	db, pool := newRecordingDB(t)
 	calls := 0
@@ -344,7 +344,7 @@ func newSeedUsecase(
 ) (*masterDeckUsecase, *recordPool, *int) {
 	t.Helper()
 	runner, pool, calls := recordingTxRunner(t)
-	uc := newMasterDeckUsecaseWithTx(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, newTestLogger())
+	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, newTestLogger())
 	return uc, pool, calls
 }
 
@@ -358,49 +358,22 @@ func TestNewMasterDeckUsecase_PanicsOnNilDeps(t *testing.T) {
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{}
 	logger := newTestLogger()
-	db, _ := newRecordingDB(t)
+	runner := fakeTxRunner()
+
+	assert.PanicsWithValue(t, "usecase: master deck: tx runner is required", func() {
+		NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, nil, logger)
+	})
 
 	cases := []struct {
 		name string
 		fn   func()
 	}{
-		{"nil masterCG", func() { NewMasterDeckUsecase(nil, card, user, userCG, &mockAdminRoleTxReader{}, db, logger) }},
-		{"nil masterCard", func() { NewMasterDeckUsecase(cg, nil, user, userCG, &mockAdminRoleTxReader{}, db, logger) }},
-		{"nil userCard", func() { NewMasterDeckUsecase(cg, card, nil, userCG, &mockAdminRoleTxReader{}, db, logger) }},
-		{"nil userCG", func() { NewMasterDeckUsecase(cg, card, user, nil, &mockAdminRoleTxReader{}, db, logger) }},
-		{"nil roles", func() { NewMasterDeckUsecase(cg, card, user, userCG, nil, db, logger) }},
-		{"nil db", func() { NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, nil, logger) }},
-		{"nil logger", func() { NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, db, nil) }},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Panics(t, tc.fn)
-		})
-	}
-}
-
-func Test_newMasterDeckUsecaseWithTx_PanicsOnNilDeps(t *testing.T) {
-	t.Parallel()
-
-	cg := &fakeMasterCGRepo{}
-	card := &fakeMasterCardRepo{}
-	user := &fakeUserCardRepo{}
-	userCG := &fakeUserCG{}
-	logger := newTestLogger()
-	runner := func(ctx context.Context, fn func(tx *gorm.DB) error) error { return nil }
-
-	cases := []struct {
-		name string
-		fn   func()
-	}{
-		{"nil masterCG", func() { newMasterDeckUsecaseWithTx(nil, card, user, userCG, &mockAdminRoleTxReader{}, runner, logger) }},
-		{"nil masterCard", func() { newMasterDeckUsecaseWithTx(cg, nil, user, userCG, &mockAdminRoleTxReader{}, runner, logger) }},
-		{"nil userCard", func() { newMasterDeckUsecaseWithTx(cg, card, nil, userCG, &mockAdminRoleTxReader{}, runner, logger) }},
-		{"nil userCG", func() { newMasterDeckUsecaseWithTx(cg, card, user, nil, &mockAdminRoleTxReader{}, runner, logger) }},
-		{"nil roles", func() { newMasterDeckUsecaseWithTx(cg, card, user, userCG, nil, runner, logger) }},
-		{"nil tx", func() { newMasterDeckUsecaseWithTx(cg, card, user, userCG, &mockAdminRoleTxReader{}, nil, logger) }},
-		{"nil logger", func() { newMasterDeckUsecaseWithTx(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, nil) }},
+		{"nil masterCG", func() { NewMasterDeckUsecase(nil, card, user, userCG, &mockAdminRoleTxReader{}, runner, logger) }},
+		{"nil masterCard", func() { NewMasterDeckUsecase(cg, nil, user, userCG, &mockAdminRoleTxReader{}, runner, logger) }},
+		{"nil userCard", func() { NewMasterDeckUsecase(cg, card, nil, userCG, &mockAdminRoleTxReader{}, runner, logger) }},
+		{"nil userCG", func() { NewMasterDeckUsecase(cg, card, user, nil, &mockAdminRoleTxReader{}, runner, logger) }},
+		{"nil roles", func() { NewMasterDeckUsecase(cg, card, user, userCG, nil, runner, logger) }},
+		{"nil logger", func() { NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, nil) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -525,7 +498,7 @@ func TestMasterDeckUsecase_CopyMasterToUser_DemotedOwnerAtLimit_ReturnsLimitReac
 
 	roles := &mockAdminRoleTxReader{isAdmin: true}
 	runner, _, _ := recordingTxRunner(t)
-	uc := newMasterDeckUsecaseWithTx(cg, card, user, userCG, roles, runner, newTestLogger())
+	uc := NewMasterDeckUsecase(cg, card, user, userCG, roles, runner, newTestLogger())
 	userCG.onLock = func() { roles.isAdmin = false }
 
 	res, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-capped")
@@ -554,7 +527,7 @@ func TestMasterDeckUsecase_CopyMasterToUser_AdminReadInsideTx(t *testing.T) {
 		require.Zero(t, cg.findCalls)
 	}}
 	runner, _, calls := recordingTxRunner(t)
-	uc := newMasterDeckUsecaseWithTx(cg, card, user, userCG, roles, runner, newTestLogger())
+	uc := NewMasterDeckUsecase(cg, card, user, userCG, roles, runner, newTestLogger())
 
 	res, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-under")
 	require.NoError(t, err)
@@ -680,7 +653,7 @@ func TestCopyMasterToUser_AdminAtLimit_StillLocksAndCounts(t *testing.T) {
 	userCG := &fakeUserCG{count: 5}
 
 	runner, _, _ := recordingTxRunner(t)
-	uc := newMasterDeckUsecaseWithTx(cg, card, user, userCG, &mockAdminRoleTxReader{isAdmin: true}, runner, newTestLogger())
+	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{isAdmin: true}, runner, newTestLogger())
 
 	res, err := uc.CopyMasterToUser(context.Background(), masterID, "owner-admin")
 	require.NoError(t, err)
@@ -843,7 +816,7 @@ func TestSeedForNewUser_StopsAtGeneralUserLimit(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	runner, _, _ := recordingTxRunner(t)
-	uc := newMasterDeckUsecaseWithTx(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, logger)
+	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, logger)
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "six-starters-user")
 	require.NoError(t, err)
@@ -882,7 +855,7 @@ func TestSeedForNewUser_ExactlyLimitStarters_NoWarning(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	runner, _, _ := recordingTxRunner(t)
-	uc := newMasterDeckUsecaseWithTx(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, logger)
+	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, logger)
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "five-starters-user")
 	require.NoError(t, err)
@@ -1134,9 +1107,9 @@ func TestCopyMasterToUser_UpsertCardsError_PropagatesChain(t *testing.T) {
 
 // --- MergeMasterIntoCardgroup helpers and tests ----------------------------
 
-// stubTxRunner is a minimal txRunner for merge tests: it calls fn with a nil
+// stubTxRunner is a minimal repository.TxRunner for merge tests: it calls fn with a nil
 // *gorm.DB. All fakes ignore the *gorm.DB argument so nil is safe here.
-var stubTxRunner = txRunner(func(ctx context.Context, fn func(tx *gorm.DB) error) error {
+var stubTxRunner = repository.TxRunner(func(ctx context.Context, fn func(tx *gorm.DB) error) error {
 	return fn(nil)
 })
 
@@ -1173,7 +1146,7 @@ func TestMergeMasterIntoCardgroup_StampsOneInstant(t *testing.T) {
 		masterCard("mc-3", masterID, "gamma", "third", 2),
 	}
 	user := &fakeUserCardRepo{}
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: masterCards}},
 		user,
@@ -1210,7 +1183,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_AddsAndUpdates(t *testing.T)
 	destCG := mustCardgroup(t, destID, ownerID, "My Deck")
 	user := &fakeUserCardRepo{result: repository.UpsertManyTxResult{Inserted: 1, Updated: 1}}
 
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}}, // published-scoped re-read (runs outside the tx)
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: masterCards}},
 		user,
@@ -1238,7 +1211,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_NotOwned_Unauthenticated(t *
 	const destID = "22222222-2222-7222-8222-222222222222"
 	destCG := mustCardgroup(t, destID, otherID, "Not Mine")
 
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{}, &fakeMasterCardRepo{}, &fakeUserCardRepo{},
 		&fakeUserCG{byID: map[string]*domain.Cardgroup{destID: destCG}},
 		&mockAdminRoleTxReader{},
@@ -1270,7 +1243,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PublishedProbeRunsOnTxHandle
 	userCG := &fakeUserCG{byID: map[string]*domain.Cardgroup{destID: mustCardgroup(t, destID, ownerID, "My Deck")}}
 	runner, _, _ := recordingTxRunner(t)
 
-	uc := newMasterDeckUsecaseWithTx(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, newTestLogger())
+	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, runner, newTestLogger())
 
 	_, err := uc.MergeMasterIntoCardgroup(context.Background(), masterID, domain.CardgroupID(destID), domain.UserID(ownerID))
 	require.NoError(t, err)
@@ -1320,7 +1293,7 @@ func TestMasterDeckUsecase_CopyMasterToUser_PublishedProbeRunsOnTxHandle(t *test
 
 func TestMasterDeckUsecase_MergeMasterIntoCardgroup_DestNotFound_Validation(t *testing.T) {
 	t.Parallel()
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{}, &fakeMasterCardRepo{}, &fakeUserCardRepo{},
 		&fakeUserCG{byID: map[string]*domain.Cardgroup{}}, // FindByID → ErrNotFound
 		&mockAdminRoleTxReader{},
@@ -1355,7 +1328,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_MasterUnpublishedMidFlight_N
 	user := &fakeUserCardRepo{}
 	destCG := mustCardgroup(t, destID, ownerID, "My Deck")
 
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{}}, // empty published set → FindPublishedByID → ErrNotFound
 		card,
 		user,
@@ -1387,7 +1360,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_EmptyDeck_ReturnsNotFound(t 
 	destCG := mustCardgroup(t, destID, ownerID, "My Deck")
 	userCard := &fakeUserCardRepo{}
 
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}}, // the catalog probe still passes (and runs outside the tx)
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: {}}},                        // ...but the enumeration is empty
 		userCard,
@@ -1413,7 +1386,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_FoldError_PropagatesChain(t 
 	const masterID = "master-id"
 
 	user := &fakeUserCardRepo{foldErr: errors.New("fold failed")}
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{
 			masterID: {masterCard("mc-1", masterID, "Apple", "new", 0)},
@@ -1440,7 +1413,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_FoldDuplicateFront_ReturnsVa
 	const masterID = "master-id"
 
 	user := &fakeUserCardRepo{foldErr: eris.Wrap(repository.ErrCardDuplicateFront, "repository: card: fold front case")}
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{
 			masterID: {masterCard("mc-1", masterID, "Apple", "new", 0)},
@@ -1468,7 +1441,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_FoldCancellation_PassesThrou
 	const destID = "22222222-2222-7222-8222-222222222222"
 	const masterID = "master-id"
 
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{
 			masterID: {masterCard("mc-1", masterID, "Apple", "new", 0)},
@@ -1494,7 +1467,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_ListCardsError_PropagatesCha
 
 	destCG := mustCardgroup(t, destID, ownerID, "My Deck")
 
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{listErr: errors.New("list cards failed")},
 		&fakeUserCardRepo{},
@@ -1520,7 +1493,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_UpsertCardsError_PropagatesC
 	}
 	destCG := mustCardgroup(t, destID, ownerID, "My Deck")
 
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: masterCards}},
 		&fakeUserCardRepo{upsertErr: errors.New("upsert failed")},
@@ -1543,7 +1516,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_ContextCancelled_PassesThrou
 
 	destCG := mustCardgroup(t, destID, ownerID, "My Deck")
 
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{listErr: context.Canceled},
 		&fakeUserCardRepo{},
@@ -1570,7 +1543,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxFindByID_ContextCancel
 	}
 	destCG := mustCardgroup(t, destID, ownerID, "My Deck")
 
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: masterCards}},
 		&fakeUserCardRepo{},
@@ -1605,7 +1578,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxFindByIDError_Propagat
 	}
 	destCG := mustCardgroup(t, destID, ownerID, "My Deck")
 
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: masterCards}},
 		&fakeUserCardRepo{},
@@ -1643,7 +1616,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxDestVanished_NotErrNot
 	}
 	destCG := mustCardgroup(t, destID, ownerID, "My Deck")
 
-	uc := newMasterDeckUsecaseWithTx(
+	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: masterCards}},
 		&fakeUserCardRepo{},
@@ -1687,7 +1660,7 @@ func TestPreviewMergeMasterIntoCardgroup_CountsAddedAndUpdated(t *testing.T) {
 	}}
 	cg := &fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Starter")}}
 
-	uc := newMasterDeckUsecaseWithTx(cg, card, user, userCG, &mockAdminRoleTxReader{}, stubTxRunner, newTestLogger())
+	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, stubTxRunner, newTestLogger())
 
 	got, err := uc.PreviewMergeMasterIntoCardgroup(context.Background(), masterID, domain.CardgroupID(destID), domain.UserID("owner-1"))
 	require.NoError(t, err)
@@ -1718,7 +1691,7 @@ func TestPreviewMergeMasterIntoCardgroup_MasterUnpublished_ReturnsNotFound(t *te
 	// Empty published set: the deck was unpublished after the catalog gate passed.
 	cg := &fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{}}
 
-	uc := newMasterDeckUsecaseWithTx(cg, card, user, userCG, &mockAdminRoleTxReader{}, stubTxRunner, newTestLogger())
+	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, stubTxRunner, newTestLogger())
 
 	_, err := uc.PreviewMergeMasterIntoCardgroup(context.Background(), masterID, domain.CardgroupID(destID), domain.UserID("owner-1"))
 	require.ErrorIs(t, err, repository.ErrNotFound,
@@ -1746,7 +1719,7 @@ func TestMasterDeckUsecase_SeedForNewUser_DoesNotReadAdminRole(t *testing.T) {
 
 	roles := &mockAdminRoleTxReader{isAdmin: true}
 	runner, _, _ := recordingTxRunner(t)
-	uc := newMasterDeckUsecaseWithTx(cg, card, user, userCG, roles, runner, newTestLogger())
+	uc := NewMasterDeckUsecase(cg, card, user, userCG, roles, runner, newTestLogger())
 
 	seeded, err := uc.SeedForNewUser(context.Background(), "admin-starter-user")
 

@@ -98,7 +98,6 @@ function EditRoleSheetBody({
   role,
   loading,
   submitting,
-  mutationError,
   validationError,
   authError,
   systemRoleError,
@@ -110,7 +109,6 @@ function EditRoleSheetBody({
   role: AdminRoleView | null;
   loading: boolean;
   submitting: boolean;
-  mutationError: unknown;
   validationError: ValidationError | null;
   authError: "unauthenticated" | "forbidden" | null;
   systemRoleError: string | null;
@@ -177,7 +175,6 @@ function EditRoleSheetBody({
         submit={submit}
         submitLabel={tCommon("save")}
         submitting={submitting}
-        error={mutationError}
         readOnly={readOnly}
         onCancel={close}
         onEdit={onEdit}
@@ -209,7 +206,6 @@ export function AdminRolesClient({ initialRoles }: Props) {
     createRole,
     updateRole,
     deleteRole,
-    updateMutationError,
     creating,
     updating,
     deleting,
@@ -322,10 +318,9 @@ export function AdminRolesClient({ initialRoles }: Props) {
         setCreateError({ kind: "auth", authError: outcome.kind });
         return;
       case "unexpected":
-        setCreateError({ kind: "unexpected" });
-        return;
       case "rejected":
-        // classifyAndLogAuthOutcome already emitted a scoped warn.
+        // Anything the server did not explain: an unknown payload or a failed request.
+        setCreateError({ kind: "unexpected" });
         return;
       default:
         outcome satisfies never;
@@ -353,10 +348,9 @@ export function AdminRolesClient({ initialRoles }: Props) {
         setEditError({ kind: "auth", authError: outcome.kind });
         return;
       case "unexpected":
-        setEditError({ kind: "unexpected" });
-        return;
       case "rejected":
-        // classifyAndLogAuthOutcome already emitted a scoped warn.
+        // Anything the server did not explain: an unknown payload or a failed request.
+        setEditError({ kind: "unexpected" });
         return;
       default:
         outcome satisfies never;
@@ -465,7 +459,6 @@ export function AdminRolesClient({ initialRoles }: Props) {
             role={editRole}
             loading={editTarget.loading}
             submitting={updating}
-            mutationError={updateMutationError}
             validationError={editError?.kind === "validation" ? editError : null}
             authError={editError?.kind === "auth" ? editError.authError : null}
             systemRoleError={editError?.kind === "systemRole" ? editError.message : null}

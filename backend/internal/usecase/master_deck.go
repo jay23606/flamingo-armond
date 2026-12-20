@@ -144,65 +144,18 @@ type masterDeckUsecase struct {
 	userCard   masterDeckUserCardRepo
 	userCG     masterDeckUserCardgroupRepo
 	roles      AdminRoleTxReader
-	tx         txRunner
+	tx         repository.TxRunner
 	logger     *slog.Logger
 }
 
-// NewMasterDeckUsecase constructs a masterDeckUsecase for production use. db is
-// the database handle used to open transactions; pass the same repository.Tx used by the
-// other usecase constructors. Panics when any dependency or the logger is nil.
+// NewMasterDeckUsecase requires a transaction runner and panics if any dependency is nil.
 func NewMasterDeckUsecase(
 	masterCG masterDeckCardgroupRepo,
 	masterCard masterDeckCardRepo,
 	userCard masterDeckUserCardRepo,
 	userCG masterDeckUserCardgroupRepo,
 	roles AdminRoleTxReader,
-	db repository.Tx,
-	logger *slog.Logger,
-) *masterDeckUsecase {
-	if masterCG == nil {
-		panic("usecase: master deck: masterCG is required")
-	}
-	if masterCard == nil {
-		panic("usecase: master deck: masterCard is required")
-	}
-	if userCard == nil {
-		panic("usecase: master deck: userCard is required")
-	}
-	if userCG == nil {
-		panic("usecase: master deck: userCG is required")
-	}
-	if roles == nil {
-		panic("usecase: master deck: admin role reader is required")
-	}
-	if db == nil {
-		panic("usecase: master deck: db is required")
-	}
-	if logger == nil {
-		panic("usecase: master deck: logger is required")
-	}
-	return &masterDeckUsecase{
-		clock:      systemClock{},
-		masterCG:   masterCG,
-		masterCard: masterCard,
-		userCard:   userCard,
-		userCG:     userCG,
-		roles:      roles,
-		tx:         newTxRunner(db),
-		logger:     logger,
-	}
-}
-
-// newMasterDeckUsecaseWithTx is the test-time constructor that injects an
-// explicit transaction runner. Production callers must use NewMasterDeckUsecase.
-// Panics when any dependency, the tx runner, or the logger is nil.
-func newMasterDeckUsecaseWithTx(
-	masterCG masterDeckCardgroupRepo,
-	masterCard masterDeckCardRepo,
-	userCard masterDeckUserCardRepo,
-	userCG masterDeckUserCardgroupRepo,
-	roles AdminRoleTxReader,
-	tx txRunner,
+	tx repository.TxRunner,
 	logger *slog.Logger,
 ) *masterDeckUsecase {
 	if masterCG == nil {

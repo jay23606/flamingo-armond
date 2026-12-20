@@ -23,7 +23,6 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"golang.org/x/sync/errgroup"
-	"gorm.io/gorm"
 
 	"backend/graph/generated"
 	"backend/graph/resolver"
@@ -89,13 +88,9 @@ func serverConfigFromEnv(logger *slog.Logger) serverConfig {
 	}
 }
 
-// appRepos bundles every repository instance, each built once over the same
-// *gorm.DB. Bundling removes the previous double-construction of the master
-// repos inside the notion-sync block and the long positional argument lists.
-// gorm is retained so buildResolver can construct the tx-taking usecases without
-// threading db through a separate parameter.
+// appRepos shares one transaction runner and one set of repositories across usecases.
 type appRepos struct {
-	gorm            *gorm.DB
+	tx              repository.TxRunner
 	user            repository.UserRepository
 	role            repository.RoleRepository
 	cardgroup       repository.CardgroupRepository
@@ -111,7 +106,7 @@ type appRepos struct {
 
 func newAppRepos(db *database.DB, logger *slog.Logger) *appRepos {
 	return &appRepos{
-		gorm:            db.GORM,
+		tx:              repository.NewTxRunner(db.GORM),
 		user:            repository.NewUserRepository(db.GORM),
 		role:            repository.NewRoleRepository(db.GORM),
 		cardgroup:       repository.NewCardgroupRepository(db.GORM),
@@ -159,17 +154,17 @@ func buildResolver(
 	notionSyncDisabled bool,
 	pingToken string,
 ) (*resolver.Resolver, *ping.Handler, *notionsync.Handler, error) {
-	masterDeckUC := usecase.NewMasterDeckUsecase(repos.masterCardgroup, repos.masterCard, repos.card, repos.cardgroup, repos.userRole, repos.gorm, logger)
-	userUC := usecase.NewUserUsecase(repos.gorm, repos.user, repos.userRole, logger)
-	cardgroupUC := usecase.NewCardgroupUsecase(repos.gorm, repos.cardgroup, repos.userRole)
+	masterDeckUC := usecase.NewMasterDeckUsecase(repos.masterCardgroup, repos.masterCard, repos.card, repos.cardgroup, repos.userRole, repos.tx, logger)
+	userUC := usecase.NewUserUsecase(repos.tx, repos.user, repos.userRole, logger)
+	cardgroupUC := usecase.NewCardgroupUsecase(repos.tx, repos.cardgroup, repos.userRole)
 	// Use the usecase port here, as with the CEFR word list below. Passing
 	// loader.UserPreferenceSource{} directly to NewLearnUsecase makes
 	// go-arch-lint infer a disallowed loader -> usecase dependency.
 	var learnPrefs usecase.UserPrefsForLearn = loader.UserPreferenceSource{}
 	learnUC := usecase.NewLearnUsecase(repos.card, repos.cardgroup, learnPrefs, service.NewOrderingPolicy(), 0, 0, nil)
-	swipeUC := usecase.NewSwipeUsecase(repos.gorm, repos.card, repos.cardgroup, repos.swipeRecord, service.NewFSRSScheduler(), repos.userCardFSRS, logger)
-	cardImportUC := usecase.NewCardImportUsecase(repos.cardgroup, repos.card, repos.gorm)
-	adminUserUC := usecase.NewAdminUser(repos.gorm, repos.user, repos.role, repos.userRole, adminGate)
+	swipeUC := usecase.NewSwipeUsecase(repos.tx, repos.card, repos.cardgroup, repos.swipeRecord, service.NewFSRSScheduler(), repos.userCardFSRS, logger)
+	cardImportUC := usecase.NewCardImportUsecase(repos.cardgroup, repos.card, repos.tx)
+	adminUserUC := usecase.NewAdminUser(repos.tx, repos.user, repos.role, repos.userRole, adminGate)
 	adminRoleUC := usecase.NewAdminRole(repos.role, adminGate)
 	lastViewedCardgroupUC := usecase.NewLastViewedCardgroup(repos.userPreference, repos.user)
 	updateLearnDisplayModeUC := usecase.NewUpdateLearnDisplayMode(repos.userPreference, repos.user)
@@ -192,8 +187,8 @@ func buildResolver(
 	var cefrWords domain.CEFRWordList = cefr.NewWordList()
 	cefrClassifier := service.NewCEFRClassifier(cefrWords)
 	cefrUC := usecase.NewCEFRUsecase(cefrClassifier)
-	masterCatalogUC := usecase.NewMasterCatalogUsecase(repos.gorm, repos.masterCardgroup, masterDeckUC, adminGate)
-	masterCardUC := usecase.NewMasterCardUsecase(repos.gorm, repos.masterCard, repos.masterCardgroup, adminGate, logger)
+	masterCatalogUC := usecase.NewMasterCatalogUsecase(repos.tx, repos.masterCardgroup, masterDeckUC, adminGate)
+	masterCardUC := usecase.NewMasterCardUsecase(repos.tx, repos.masterCard, repos.masterCardgroup, adminGate, logger)
 	statsUC := usecase.NewStats(repos.userCardFSRS, repos.swipeRecord, nil)
 
 	resolvers := resolver.NewResolver(userUC, cardgroupUC, cardUC, swipeUC, cardImportUC, adminUserUC, adminRoleUC, lastViewedCardgroupUC, updateLearnDisplayModeUC, updateNewCardRatioUC, learnUC, cefrUC, masterCatalogUC, masterCardUC, statsUC)
@@ -216,7 +211,7 @@ func buildNotionIntegration(
 	}
 	retryCfg.Logger = logger
 	notionFetcher := notion.NewFetcher(notionEnv.NotionToken, retryCfg)
-	notionSyncUC := usecase.NewMasterNotionSyncUsecase(notionFetcher, repos.masterCardgroup, repos.masterCard, repos.gorm, logger)
+	notionSyncUC := usecase.NewMasterNotionSyncUsecase(notionFetcher, repos.masterCardgroup, repos.masterCard, repos.tx, logger)
 	return notionsync.New(notionSyncUC, notionEnv.HandlerConfig), nil
 }
 
