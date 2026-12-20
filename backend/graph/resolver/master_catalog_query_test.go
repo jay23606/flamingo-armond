@@ -21,13 +21,13 @@ import (
 // a real usecase or database.
 type stubMasterCatalogUC struct {
 	gotInput usecase.MasterCatalogConnectionInput
-	out      *usecase.MasterCatalogConnectionOutput
+	out      *usecase.Connection[*usecase.MasterCatalogItem]
 	err      error
 
 	// Settable canned returns for the admin-management methods, exercised by
 	// master_catalog_admin_resolver_test.go. Each defaults to its zero value so
 	// the existing query tests (which never touch these) keep working.
-	adminOut       *usecase.MasterCatalogConnectionOutput
+	adminOut       *usecase.Connection[*usecase.MasterCatalogItem]
 	adminErr       error
 	adminMaster    *usecase.MasterWithCount
 	adminMasterErr error
@@ -61,7 +61,7 @@ type stubMasterCatalogUC struct {
 
 func (s *stubMasterCatalogUC) ListPublishedConnection(
 	_ context.Context, in usecase.MasterCatalogConnectionInput,
-) (*usecase.MasterCatalogConnectionOutput, error) {
+) (*usecase.Connection[*usecase.MasterCatalogItem], error) {
 	s.gotInput = in
 	return s.out, s.err
 }
@@ -71,7 +71,7 @@ func (s *stubMasterCatalogUC) FindPublishedMaster(_ context.Context, id string) 
 	return s.findPublishedRes, s.findPublishedErr
 }
 
-func (s *stubMasterCatalogUC) ListAdminConnection(_ context.Context, _ usecase.MasterCatalogConnectionInput) (*usecase.MasterCatalogConnectionOutput, error) {
+func (s *stubMasterCatalogUC) ListAdminConnection(_ context.Context, _ usecase.MasterCatalogConnectionInput) (*usecase.Connection[*usecase.MasterCatalogItem], error) {
 	return s.adminOut, s.adminErr
 }
 
@@ -121,7 +121,7 @@ func TestQueryResolver_MasterCatalog_Success(t *testing.T) {
 	t.Parallel()
 
 	stub := &stubMasterCatalogUC{
-		out: &usecase.MasterCatalogConnectionOutput{
+		out: &usecase.Connection[*usecase.MasterCatalogItem]{
 			Items: []*usecase.MasterCatalogItem{
 				{Cardgroup: &domain.MasterCardgroup{ID: "x", Name: domain.CardgroupName("X"), Status: domain.MasterStatusPublished}, CardCount: 5},
 			},
