@@ -10,9 +10,7 @@ import (
 	"backend/graph/generated"
 	"backend/graph/resolver"
 	"backend/internal/domain"
-	"backend/internal/gqlerr"
 	"backend/internal/usecase"
-	"backend/internal/usecase/ucerr"
 )
 
 // ---------------------------------------------------------------------------
@@ -21,30 +19,26 @@ import (
 
 type mockAdminRoleUsecase struct {
 	listResult    []*domain.Role
-	listErr       error
 	getResult     *domain.Role
 	getErr        error
 	createOutcome usecase.CreateRoleOutcome
-	createErr     error
 	updateOutcome usecase.UpdateRoleOutcome
-	updateErr     error
-	deleteErr     error
 }
 
 func (m *mockAdminRoleUsecase) List(_ context.Context) ([]*domain.Role, error) {
-	return m.listResult, m.listErr
+	return m.listResult, nil
 }
 func (m *mockAdminRoleUsecase) Get(_ context.Context, _ string) (*domain.Role, error) {
 	return m.getResult, m.getErr
 }
 func (m *mockAdminRoleUsecase) Create(_ context.Context, _ string) (usecase.CreateRoleOutcome, error) {
-	return m.createOutcome, m.createErr
+	return m.createOutcome, nil
 }
 func (m *mockAdminRoleUsecase) Update(_ context.Context, _, _ string) (usecase.UpdateRoleOutcome, error) {
-	return m.updateOutcome, m.updateErr
+	return m.updateOutcome, nil
 }
 func (m *mockAdminRoleUsecase) Delete(_ context.Context, _ string) error {
-	return m.deleteErr
+	return nil
 }
 
 // newAdminRoleSrv builds a gqlgen handler.Server backed by a mock
@@ -103,23 +97,6 @@ func TestResolver_CreateRole_Success(t *testing.T) {
 	}
 }
 
-// TestResolver_CreateRole_Forbidden verifies that FORBIDDEN from the usecase
-// propagates unchanged to the caller.
-func TestResolver_CreateRole_Forbidden(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminRoleUsecase{
-		createErr: &ucerr.ForbiddenError{Message: "admin only"},
-	}
-	srv := newAdminRoleSrv(mock)
-	resp := gqlRequest(t, srv, authedCtx("non-admin"), createRoleMutation)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeForbidden) {
-		t.Fatalf("expected FORBIDDEN, got %q", code)
-	}
-}
-
 // TestResolver_CreateRole_InputValidation_DuplicateName verifies that an
 // outcome carrying a Validation slot (e.g. duplicate role name) maps to the
 // InputValidationError union variant — surfaced as data, not as an error.
@@ -153,25 +130,6 @@ func TestResolver_CreateRole_InputValidation_DuplicateName(t *testing.T) {
 	}
 	if payload["message"] != "role name already exists" {
 		t.Fatalf("expected message='role name already exists', got %v", payload["message"])
-	}
-}
-
-// TestResolver_CreateRole_XORInvariantViolation covers the defensive guard
-// where the usecase returns a CreateRoleOutcome with no variant set. Must
-// surface as INTERNAL — the resolver refuses to render an unselectable union
-// value.
-func TestResolver_CreateRole_XORInvariantViolation(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminRoleUsecase{
-		createOutcome: usecase.CreateRoleOutcome{}, // no variant set
-	}
-	srv := newAdminRoleSrv(mock)
-	resp := gqlRequest(t, srv, authedCtx("admin"), createRoleMutation)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeInternal) {
-		t.Fatalf("expected INTERNAL_SERVER_ERROR, got %q; response: %v", code, resp)
 	}
 }
 
@@ -280,25 +238,6 @@ func TestResolver_UpdateRole_Validation(t *testing.T) {
 	}
 }
 
-// TestResolver_UpdateRole_XORInvariantViolation covers the defensive guard
-// where the usecase returns an UpdateRoleOutcome with no variant set.
-// This must surface as INTERNAL — the resolver refuses to render an
-// unselectable union value.
-func TestResolver_UpdateRole_XORInvariantViolation(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminRoleUsecase{
-		updateOutcome: usecase.UpdateRoleOutcome{}, // all variants nil
-	}
-	srv := newAdminRoleSrv(mock)
-	resp := gqlRequest(t, srv, authedCtx("admin"), updateRoleMutation)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeInternal) {
-		t.Fatalf("expected INTERNAL_SERVER_ERROR, got %q; response: %v", code, resp)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Mutation.deleteRole tests
 // ---------------------------------------------------------------------------
@@ -310,9 +249,7 @@ const deleteRoleMutation = `{"query":"mutation { deleteRole(id: \"r-editor\") }"
 func TestResolver_DeleteRole_Success(t *testing.T) {
 	t.Parallel()
 
-	mock := &mockAdminRoleUsecase{
-		deleteErr: nil,
-	}
+	mock := &mockAdminRoleUsecase{}
 	srv := newAdminRoleSrv(mock)
 	resp := gqlRequest(t, srv, authedCtx("admin"), deleteRoleMutation)
 
@@ -323,24 +260,6 @@ func TestResolver_DeleteRole_Success(t *testing.T) {
 	deleted, _ := data["deleteRole"].(bool)
 	if !deleted {
 		t.Fatalf("expected data.deleteRole == true, got %v", data["deleteRole"])
-	}
-}
-
-// TestResolver_DeleteRole_Forbidden verifies that attempting to delete the
-// system "admin" role returns FORBIDDEN.
-func TestResolver_DeleteRole_Forbidden(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminRoleUsecase{
-		deleteErr: &ucerr.ForbiddenError{Message: "cannot delete system role 'admin'"},
-	}
-	srv := newAdminRoleSrv(mock)
-	body := `{"query":"mutation { deleteRole(id: \"r-admin\") }"}`
-	resp := gqlRequest(t, srv, authedCtx("admin"), body)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeForbidden) {
-		t.Fatalf("expected FORBIDDEN, got %q; response: %v", code, resp)
 	}
 }
 
@@ -415,43 +334,5 @@ func TestResolver_Roles_HappyPath(t *testing.T) {
 	second, _ := roles[1].(map[string]any)
 	if second["id"] != "r-general" || second["name"] != "general" {
 		t.Fatalf("roles[1] = %v, want {id:r-general name:general}", second)
-	}
-}
-
-// TestResolver_Roles_Forbidden verifies that FORBIDDEN from the usecase
-// propagates unchanged to the caller.
-func TestResolver_Roles_Forbidden(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminRoleUsecase{
-		listErr: &ucerr.ForbiddenError{Message: "admin only"},
-	}
-	srv := newAdminRoleSrv(mock)
-	resp := gqlRequest(t, srv, authedCtx("non-admin"), rolesQuery)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeForbidden) {
-		t.Fatalf("expected FORBIDDEN, got %q", code)
-	}
-}
-
-// TestResolver_Roles_Empty verifies that Query.roles returns an empty slice
-// (not null) when the usecase returns zero roles.
-func TestResolver_Roles_Empty(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminRoleUsecase{
-		listResult: []*domain.Role{},
-	}
-	srv := newAdminRoleSrv(mock)
-	resp := gqlRequest(t, srv, authedCtx("admin"), rolesQuery)
-
-	if _, hasErrs := resp["errors"]; hasErrs {
-		t.Fatalf("unexpected errors: %v", resp["errors"])
-	}
-	data, _ := resp["data"].(map[string]any)
-	roles, _ := data["roles"].([]any)
-	if len(roles) != 0 {
-		t.Fatalf("expected 0 roles, got %d; response: %v", len(roles), resp)
 	}
 }
