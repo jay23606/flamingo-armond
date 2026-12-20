@@ -4,6 +4,7 @@ import { useMutation } from "@apollo/client/react";
 import { useCallback } from "react";
 import { prependMyCardgroupEdge } from "@/features/cardgroups/cache";
 import { classifyAndLogAuthOutcome } from "@/lib/apollo/errors";
+import type { MutationOutcome } from "@/lib/apollo/mutation-outcome";
 import { type CardgroupLimitReached, toCardgroupLimitReached } from "@/lib/cardgroups/quota";
 import { ImportMasterCardgroupMutation } from "./documents";
 
@@ -24,23 +25,18 @@ import { ImportMasterCardgroupMutation } from "./documents";
  * `rejected`), the resolved-but-unparseable and transport-error cases are
  * collapsed into a single `rejected` here, because no catalog caller
  * distinguishes them — both render the same generic error banner.
+ *
+ * `limit_reached` indicates a non-admin caller already owns the maximum number
+ * of cardgroups. Its `limit` and `current` are non-sensitive counts the client
+ * interpolates into localized copy. The backend message is dropped.
+ *
+ * `importMasterCardgroup` currently only emits UNAUTHENTICATED.
+ * The caller handles `forbidden` defensively with the sign-in prompt.
  */
-export type ImportMasterOutcome =
-  | { status: "success"; cardgroupId: string; cardgroupName: string }
-  | { status: "not_found" }
-  // The caller is a non-admin who already owns the maximum number of cardgroups.
-  // Unlike `not_found`, the payload IS carried: `limit` / `current` are non-sensitive
-  // counts the client interpolates into its own localized copy (the backend message
-  // is still dropped, same as everywhere else at this boundary).
-  | CardgroupLimitReached
-  // `auth.kind` mirrors the two GraphQL auth codes. `importMasterCardgroup`
-  // currently only emits UNAUTHENTICATED; `forbidden` is handled defensively so a
-  // future authorization rule degrades to the sign-in prompt, not the generic
-  // error banner.
-  | { status: "auth"; kind: "unauthenticated" | "forbidden" }
-  // The mutation threw a non-auth transport error, or resolved with an
-  // unparseable payload (unknown __typename / partial-response null bubble).
-  | { status: "rejected" };
+export type ImportMasterOutcome = MutationOutcome<
+  { cardgroupId: string; cardgroupName: string },
+  { status: "not_found" } | CardgroupLimitReached
+>;
 
 export type ImportMasterSuccess = Extract<ImportMasterOutcome, { status: "success" }>;
 

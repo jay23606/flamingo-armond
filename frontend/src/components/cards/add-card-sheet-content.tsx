@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { CardForm } from "@/components/cardgroups/card-form";
 import { useFormSheetClose } from "@/components/ui/form-sheet";
+import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 
 /**
  * Shared "add card" drawer body used by the cards screen
@@ -27,7 +28,7 @@ export function AddCardSheetContent({
   submit: (values: { front: string; back: string }) => Promise<void>;
   submitting: boolean;
   error: unknown;
-  validationError: { field: string; message: string } | null;
+  validationError: ValidationError | null;
   onDirtyChange: (dirty: boolean) => void;
   addedCount?: number;
 }) {

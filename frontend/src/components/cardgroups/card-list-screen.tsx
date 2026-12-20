@@ -19,6 +19,7 @@ import { FormSheet, useFormSheetClose } from "@/components/ui/form-sheet";
 import { useBulkSelection } from "@/hooks/use-bulk-selection";
 import type { useHeaderTakeoverSearch } from "@/hooks/use-header-takeover-search";
 import { getBackendErrorBanner } from "@/lib/apollo/errors";
+import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import type {
   CardFormValues,
   CardMutationOutcome,
@@ -42,7 +43,7 @@ function EditCardSheetContent({
   submit: (values: { front: string; back: string }) => Promise<void>;
   submitting: boolean;
   error: unknown;
-  validationError: { field: string; message: string } | null;
+  validationError: ValidationError | null;
 }) {
   const close = useFormSheetClose();
   const tCommon = useTranslations("Common");
