@@ -206,6 +206,6 @@ Two structural changes reduce the blast radius of future migration failures:
 
 The following operational expressions of the above patterns are documented in `docs/deployment.md`:
 
-- **Block/rescue around DELETE for fail-archive** — the teardown playbook wraps each provider DELETE in `block/rescue` so that a 5xx retry exhaustion writes a `delete_status: failed` archive entry instead of silently losing the audit trail. See `docs/deployment.md` § "When a DELETE exhausts retries on 5xx".
+- **Block/rescue around DELETE for fail-archive** — the teardown playbook wraps each provider DELETE in `block/rescue` so that a 5xx retry exhaustion writes a `delete_status: failed` archive entry instead of silently losing the audit trail. See `docs/deployment.md` § "Recovery".
 - **404 idempotency via dual-block pattern** — the pre-GET + dual-block structure means re-running a partially complete teardown is always safe: already-deleted resources produce `delete_status: already_gone` entries and the play continues. See `docs/deployment.md` § "Recovery".
 - **State-file lifecycle** — the state file is loaded once in preflight, embedded in the first archive of the run, and deleted only in postapply. It is preserved through partial failures. See `docs/deployment.md` § "State file" and § "Why teardown is irreversible".

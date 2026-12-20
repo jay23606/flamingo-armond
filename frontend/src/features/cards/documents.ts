@@ -60,8 +60,6 @@ export const CardsByCardgroupConnectionQuery = graphql(`
  * `cardgroupId` is dynamic per-route, so the export is a factory rather than
  * a static object (the cardgroups-list precedent in `features/cardgroups/documents.ts`
  * has no parent scope).
- *
- * See: docs/pagination/variables-shape-must-match.md
  */
 export function cardsDefaultVars(cardgroupId: string): CardsByCardgroupConnectionQueryVariables {
   return {

@@ -4,7 +4,7 @@ import { config } from "./middleware";
 
 // Route Handlers that write their own auth cookies and the /api GraphQL proxy
 // must stay outside the matcher: refreshed middleware cookies would race the
-// handler's writes on the same response (see docs/frontend/auth-supabase.md).
+// handler's writes on the same response.
 describe("middleware matcher", () => {
   it.each([
     "/auth/callback",

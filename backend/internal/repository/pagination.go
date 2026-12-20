@@ -4,7 +4,7 @@ import "strings"
 
 // PageCap is the repository-level limit that lets the +1 fetch trick survive a
 // request at the documented maximum page size. See
-// .claude/rules/pagination.md § "Page-size cap asymmetry".
+// .claude/rules/pagination.md.
 const PageCap = 101 // maxPageSize (100) + 1
 
 // ClampPageSize clamps want to [0, PageCap]. A negative want returns 0 so the

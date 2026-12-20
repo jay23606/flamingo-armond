@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fail when a committed doc cites a source location by line number.
-# Rule: docs/doc-organization.md § "Describe code locations by structure, not line number".
+# Cite source files and symbols as required by docs/CLAUDE.md.
 # Fenced regions are skipped so quoted compiler / linter output keeps passing.
 set -euo pipefail
 
@@ -48,7 +48,7 @@ hits=$(awk '
 ' "${files[@]}")
 
 if [[ -n "$hits" ]]; then
-  echo "ERROR: line-number citation in committed docs (see docs/doc-organization.md § \"Describe code locations by structure, not line number\")." >&2
+  echo "ERROR: line-number citation in committed docs (see docs/CLAUDE.md)." >&2
   echo "Reference code by symbol name instead. Quoted tool output belongs inside a fenced code block." >&2
   echo "$hits" >&2
   exit 1

@@ -17,7 +17,6 @@ import (
 // intentionally avoided: gormMasterCardgroup carries a TableName() method that
 // confuses GORM's embedded-struct schema parser when the outer scan target is a
 // different type, silently leaving every embedded column at its Go zero value.
-// See docs/backend/library-gotchas/gorm-embedded-tablename-scan-confusion.md.
 type gormMasterCatalogRow struct {
 	ID               string    `gorm:"column:id"`
 	Name             string    `gorm:"column:name"`

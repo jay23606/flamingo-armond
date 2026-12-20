@@ -73,7 +73,7 @@ export default function CardsNewClient({
   // can fail typed when the cardgroup was deleted between page render and
   // submit), then navigate away. When a returnTo param was supplied (and
   // passed the open-redirect guard above), push to that path; otherwise push
-  // to the cardgroup's edit page. See .claude/rules/pagination.md § "Frontend cache patterns".
+  // to the cardgroup's edit page.
   function finishCreationAndNavigate() {
     if (!currentId) return;
     setLastViewed(currentId);

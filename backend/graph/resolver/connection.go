@@ -52,10 +52,8 @@ func orderedCursorEncoder(ord usecase.PageOrdering, keys map[string]string) func
 // buildPageInfo assembles the Relay PageInfo from the boundary flags and the
 // start/end cursor strings. Every caller passes the raw boundary id through
 // encodeCursor / encodeBoundaryCursor, which applies the connection's encoder
-// exactly once: the usecase connection output carries RAW ids, never
-// pre-encoded cursors. Encoding in the usecase layer would double-encode the
-// PageInfo cursors (see the "Cursor encoding happens exactly once" rule in
-// .claude/rules/pagination.md).
+// exactly once at the resolver boundary. The usecase connection output carries
+// raw ids to avoid double-encoding the PageInfo cursors.
 func buildPageInfo(hasNext, hasPrev bool, start, end *string) *model.PageInfo {
 	return &model.PageInfo{
 		HasNextPage:     hasNext,
@@ -69,9 +67,9 @@ func buildPageInfo(hasNext, hasPrev bool, start, end *string) *model.PageInfo {
 // maps the node, skips the item (logging a per-aggregate label) when the node
 // is nil so the non-null edge.node schema contract holds, and otherwise appends
 // an edge whose cursor is enc(getID(item)). enc is called exactly once per edge
-// inside the loop, preserving the "cursor encoding happens exactly once"
-// invariant in .claude/rules/pagination.md. All five to*ConnectionModel shims
-// below pass their encoder, node-mapper, id accessor, and edge constructor:
+// inside the loop, ensuring each cursor is encoded exactly once at the resolver
+// boundary. All five to*ConnectionModel shims below pass their encoder,
+// node-mapper, id accessor, and edge constructor:
 // cursor.Encode for the one connection still on v1, orderedCursorEncoder for
 // the migrated ones whose ordering key can be edited between two page fetches.
 func buildEdges[Item any, Node any, Edge any](

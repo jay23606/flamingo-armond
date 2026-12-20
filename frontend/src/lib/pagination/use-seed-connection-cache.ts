@@ -47,7 +47,7 @@ function connectionPayload(data: unknown): unknown {
  * The seed is gated by a synchronous `seededRef` boolean so React Strict Mode's
  * double-invoke still produces exactly one write. Seeding in a `useEffect` would
  * create a window between first paint and the post-render write where `useQuery`
- * sees an empty cache. See `docs/pagination/synchronous-ssr-cache-seed.md`.
+ * sees an empty cache.
  *
  * `writeQuery` is the rare write-during-render that is safe here: it does not
  * synchronously re-render the caller, and writing the same data to the same

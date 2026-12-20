@@ -57,4 +57,4 @@ The script writes `architecture.png` next to itself. Re-run after updating
   the GitHub Actions readiness ping.
 
 For the narrative version of the same picture, see `docs/deployment.md`
-("Topology"), `docs/backend.md`, `frontend/CLAUDE.md`, and `docs/notion-sync.md`.
+("Topology") and `docs/notion-sync.md`.

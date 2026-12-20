@@ -8,7 +8,7 @@ import { VerifySessionQuery } from "./queries";
 // /login forwards a locally-authenticated visitor here instead of straight to `/`.
 // Signing out unconditionally would let any cross-site link log the user out; this
 // handler clears only a session the backend already rejects, so `/` <-> `/login`
-// cannot loop on a deleted account (see docs/frontend/routing-topology.md).
+// cannot loop on a deleted account.
 export async function GET(request: NextRequest) {
   const origin = new URL(request.url).origin;
   try {

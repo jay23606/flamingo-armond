@@ -629,8 +629,7 @@ func TestMasterCardRepository_FindByMasterCardgroupAndFront(t *testing.T) {
 // truncates to microsecond precision; cursor comparisons must use those values).
 // The prefix is the per-test isolation token: paginated queries on the shared
 // parallel DB scope themselves via a search predicate on this prefix so rows from
-// other parallel tests never leak into a no-cursor first=N window (see
-// `.claude/rules/go-library-gotchas.md` shared-parallel-db rule).
+// other parallel tests never leak into a no-cursor first=N window.
 func insertMasterCardsSeq(t *testing.T, ctx context.Context, repo repository.MasterCardRepository, mcgID, prefix string, n int) []*domain.MasterCard {
 	t.Helper()
 	now := time.Now().UTC()

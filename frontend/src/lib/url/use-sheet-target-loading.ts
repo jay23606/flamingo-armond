@@ -17,8 +17,7 @@
  * `matchesSheet` is `true` once the lazy query's own `variables.id` equals the
  * currently-open sheet id, i.e. the settled result belongs to the open sheet.
  *
- * Used by `useSheetEditTarget` for the users and roles sheets. See
- * `docs/frontend/url-backed-sheet-state.md` for the full rationale.
+ * Used by `useSheetEditTarget` for the users and roles sheets.
  */
 export type SheetTargetQueryState = {
   /** `useLazyQuery`'s `called` flag — false until the firing effect runs. */

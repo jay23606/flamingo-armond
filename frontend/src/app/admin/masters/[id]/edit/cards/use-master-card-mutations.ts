@@ -78,7 +78,6 @@ export interface UseMasterCardMutationsInput {
    * The connection's active query variables (search-filter-aware). MUST be the
    * same object the live `useQuery` is keyed on so cache reads/writes land on
    * the right entry under any active search filter.
-   * See docs/pagination/optimistic-rollback-cache-key.md.
    */
   queryVariables: AdminMasterCardsConnectionQueryVariables;
 }

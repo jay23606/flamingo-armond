@@ -66,8 +66,6 @@ export const CatalogMasterDeckQuery = graphql(`
  * `masterCardgroupId` is dynamic per-route, so the export is a factory rather
  * than a static object (mirrors `cardsDefaultVars` in
  * `features/cards/documents.ts`).
- *
- * See: docs/pagination/variables-shape-must-match.md
  */
 export function catalogCardsDefaultVars(
   masterCardgroupId: string,

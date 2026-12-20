@@ -7,7 +7,7 @@ import { isUserOnboarded } from "@/lib/auth/onboarding";
 import { learnPath } from "@/lib/routes";
 import { requireAuthenticated } from "@/lib/supabase/auth-status";
 
-// Root redirect — see docs/frontend/routing-topology.md.
+// Root redirect.
 export default async function HomePage() {
   await requireAuthenticated("/login");
 

@@ -11,7 +11,7 @@ repo's own rule files — read them before reviewing:
 - `.claude/rules/error-wrapping.md` (eris-only; `usecase: <module>:` layer prefixes;
   `ucerr.*` typed errors; resolver wraps every usecase error via
   `gqlerr.FromUsecaseError`; usecase must not import gqlerr).
-- `.claude/rules/backend-layering.md` (the five layer invariants; go-arch-lint).
+- `.claude/rules/backend-layering.md` (layer dependency rules; go-arch-lint).
 - `.claude/rules/go-library-gotchas.md` (Echo v5 `*echo.Context` pointer receiver;
   `uuid.NewV7` failure must propagate; GORM `WHERE id IN ?` empty-slice full scan;
   JWT `WithValidMethods` whitelist).

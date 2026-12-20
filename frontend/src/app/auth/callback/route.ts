@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 // The post-exchange destination is always `/` — HomePage owns the routing
-// decision (see docs/frontend/routing-topology.md). If a return-to is ever
+// decision. If a return-to is ever
 // wired here, route the caller-supplied value through `sanitizeReturnTo`
 // (`@/lib/sanitize-return-to`) rather than re-deriving an inline guard.
 export async function GET(request: NextRequest) {

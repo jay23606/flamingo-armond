@@ -15,7 +15,7 @@ mise install
 # from the working directory, so a root `mise install` never sees this file.
 mise -C backend install
 
-# Install workspace deps. The frontend workspace is populated with a Next.js 16 App Router scaffold (see `frontend/CLAUDE.md`).
+# Install workspace deps.
 pnpm install
 ```
 
@@ -162,7 +162,7 @@ The backend never grants the `admin` role on its own. The `make sync-env` seed t
 psql "$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
 ```
 
-Run the two statements from the `seed-admin` task in `playbooks/setup.yml` after substituting the signed-in address for the email template. The first ensures the `public.users` row exists and the second grants admin access. Both tolerate existing rows. The `make seed-admin EMAIL=you@example.com` target runs these statements — see [`backend-auth.md` § "Bootstrap admin via `SUPER_USER_EMAILS`"](backend-auth.md#bootstrap-admin-via-super_user_emails).
+Run the two statements from the `seed-admin` task in `playbooks/setup.yml` after substituting the signed-in address for the email template. The first ensures the `public.users` row exists and the second grants admin access. Both tolerate existing rows. The `make seed-admin EMAIL=you@example.com` target runs these statements.
 
 ### Day-to-day
 
@@ -214,7 +214,7 @@ pnpm --filter frontend codegen
 
 `make codegen` at the repo root runs both steps together. The same applies whenever the `schema/*.graphql` source changes on the active branch, since the generated output is not updated by `git checkout`.
 
-See [§ "Policy on generated files"](#policy-on-generated-files) for the full rationale behind gitignoring codegen output, and [`docs/backend/library-gotchas/go-arch-lint-testdata-and-generated-exclusions.md`](backend/library-gotchas/go-arch-lint-testdata-and-generated-exclusions.md) for the same requirement applied to `go-arch-lint`.
+See [§ "Policy on generated files"](#policy-on-generated-files) for the full rationale behind gitignoring codegen output.
 
 ### Extracting a single file's hunk from a mixed-purpose commit
 

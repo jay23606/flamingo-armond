@@ -106,7 +106,7 @@ function CreateCardgroupSheetContent({
  *  - Debounced search (300ms; searchInput → searchQuery), passed as the
  *    `search` variable on MyCardgroupsConnectionQuery.
  *  - Infinite scroll via IntersectionObserver, with an in-flight guard via
- *    useRef<boolean> (per docs/pagination/intersection-observer-in-flight-guard.md).
+ *    useRef<boolean>.
  *  - fetchMoreError halt gate — observer short-circuits while an error banner
  *    is showing; user must click Retry to resume.
  *  - SSR seed: writes initialConnection into the cache once at mount via

@@ -33,8 +33,7 @@ export type CreateCardgroupOutcome =
  * No `optimisticResponse`: typed errors (FORBIDDEN, InputValidationError for a
  * duplicate name) can fail the mutation, and Apollo does not consistently roll
  * back optimistic writes for typed GraphQL errors. See
- * .claude/rules/pagination.md § "Drop optimisticResponse for mutations that can
- * fail with typed GraphQL errors".
+ * .claude/rules/pagination.md.
  */
 export function useCreateCardgroup() {
   const [createCardgroup, { loading }] = useMutation(CreateCardgroupMutation, {

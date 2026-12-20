@@ -147,7 +147,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr,
 			"violation: %s returns bare '%s' but '%s' emits typed ucerr.* errors; "+
 				"add to allowlist.txt or promote to a *Result union "+
-				"(see docs/backend/error-wrapping/outcome-union-enforcement.md)\n",
+				"(see backend/cmd/schema-lint/README.md)\n",
 			v.Mutation, v.ReturnType, v.UsecaseTarget,
 		)
 	}

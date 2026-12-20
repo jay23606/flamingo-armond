@@ -63,9 +63,7 @@ export function matchesRoute(pathname: string, route: string): boolean {
 /**
  * Resolve the active center-nav item from the current pathname.
  *
- * Uses a positive-allowlist style (per
- * `docs/frontend/typescript-conventions.md` § "Positive allowlist over
- * negative exclusion") so that future top-level routes do not silently match an
+ * Uses a positive allowlist so that future top-level routes do not silently match an
  * existing nav item.
  */
 export function resolveActiveItem(pathname: string): ActiveItem {

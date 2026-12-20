@@ -105,7 +105,7 @@ export interface UseConnectionPaginationResult<
 // cursor-paginated lists. Generalised from the cards-by-cardgroup hook;
 // the only document-specific bits (the query, the variables factory, the
 // connection accessor + edges concat) are injected by the caller. Preserves
-// three invariants from .claude/rules/pagination.md: the IO in-flight guard
+// three invariants: the IO in-flight guard
 // (useRef<boolean>), the React 19.2 useEffectEvent observer advance path, and
 // the immediate-reset effect driven by searchQuery changes.
 export function useConnectionPagination<
@@ -132,8 +132,7 @@ export function useConnectionPagination<
   const [fetchMoreError, setFetchMoreError] = useState<string | null>(null);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
-  // In-flight guard MUST be useRef<boolean>, not useState — see
-  // docs/pagination/intersection-observer-in-flight-guard.md.
+  // In-flight guard MUST be useRef<boolean>, not useState.
   const fetchingRef = useRef(false);
   // Set when the last page request failed because its cursor row no longer
   // exists. Retry then re-issues the whole query instead of re-sending the dead
@@ -144,7 +143,6 @@ export function useConnectionPagination<
   // When the active search query changes, any in-flight fetchMore from the
   // previous search holds a stale cursor. Reset the IO guard and error state
   // immediately so the new query starts from a clean slate.
-  // See docs/pagination/intersection-observer-in-flight-guard.md.
   // biome-ignore lint/correctness/useExhaustiveDependencies: searchQuery is an intentional trigger dependency; it is not referenced in the body because the effect resets derived IO state, not searchQuery itself.
   useEffect(() => {
     fetchingRef.current = false;
@@ -192,7 +190,6 @@ export function useConnectionPagination<
           deadCursorRef.current = isDeadCursorError(err);
           // Structured warn for operator triage: name + request context only.
           // err.message is omitted — backend messages may carry user-authored content.
-          // See docs/frontend/rsc-error-handling/redact-err-message-from-console-payloads.md.
           console.warn(`${logScope} fetchMore failed`, {
             name: err instanceof Error ? err.name : "unknown",
             searchQuery,

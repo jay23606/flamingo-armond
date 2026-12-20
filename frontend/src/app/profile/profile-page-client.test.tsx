@@ -483,8 +483,7 @@ describe("<DisplayModeSection> error handling and no-op guard", () => {
     // GraphQL error). Apollo v3 does not reliably roll back optimistic writes on
     // typed GraphQL errors — only on network errors. So no `optimisticResponse`
     // must appear in the mutate call; the component rolls back manually in .catch.
-    // See .claude/rules/pagination.md § "Drop `optimisticResponse` for mutations
-    // that can fail with typed GraphQL errors".
+    // See .claude/rules/pagination.md.
     //
     // Strategy: slice the source between the `updateMode({` mutate call and the
     // `} catch (` that follows it, and assert no `optimisticResponse` key appears.

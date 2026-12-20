@@ -59,8 +59,7 @@ export async function CatalogDeckContent({ id }: { id: string }) {
       }),
     ]);
   } catch (err) {
-    // Structural parse per .claude/rules/frontend-rsc-error-handling.md §
-    // "Structurally parse GraphQL extensions.code — never substring-match".
+    // Structural parse per .claude/rules/frontend-rsc-error-handling.md.
     redirectIfAuthError(err, "/login");
     // A DRAFT, card-less or unknown deck rejects the cards query as BAD_USER_INPUT
     // on `masterCardgroupId` (draft existence and emptiness are never revealed) →

@@ -21,10 +21,7 @@ type AuthErrorBannerProps = {
 /**
  * Shared degraded sign-in banner for a mid-session mutation auth failure
  * (UNAUTHENTICATED / FORBIDDEN). Renders the resolved copy followed by a
- * `<Link href="/login">` rather than a client-side redirect, per
- * `.claude/rules/frontend-rsc-error-handling.md` § "Mid-session UNAUTHENTICATED
- * in a client component: degraded banner with `<Link href="/login">`, not
- * `redirect()`".
+ * `<Link href="/login">` so users can sign in without an automatic redirect.
  */
 export function AuthErrorBanner({ testId, message, signInLabel, className }: AuthErrorBannerProps) {
   return (

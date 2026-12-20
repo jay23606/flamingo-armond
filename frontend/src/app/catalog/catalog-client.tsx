@@ -30,7 +30,7 @@ interface CatalogClientProps {
  *    variable on MasterCatalogQuery.
  *  - Infinite scroll via useMasterCatalogConnection, which delegates to useSearchableConnection.
  *    The underlying pagination hook owns the IntersectionObserver and the in-flight
- *    useRef<boolean> guard (per docs/pagination/intersection-observer-in-flight-guard.md).
+ *    useRef<boolean> guard.
  *  - fetchMoreError halt gate — the observer short-circuits while an error banner
  *    is showing; the user must click Retry to resume.
  */

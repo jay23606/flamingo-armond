@@ -386,7 +386,6 @@ func notionDuplicateFrontDiagnostic(dropped, _ masterCardCandidate) CardImportEr
 
 // warnSkippedMasterRow emits a structured warn for a master-card row whose
 // constructor (domain.NewMasterCard) failed and was dropped from the import.
-// See docs/backend/error-wrapping/log-structured-event-when-batch-item-fails.md.
 func (u *MasterNotionSyncUsecase) warnSkippedMasterRow(
 	ctx context.Context, masterCardgroupID string, position int, reason error,
 ) {

@@ -19,8 +19,7 @@ type mockSwipeRecordRepoForSwipe struct {
 	created   *domain.SwipeRecord
 	// phaseBeforeAtCreate is a value snapshot of created.PhaseBefore taken at
 	// CreateTx call time, so an "X before Y" ordering assertion sees the
-	// pre-rating phase rather than a post-hoc read of a possibly-mutated state
-	// (docs/backend/library-gotchas/mock-snapshot-for-ordering-assertion.md).
+	// pre-rating phase rather than a post-hoc read of a possibly-mutated state.
 	phaseBeforeAtCreate domain.FSRSPhase
 	// stabilityBeforeAtCreate is the same kind of value snapshot for
 	// created.StabilityBefore.
@@ -103,8 +102,7 @@ func TestSwipeUsecase_HandleSwipeCreatesUserFSRSStateForFirstSwipe(t *testing.T)
 // Phase past New, so asserting PhaseBefore == New AND the upserted Phase != New
 // pins that the snapshot was captured before the mutation. The same argument pins
 // StabilityBefore against the new-card starting stability. The mock snapshots
-// both at CreateTx call time
-// (docs/backend/library-gotchas/mock-snapshot-for-ordering-assertion.md).
+// both at CreateTx call time.
 func TestSwipeUsecase_HandleSwipe_RecordsPreRatingPhase(t *testing.T) {
 	t.Parallel()
 

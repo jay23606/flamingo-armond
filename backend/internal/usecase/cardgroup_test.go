@@ -1526,8 +1526,7 @@ func TestCardgroupUsecase_Create_CountByOwnerCancelled_IdentityPreserved(t *test
 // hydrating the cursor must reach the caller unwrapped so the resolver routes it
 // to Cancelled via errors.Is. assertCancelled alone is too weak — errors.Is walks
 // the eris chain, so it passes even for eris.Wrap(context.Canceled, ...); the bare
-// err == context.Canceled check pins that no wrap snuck in. See
-// docs/backend/error-wrapping/pin-unwrapped-context-error-with-identity-check.md.
+// err == context.Canceled check pins that no wrap snuck in.
 func TestCardgroupUC_Connection_CursorFindByIDCancelled(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{findErr: context.Canceled}

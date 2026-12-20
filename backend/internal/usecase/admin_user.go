@@ -20,8 +20,7 @@ import (
 // AdminUser.List. The resolver wraps it into model.UserConnection. It mirrors
 // the other connection outputs (e.g. CardConnectionOutput): Users holds the raw
 // page rows and StartCur/EndCur carry RAW user ids; the resolver applies
-// cursor.Encode exactly once at the resolver→model boundary (see the "Cursor
-// encoding happens exactly once" rule in .claude/rules/pagination.md).
+// cursor.Encode exactly once at the resolver→model boundary.
 type AdminUserConnection struct {
 	Users      []*domain.User
 	TotalCount int64
