@@ -83,8 +83,8 @@ func TestToCardConnectionModel_Cursors(t *testing.T) {
 
 	c1 := &domain.Card{ID: "c1", CardFace: domain.CardFace{Front: "Q1", Back: "A1"}, CardgroupID: domain.CardgroupID("cg1")}
 	c2 := &domain.Card{ID: "c2", CardFace: domain.CardFace{Front: "Q2", Back: "A2"}, CardgroupID: domain.CardgroupID("cg1")}
-	out := &usecase.CardConnectionOutput{
-		Cards:      []*domain.Card{c1, c2},
+	out := &usecase.Connection[*domain.Card]{
+		Items:      []*domain.Card{c1, c2},
 		TotalCount: 2,
 		StartCur:   "c1",
 		EndCur:     "c2",
@@ -134,13 +134,13 @@ func TestToCardgroupConnectionModel_Cursors(t *testing.T) {
 
 	cg1 := &domain.Cardgroup{ID: domain.CardgroupID("cg1"), Name: "Alpha", OwnerID: "u1"}
 	cg2 := &domain.Cardgroup{ID: domain.CardgroupID("cg2"), Name: "Beta", OwnerID: "u1"}
-	out := &usecase.CardgroupConnectionOutput{
-		Cardgroups: []*domain.Cardgroup{cg1, cg2},
-		StartCur:   "cg1",
-		EndCur:     "cg2",
-		HasNext:    true,
-		HasPrev:    false,
-		Ordering:   usecase.PageOrdering{OrderBy: "updated_at", Direction: "DESC"},
+	out := &usecase.Connection[*domain.Cardgroup]{
+		Items:    []*domain.Cardgroup{cg1, cg2},
+		StartCur: "cg1",
+		EndCur:   "cg2",
+		HasNext:  true,
+		HasPrev:  false,
+		Ordering: usecase.PageOrdering{OrderBy: "updated_at", Direction: "DESC"},
 		OrderKeys: map[string]string{
 			"cg1": "2026-07-20T01:00:00Z",
 			"cg2": "2026-07-20T00:00:00Z",

@@ -517,10 +517,10 @@ func TestAdminUser_List_Page1(t *testing.T) {
 	if out.TotalCount != 3 {
 		t.Fatalf("TotalCount = %d, want 3", out.TotalCount)
 	}
-	if len(out.Users) != 3 {
-		t.Fatalf("len(Users) = %d, want 3", len(out.Users))
+	if len(out.Items) != 3 {
+		t.Fatalf("len(Items) = %d, want 3", len(out.Items))
 	}
-	for i, usr := range out.Users {
+	for i, usr := range out.Items {
 		if usr != page[i] {
 			t.Fatalf("Users[%d] mismatch", i)
 		}
@@ -567,11 +567,11 @@ func TestAdminUser_List_ForwardPage2(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(out.Users) != 2 {
-		t.Fatalf("len(Users) = %d, want 2 (trailing row trimmed)", len(out.Users))
+	if len(out.Items) != 2 {
+		t.Fatalf("len(Items) = %d, want 2 (trailing row trimmed)", len(out.Items))
 	}
-	if string(out.Users[0].ID) != "u-2" || string(out.Users[1].ID) != "u-3" {
-		t.Fatalf("users = %v, want [u-2, u-3]", out.Users)
+	if string(out.Items[0].ID) != "u-2" || string(out.Items[1].ID) != "u-3" {
+		t.Fatalf("users = %v, want [u-2, u-3]", out.Items)
 	}
 	if !out.HasNext {
 		t.Fatal("HasNext = false, want true (extra row present)")
@@ -693,8 +693,8 @@ func TestAdminUser_List_FirstZero_TotalCountOnly(t *testing.T) {
 	if users.listCalls != 1 || users.lastListFirst != 0 {
 		t.Fatalf("want one ListPage call with first=0, got calls=%d first=%d", users.listCalls, users.lastListFirst)
 	}
-	if len(out.Users) != 0 || out.TotalCount != 7 {
-		t.Fatalf("want empty page with TotalCount=7, got len=%d total=%d", len(out.Users), out.TotalCount)
+	if len(out.Items) != 0 || out.TotalCount != 7 {
+		t.Fatalf("want empty page with TotalCount=7, got len=%d total=%d", len(out.Items), out.TotalCount)
 	}
 	if out.HasNext || out.HasPrev {
 		t.Fatalf("want HasNext=false HasPrev=false, got %v %v", out.HasNext, out.HasPrev)
