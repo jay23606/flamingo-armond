@@ -4,12 +4,7 @@ import { useLazyQuery } from "@apollo/client/react";
 import { useCallback } from "react";
 import { classifyAndLogAuthOutcome } from "@/lib/apollo/errors";
 import { MergeMasterCardgroupPreviewQuery } from "./queries";
-
-export type MergeFromCatalogPreviewOutcome =
-  | { status: "success"; addedCount: number; updatedCount: number }
-  | { status: "not_found" }
-  | { status: "auth"; kind: "unauthenticated" | "forbidden" }
-  | { status: "rejected" };
+import type { MergeFromCatalogOutcome } from "./use-merge-from-catalog";
 
 /**
  * Dry-run preview of `mergeMasterCardgroup`. Returns the projected add/update tally
@@ -26,7 +21,7 @@ export function useMergeFromCatalogPreview(targetCardgroupId: string) {
   });
 
   const previewMerge = useCallback(
-    async (masterCardgroupId: string): Promise<MergeFromCatalogPreviewOutcome> => {
+    async (masterCardgroupId: string): Promise<MergeFromCatalogOutcome> => {
       try {
         const result = await runPreview({
           variables: { input: { masterCardgroupId, cardgroupId: targetCardgroupId } },

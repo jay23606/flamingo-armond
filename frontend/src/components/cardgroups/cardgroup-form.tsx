@@ -4,6 +4,7 @@ import { useForm } from "@tanstack/react-form";
 import { useTranslations } from "next-intl";
 import type React from "react";
 import { Button } from "@/components/ui/button";
+import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import { DirtyStateBridge } from "@/lib/forms/dirty-state-bridge";
 import { FormField } from "@/lib/forms/form-field";
 import { submitFormHandler, wrapSubmit } from "@/lib/forms/submit-handler";
@@ -18,7 +19,7 @@ type CardgroupFormProps = {
   /** Parent passes Apollo mutation `loading` state. */
   submitting?: boolean;
   /** Typed InputValidationError from outcome-union mutations; only field === "name" is rendered, other fields are ignored. */
-  validationError?: { field: string; message: string } | null;
+  validationError?: ValidationError | null;
   /** Extra controls rendered next to the submit button (e.g. Delete button on Edit page). */
   secondarySlot?: React.ReactNode;
   /** Notifies the parent sheet of the form's TanStack `isDirty` state (drives the discard guard). */

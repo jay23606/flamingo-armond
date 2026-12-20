@@ -4,7 +4,10 @@ import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { MergeReviewPanel } from "@/app/cardgroups/[id]/edit/_components/merge-review-panel";
-import { useMergeFromCatalog } from "@/app/cardgroups/[id]/use-merge-from-catalog";
+import {
+  type MergeFromCatalogOutcome,
+  useMergeFromCatalog,
+} from "@/app/cardgroups/[id]/use-merge-from-catalog";
 import { useMergeFromCatalogPreview } from "@/app/cardgroups/[id]/use-merge-from-catalog-preview";
 import { ConnectionListFooter } from "@/components/layout/connection-list-footer";
 import { SearchInput } from "@/components/search/search-input";
@@ -23,10 +26,7 @@ type ReviewState =
   | { phase: "error"; message: string };
 
 /** Outcome shape shared by `previewMerge` and `mergeFromCatalog`'s non-success variants. */
-type MergeFailureOutcome =
-  | { status: "not_found" }
-  | { status: "auth"; kind: "unauthenticated" | "forbidden" }
-  | { status: "rejected" };
+type MergeFailureOutcome = Exclude<MergeFromCatalogOutcome, { status: "success" }>;
 
 /** Maps a non-success merge outcome to its localized review-error message. */
 function mergeOutcomeMessage(

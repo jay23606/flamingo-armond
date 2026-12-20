@@ -8,6 +8,7 @@ import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { getBackendErrorBanner, getBackendFieldErrors } from "@/lib/apollo/errors";
+import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import { DirtyStateBridge } from "@/lib/forms/dirty-state-bridge";
 import { FormField } from "@/lib/forms/form-field";
 import { submitFormHandler, wrapSubmit } from "@/lib/forms/submit-handler";
@@ -30,7 +31,7 @@ export type CardFormProps = {
    * inline field error shows the server message instead of the
    * substring-matched `BAD_USER_INPUT` text.
    */
-  validationError?: { field: string; message: string } | null;
+  validationError?: ValidationError | null;
   onCancel?: () => void;
   /** Notifies the parent sheet of the form's TanStack `isDirty` state (drives the discard guard). */
   onDirtyChange?: (dirty: boolean) => void;

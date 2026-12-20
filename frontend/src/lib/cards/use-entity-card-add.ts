@@ -5,6 +5,7 @@ import { useApolloClient, useMutation } from "@apollo/client/react";
 import type { TypedDocumentNode } from "@graphql-typed-document-node/core";
 import { useCallback } from "react";
 import { prependConnectionEdge } from "@/lib/apollo/connection-cache";
+import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 import {
   type CardFormValues,
   type CardMutationOutcome,
@@ -27,7 +28,7 @@ type CreateClassification<TNode extends CardNodeLike> =
 /** Classification shared by edits and back-only overwrites. */
 type UpdateClassification =
   | { kind: "success" }
-  | { kind: "validation"; field: string; message: string }
+  | ({ kind: "validation" } & ValidationError)
   | { kind: "unknown"; typename: string | null };
 
 export interface EntityCardAddConfig<
