@@ -19,7 +19,6 @@ type Props = {
   email: string | null;
   initial: { displayName: string; bio: string };
   displayMode: LearnDisplayMode;
-  // Null for non-admins or when the admin-only ratio query could not load a value.
   newCardRatio: { numerator: number; denominator: number } | null;
   isAdmin: boolean;
 };
@@ -55,11 +54,7 @@ function ProfileSheetBody({
   );
 }
 
-// `/profile` edits a singleton aggregate (the signed-in user's own profile)
-// that has no per-entity id in the URL space. `useSheetSearchParam` expects an
-// `id` for `mode: "edit"`, so this page uses a fixed sentinel that cannot
-// collide with any real entity id (no other admin surface routes "self" to an
-// entity). The contract is local to this page; the hook stays unaware.
+// Edit mode requires an ID, but the profile URL has no entity ID.
 const PROFILE_SHEET_SENTINEL_ID = "self";
 
 export function ProfilePageClient({ email, initial, displayMode, newCardRatio, isAdmin }: Props) {

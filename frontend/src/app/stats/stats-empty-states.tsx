@@ -6,20 +6,8 @@ import { useTranslations } from "next-intl";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 
-/**
- * The four `/stats` empty states. They share the dashed-border empty-state look
- * via the `EmptyState` primitive (`components/ui/empty-state.tsx`) but are kept
- * as distinct components because the CTA composition differs per state: each
- * carries at most one filled `brand` CTA (the emphasis ladder), passed through
- * the primitive's `actions` slot, plus a muted lucide icon (matching the app's
- * icon language — no emoji). Copy flows through `useTranslations("Stats")`.
- */
+// Each state needs a different combination of actions, with at most one filled brand action.
 
-/**
- * Truly-new user who owns no cardgroup at all, and nothing studied. Two CTAs:
- * browse the catalog (primary) or create a deck (secondary). Distinct from
- * `EmptyDeckEmpty`, which is the "owns a deck but it has no cards yet" case.
- */
 export function WelcomeEmpty() {
   const t = useTranslations("Stats");
   return (
@@ -42,10 +30,6 @@ export function WelcomeEmpty() {
   );
 }
 
-/**
- * Owns at least one cardgroup but every deck is empty (the backend omits
- * zero-card decks from `decks`), and nothing studied. One CTA: go add cards.
- */
 export function EmptyDeckEmpty() {
   const t = useTranslations("Stats");
   return (
@@ -63,9 +47,6 @@ export function EmptyDeckEmpty() {
   );
 }
 
-/**
- * Has decks but no reviews yet. One CTA: start studying.
- */
 export function NotStudiedEmpty() {
   const t = useTranslations("Stats");
   return (
@@ -83,11 +64,7 @@ export function NotStudiedEmpty() {
   );
 }
 
-/**
- * No repeatedly-forgotten cards. Calm, no CTA — a reassuring `CircleCheck` rather
- * than a celebratory emoji (coral-minimal restraint). Kept intentionally small
- * (`text-sm` heading, `text-xs` body) so it stays quiet inside the struggling slot.
- */
+// Small type keeps this reassurance understated.
 export function StrugglingEmpty() {
   const t = useTranslations("Stats");
   return (

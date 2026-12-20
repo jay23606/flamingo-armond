@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-// next/navigation mock — redirect throws so the RSC aborts the same way
-// Next.js's server runtime does.
+// Next.js aborts server rendering by throwing on redirect.
 const REDIRECT_PREFIX = "REDIRECT:";
 
 vi.mock("next/navigation", () => ({
@@ -20,9 +19,6 @@ vi.mock("@/lib/apollo/server", () => ({
   gqlFetch: vi.fn(),
 }));
 
-// Stub ProfilePageClient — it is a "use client" component that requires the
-// routing/search-param hooks. The RSC page test only needs to verify props are
-// forwarded correctly; the client component has its own dedicated test file.
 vi.mock("./profile-page-client", () => ({
   ProfilePageClient: ({
     email,
@@ -45,10 +41,6 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import ProfilePage from "@/app/profile/page";
 import { gqlFetch } from "@/lib/apollo/server";
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function makeMeData(opts: { displayName?: string; bio?: string } = {}) {
   return {
@@ -84,15 +76,10 @@ function setAdminAuthHeaders(email = "admin@test.com") {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Setup / teardown
-// ---------------------------------------------------------------------------
-
 let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // Default: authenticated with email
   vi.mocked(headers).mockResolvedValue(
     new Headers({ "x-auth-status": "authenticated", "x-user-email": "user@test.com" }) as Awaited<
       ReturnType<typeof headers>
@@ -104,10 +91,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-// ---------------------------------------------------------------------------
-// Auth branches
-// ---------------------------------------------------------------------------
 
 describe("ProfilePage — auth branches", () => {
   test("anonymous user (x-auth-status: anonymous) → redirect /login, gqlFetch not called", async () => {
@@ -148,10 +131,6 @@ describe("ProfilePage — auth branches", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// gqlFetch error branches
-// ---------------------------------------------------------------------------
-
 describe("ProfilePage — gqlFetch error branches", () => {
   test("UNAUTHENTICATED from gqlFetch → redirect /login (new branch under test)", async () => {
     vi.mocked(gqlFetch).mockRejectedValueOnce(
@@ -161,7 +140,6 @@ describe("ProfilePage — gqlFetch error branches", () => {
     await expect(ProfilePage()).rejects.toThrow(`${REDIRECT_PREFIX}/login`);
 
     expect(redirect).toHaveBeenCalledWith("/login");
-    // No console.error expected — redirect path swallows the error cleanly.
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 
@@ -172,16 +150,12 @@ describe("ProfilePage — gqlFetch error branches", () => {
     await expect(ProfilePage()).rejects.toBe(otherErr);
 
     expect(redirect).not.toHaveBeenCalled();
-    // PII redaction: only the error name is logged, never the message/object.
+    // Error messages and objects may contain PII.
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("[profile]"), {
       name: "Error",
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Happy path
-// ---------------------------------------------------------------------------
 
 describe("ProfilePage — happy path", () => {
   test("renders ProfileForm with correct props when authenticated and gqlFetch resolves", async () => {
@@ -193,10 +167,8 @@ describe("ProfilePage — happy path", () => {
 
     const result = await ProfilePage();
 
-    // The page should not redirect.
     expect(redirect).not.toHaveBeenCalled();
 
-    // Extract props passed to the stubbed ProfileForm by traversing the JSX tree.
     const profileFormEl = findProfileFormElement(result);
     expect(profileFormEl).not.toBeNull();
     expect(profileFormEl?.props.email).toBe("user@test.com");
@@ -229,7 +201,6 @@ describe("ProfilePage — happy path", () => {
   });
 
   test("no x-user-email header → ProfileForm receives email=null", async () => {
-    // Authenticated user without an email in the forwarded header (e.g. OAuth-only account).
     setAuthHeaders("authenticated");
     vi.mocked(gqlFetch).mockResolvedValueOnce(makeMeData() as never);
 
@@ -248,18 +219,12 @@ describe("ProfilePage — happy path", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// newCardRatio: admin-only, failure-tolerant secondary fetch
-// ---------------------------------------------------------------------------
-
 describe("ProfilePage — newCardRatio (admin-only, failure-tolerant)", () => {
   test("non-admin → newCardRatio is null and is not fetched", async () => {
-    // Default beforeEach headers are authenticated but NOT admin.
     vi.mocked(gqlFetch).mockResolvedValueOnce(makeMeData() as never);
 
     const result = await ProfilePage();
 
-    // Exactly one gqlFetch: the core Me query. The ratio query is skipped.
     expect(gqlFetch).toHaveBeenCalledTimes(1);
     const el = findProfileFormElement(result);
     expect(el?.props.isAdmin).toBe(false);
@@ -269,8 +234,8 @@ describe("ProfilePage — newCardRatio (admin-only, failure-tolerant)", () => {
   test("admin → newCardRatio fetched via a second query and forwarded", async () => {
     setAdminAuthHeaders();
     vi.mocked(gqlFetch)
-      .mockResolvedValueOnce(makeMeData() as never) // core Me query
-      .mockResolvedValueOnce(makeRatioData(3, 4) as never); // MeNewCardRatio query
+      .mockResolvedValueOnce(makeMeData() as never)
+      .mockResolvedValueOnce(makeRatioData(3, 4) as never);
 
     const result = await ProfilePage();
 
@@ -283,9 +248,8 @@ describe("ProfilePage — newCardRatio (admin-only, failure-tolerant)", () => {
   test("admin → newCardRatio fetch failure passes null; profile still renders", async () => {
     setAdminAuthHeaders();
     vi.mocked(gqlFetch)
-      .mockResolvedValueOnce(makeMeData() as never) // core Me query succeeds
+      .mockResolvedValueOnce(makeMeData() as never)
       .mockRejectedValueOnce(
-        // Simulates a backend that cannot serve newCardRatio yet (schema desync).
         new Error(
           `GraphQL errors: ${JSON.stringify([
             { message: 'Cannot query field "newCardRatio" on type "User".' },
@@ -295,12 +259,10 @@ describe("ProfilePage — newCardRatio (admin-only, failure-tolerant)", () => {
 
     const result = await ProfilePage();
 
-    // The page does NOT throw and does NOT redirect — the failure is swallowed.
     expect(redirect).not.toHaveBeenCalled();
     const el = findProfileFormElement(result);
     expect(el?.props.newCardRatio).toBeNull();
     expect(el?.props.initial).toEqual({ displayName: "Test User", bio: "My bio" });
-    // The degradation is logged for operator triage, name-only (PII redaction).
     expect(consoleErrorSpy).toHaveBeenCalledWith("[profile] newCardRatio fetch failed", {
       name: "Error",
     });
@@ -324,10 +286,8 @@ describe("ProfilePage — newCardRatio (admin-only, failure-tolerant)", () => {
   test("admin → newCardRatio UNAUTHENTICATED redirects to /login (session expired mid-request)", async () => {
     setAdminAuthHeaders();
     vi.mocked(gqlFetch)
-      .mockResolvedValueOnce(makeMeData() as never) // core Me query succeeds
+      .mockResolvedValueOnce(makeMeData() as never)
       .mockRejectedValueOnce(
-        // A genuine UNAUTHENTICATED (not a schema-desync validation error) still
-        // redirects, preserving the repo-wide auth-gated-RSC invariant.
         new Error(
           `GraphQL errors: ${JSON.stringify([{ extensions: { code: "UNAUTHENTICATED" } }])}`,
         ),
@@ -336,14 +296,9 @@ describe("ProfilePage — newCardRatio (admin-only, failure-tolerant)", () => {
     await expect(ProfilePage()).rejects.toThrow(`${REDIRECT_PREFIX}/login`);
 
     expect(redirect).toHaveBeenCalledWith("/login");
-    // The redirect path is taken before the degrade-and-log branch.
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 });
-
-// ---------------------------------------------------------------------------
-// JSX tree helpers
-// ---------------------------------------------------------------------------
 
 type ProfileFormProps = {
   email: string | null;
@@ -352,10 +307,6 @@ type ProfileFormProps = {
   newCardRatio: { numerator: number; denominator: number } | null;
 };
 
-/**
- * Recursively search a React element tree for the ProfilePageClient stub element and
- * return it so tests can inspect the props forwarded from the page.
- */
 function findProfileFormElement(node: unknown): { props: ProfileFormProps } | null {
   if (node == null || typeof node !== "object") return null;
   const el = node as Record<string, unknown>;

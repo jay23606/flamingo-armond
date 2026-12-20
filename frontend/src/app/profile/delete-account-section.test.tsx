@@ -133,7 +133,6 @@ describe("<DeleteAccountSection>", () => {
     await waitFor(() => {
       expect(mockReplace).toHaveBeenCalledWith("/login");
     });
-    // The warn logs the stable error name, never error.message (redact rule).
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("signOut after deleteMyAccount failed"),
       expect.objectContaining({ name: "AuthApiError" }),

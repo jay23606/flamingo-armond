@@ -13,12 +13,6 @@ import { liftGraphQLCodes } from "@/lib/apollo/graphql-errors";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { DeleteMyAccountMutation } from "./mutations";
 
-/**
- * Danger zone on `/profile`: lets the signed-in user permanently delete their
- * own account. A type-to-confirm input gates the irreversible action. On
- * success the local Supabase session is cleared and the user is redirected to
- * `/login`.
- */
 export function DeleteAccountSection() {
   const t = useTranslations("Profile");
   const router = useRouter();
@@ -50,25 +44,19 @@ export function DeleteAccountSection() {
         setDeleting(false);
         return;
       }
-      // The account no longer exists; clear the Supabase session and leave the
-      // app. A signOut failure is non-fatal — the account is gone regardless, so
-      // log it and redirect anyway. If signOut fails before it clears local state
-      // (e.g. the session cannot be loaded) the cookie survives, and /login forwards
-      // the still-signed-in browser to /auth/verify-session, which signs it out once
-      // the backend rejects the deleted account.
+      // A failed sign-out cannot undo deletion. If the cookie survives, /login routes
+      // through /auth/verify-session, which signs out the rejected account.
       const supabase = createSupabaseBrowserClient();
       const { error } = await supabase.auth.signOut();
       if (error) {
-        // Redact error.message — Supabase auth errors can carry user-identifying
-        // content (see .claude/rules/frontend-rsc-error-handling.md). Log the
-        // stable error name only.
+        // Supabase auth messages may identify users (see .claude/rules/frontend-rsc-error-handling.md).
         console.warn("[profile] signOut after deleteMyAccount failed", {
           name: error instanceof Error ? error.name : "unknown",
         });
       }
       router.replace("/login");
       router.refresh();
-      // No further state updates — this component unmounts on navigation.
+      // Navigation unmounts this component.
     } catch (err) {
       console.warn("[profile] deleteMyAccount rejected", { codes: liftGraphQLCodes(err) });
       setDeleteError(
