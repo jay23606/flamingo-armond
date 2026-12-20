@@ -23,10 +23,7 @@ import (
 	"backend/internal/usecase"
 )
 
-// TestToRoleModels_FiltersNil verifies that toRoleModels skips nil domain.Role
-// values and returns only non-nil results. This is critical because the
-// User.roles field declares [Role!]!, so a nil entry in the list would violate
-// the schema.
+// The schema declares User.roles as [Role!]!, so nil entries are invalid.
 func TestToRoleModels_FiltersNil(t *testing.T) {
 	t.Parallel()
 
@@ -42,15 +39,7 @@ func TestToRoleModels_FiltersNil(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// toCardConnectionModel — cursor encoding assertions (Finding C)
-// ---------------------------------------------------------------------------
-
-// TestToCardConnectionModel_Cursors verifies that toCardConnectionModel wraps
-// each edge cursor and both PageInfo cursors in the v2 opaque envelope ("v2:")
-// with the only shape the card usecase produces: cards are fixed at id ASC, so
-// OrderKeys is empty and every cursor carries an empty key. The connection is
-// kept on v2 so all four ordered connections share one encoder.
+// Cards use v2 so all four ordered connections can share one encoder.
 func TestToCardConnectionModel_Cursors(t *testing.T) {
 	t.Parallel()
 
@@ -86,22 +75,11 @@ func TestToCardConnectionModel_Cursors(t *testing.T) {
 	}
 	require.NotNil(t, conn.PageInfo.StartCursor)
 	require.NotNil(t, conn.PageInfo.EndCursor)
-	// PageInfo shares the edges' encoder, so the boundary cursors are
-	// byte-identical to the first/last edge cursor.
 	assert.Equal(t, conn.Edges[0].Cursor, *conn.PageInfo.StartCursor)
 	assert.Equal(t, conn.Edges[1].Cursor, *conn.PageInfo.EndCursor)
 }
 
-// ---------------------------------------------------------------------------
-// toCardgroupConnectionModel — cursor encoding assertions (Finding C)
-// ---------------------------------------------------------------------------
-
-// TestToCardgroupConnectionModel_Cursors verifies that toCardgroupConnectionModel
-// wraps each edge cursor and both PageInfo cursors in the v2 opaque envelope
-// ("v2:"), carrying the page's ordering plus the per-row ordering-key value the
-// usecase captured at serve time. The cardgroup listing orders by the mutable
-// updated_at column, so an id-only v1 cursor would move whenever the row it
-// points at is edited.
+// Editing updated_at would move the page boundary with an ID-only cursor.
 func TestToCardgroupConnectionModel_Cursors(t *testing.T) {
 	t.Parallel()
 
@@ -139,15 +117,10 @@ func TestToCardgroupConnectionModel_Cursors(t *testing.T) {
 	}
 	require.NotNil(t, conn.PageInfo.StartCursor)
 	require.NotNil(t, conn.PageInfo.EndCursor)
-	// PageInfo shares the edges' encoder, so the boundary cursors are
-	// byte-identical to the first/last edge cursor.
 	assert.Equal(t, conn.Edges[0].Cursor, *conn.PageInfo.StartCursor)
 	assert.Equal(t, conn.Edges[1].Cursor, *conn.PageInfo.EndCursor)
 }
 
-// TestToCEFRLevelModel_AllLevels verifies that toCEFRLevelModel maps every known
-// domain CEFR level to the correct GraphQL enum constant, and returns ok==false
-// for domain.CEFRUnknown.
 func TestToCEFRLevelModel_AllLevels(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -169,10 +142,6 @@ func TestToCEFRLevelModel_AllLevels(t *testing.T) {
 		require.Equal(t, tc.want, m, "level %v", tc.in)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// requireSelfOrAdmin — shared User field authorization gate
-// ---------------------------------------------------------------------------
 
 type roleBatchStub struct {
 	roles map[string][]*domain.Role
@@ -197,8 +166,6 @@ func loadersWithRoleBatch(stub *roleBatchStub) *loader.Loaders {
 	return &loader.Loaders{RoleByUserID: dataloader.NewBatchedLoader(stub.batch)}
 }
 
-// TestRequireSelfOrAdmin_SelfSkipsRoleLoad verifies that the self path returns
-// nil without batching an admin-role lookup.
 func TestRequireSelfOrAdmin_SelfSkipsRoleLoad(t *testing.T) {
 	t.Parallel()
 
@@ -211,8 +178,6 @@ func TestRequireSelfOrAdmin_SelfSkipsRoleLoad(t *testing.T) {
 	assert.Zero(t, stub.calls, "self path must skip the admin role load")
 }
 
-// TestRequireSelfOrAdmin_AdminNonSelfAllowed verifies that an admin caller can
-// access another user's protected field.
 func TestRequireSelfOrAdmin_AdminNonSelfAllowed(t *testing.T) {
 	t.Parallel()
 
@@ -226,8 +191,6 @@ func TestRequireSelfOrAdmin_AdminNonSelfAllowed(t *testing.T) {
 	assert.Nil(t, got)
 }
 
-// TestRequireSelfOrAdmin_NonAdminNonSelfForbidden verifies the existing wire
-// code and message for a non-admin caller targeting another user.
 func TestRequireSelfOrAdmin_NonAdminNonSelfForbidden(t *testing.T) {
 	t.Parallel()
 
@@ -244,8 +207,6 @@ func TestRequireSelfOrAdmin_NonAdminNonSelfForbidden(t *testing.T) {
 	assert.Equal(t, "admin only", got.Message)
 }
 
-// TestRequireSelfOrAdmin_NilCallerUnauthenticated verifies that a missing auth
-// user returns the existing UNAUTHENTICATED wire error.
 func TestRequireSelfOrAdmin_NilCallerUnauthenticated(t *testing.T) {
 	t.Parallel()
 
@@ -256,10 +217,8 @@ func TestRequireSelfOrAdmin_NilCallerUnauthenticated(t *testing.T) {
 		"want UNAUTHENTICATED wire code, got %v", got)
 }
 
-// TestRequireSelfOrAdmin_RoleLoadFailureInternalWithLabel verifies that an
-// admin-check load failure is INTERNAL and retains the caller's wrap label.
 func TestRequireSelfOrAdmin_RoleLoadFailureInternalWithLabel(t *testing.T) {
-	// Not parallel: mutates the global slog default.
+	// Keep this test serial because it changes the global slog default.
 	var buf bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
@@ -279,12 +238,6 @@ func TestRequireSelfOrAdmin_RoleLoadFailureInternalWithLabel(t *testing.T) {
 		"expected the caller label in the logged error_chain, got %q", buf.String())
 }
 
-// ---------------------------------------------------------------------------
-// classifyLoaderErr — CANCELLED vs INTERNAL ladder
-// ---------------------------------------------------------------------------
-
-// TestClassifyLoaderErr_CancelledContexts verifies that a cancelled or
-// deadline-exceeded context maps to the CANCELLED wire code.
 func TestClassifyLoaderErr_CancelledContexts(t *testing.T) {
 	t.Parallel()
 
@@ -307,11 +260,8 @@ func TestClassifyLoaderErr_CancelledContexts(t *testing.T) {
 	}
 }
 
-// TestClassifyLoaderErr_GenericErrorIsInternalWithLabel verifies that a generic
-// loader error maps to INTERNAL and that the supplied label travels in the
-// logged error_chain (the wire message itself is redacted).
 func TestClassifyLoaderErr_GenericErrorIsInternalWithLabel(t *testing.T) {
-	// Not parallel: mutates the global slog default.
+	// Keep this test serial because it changes the global slog default.
 	var buf bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
@@ -327,15 +277,8 @@ func TestClassifyLoaderErr_GenericErrorIsInternalWithLabel(t *testing.T) {
 		"expected the wrap label to appear in the logged error_chain, got %q", buf.String())
 }
 
-// ---------------------------------------------------------------------------
-// newNoVariantSetError — outcome-union "no variant" internal guard
-// ---------------------------------------------------------------------------
-
-// TestNewNoVariantSetError_MessageAndCode verifies that newNoVariantSetError emits the exact
-// "resolver: <name> has no variant set" message in the logged chain and an
-// INTERNAL wire code.
 func TestNewNoVariantSetError_MessageAndCode(t *testing.T) {
-	// Not parallel: mutates the global slog default.
+	// Keep this test serial because it changes the global slog default.
 	var buf bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))

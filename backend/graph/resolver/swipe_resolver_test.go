@@ -15,11 +15,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// ---------------------------------------------------------------------------
-// Mock repositories for SwipeUsecase
-// ---------------------------------------------------------------------------
-
-// swipeCardRepo satisfies usecase.CardRepoForSwipe.
 type swipeCardRepo struct {
 	lockSwipeTargetTxResult repository.SwipeTarget
 	lockSwipeTargetTxErr    error
@@ -29,7 +24,6 @@ func (m *swipeCardRepo) LockSwipeTargetTx(_ context.Context, _ repository.Tx, _ 
 	return m.lockSwipeTargetTxResult, m.lockSwipeTargetTxErr
 }
 
-// swipeCGRepo satisfies usecase.CardgroupRepoForSwipe.
 type swipeCGRepo struct {
 	findByIDResult *domain.Cardgroup
 	findByIDErr    error
@@ -39,7 +33,6 @@ func (m *swipeCGRepo) FindByID(_ context.Context, _ string) (*domain.Cardgroup, 
 	return m.findByIDResult, m.findByIDErr
 }
 
-// swipeRecordRepo satisfies usecase.SwipeRecordRepoForSwipe.
 type swipeRecordRepo struct {
 	saveReviewErr error
 }
@@ -48,7 +41,6 @@ func (m *swipeRecordRepo) SaveReviewTx(_ context.Context, _ repository.Tx, _ dom
 	return m.saveReviewErr
 }
 
-// userCardFSRSRepo satisfies usecase.UserCardFSRSRepoForSwipe.
 type userCardFSRSRepo struct {
 	findByIDsTxResult map[string]*domain.UserCardFSRS
 	findByIDsTxErr    error
@@ -58,20 +50,12 @@ func (m *userCardFSRSRepo) FindByUserAndCardIDsTx(_ context.Context, _ repositor
 	return m.findByIDsTxResult, m.findByIDsTxErr
 }
 
-// ---------------------------------------------------------------------------
-// Server construction helpers
-// ---------------------------------------------------------------------------
-
-// swipeFakeTx returns a repository.TxRunner stub that executes fn with a nil repository.Tx.
-// The swipe mock repos ignore the tx argument.
 func swipeFakeTx() func(context.Context, func(repository.Tx) error) error {
 	return func(_ context.Context, fn func(repository.Tx) error) error {
 		return fn(nil)
 	}
 }
 
-// newSwipeSrv builds a gqlgen Server backed by a SwipeUsecase wired with the
-// supplied mock repositories and an in-process tx runner.
 func newSwipeSrv(
 	cardRepo usecase.CardRepoForSwipe,
 	cgRepo usecase.CardgroupRepoForSwipe,
@@ -83,7 +67,7 @@ func newSwipeSrv(
 		cardRepo,
 		cgRepo,
 		swipeRepo,
-		nil, // scheduler — nil uses default FSRSScheduler
+		nil,
 		userFSRSRepo,
 		newDiscardLogger(),
 	)
@@ -93,8 +77,6 @@ func newSwipeSrv(
 	return srv
 }
 
-// handleSwipeMutation returns a JSON-encoded GraphQL mutation body for
-// handleSwipe, selecting across both union variants.
 func handleSwipeMutation(cardID, cardgroupID string, rating int) string {
 	b, _ := json.Marshal(map[string]any{
 		"query": `mutation($input: HandleSwipeInput!) {
@@ -115,12 +97,6 @@ func handleSwipeMutation(cardID, cardgroupID string, rating int) string {
 	return string(b)
 }
 
-// ---------------------------------------------------------------------------
-// HandleSwipe union mutation tests
-// ---------------------------------------------------------------------------
-
-// TestResolver_HandleSwipe_HappyPath verifies that a successful swipe returns
-// the HandleSwipeSuccess union variant echoing the swiped card id.
 func TestResolver_HandleSwipe_HappyPath(t *testing.T) {
 	t.Parallel()
 
@@ -134,12 +110,11 @@ func TestResolver_HandleSwipe_HappyPath(t *testing.T) {
 	}
 	swipeRepo := &swipeRecordRepo{}
 	fsrsRepo := &userCardFSRSRepo{
-		findByIDsTxResult: map[string]*domain.UserCardFSRS{}, // no prior state → new card
+		findByIDsTxResult: map[string]*domain.UserCardFSRS{},
 	}
 
 	srv := newSwipeSrv(cardRepo, cgRepo, swipeRepo, fsrsRepo)
 
-	// Rating 1 = Again — a valid swipe rating.
 	resp := gqlRequest(t, srv, authedCtx("u-1"), handleSwipeMutation("c-1", "cg-1", 1))
 
 	if _, hasErrs := resp["errors"]; hasErrs {
@@ -158,13 +133,9 @@ func TestResolver_HandleSwipe_HappyPath(t *testing.T) {
 	}
 }
 
-// TestResolver_HandleSwipe_InputValidation verifies that an invalid swipe rating
-// is surfaced as the InputValidationError union variant (errors as data), not
-// as a GraphQL protocol error. The rating validation fires before any repo calls.
 func TestResolver_HandleSwipe_InputValidation(t *testing.T) {
 	t.Parallel()
 
-	// Repos can be minimal stubs — rating validation fires before any repo access.
 	cardRepo := &swipeCardRepo{}
 	cgRepo := &swipeCGRepo{
 		findByIDResult: &domain.Cardgroup{ID: "cg-1", OwnerID: "u-1"},
@@ -174,7 +145,6 @@ func TestResolver_HandleSwipe_InputValidation(t *testing.T) {
 
 	srv := newSwipeSrv(cardRepo, cgRepo, swipeRepo, fsrsRepo)
 
-	// Rating 999 is not a valid swipe rating → InputValidationError{field:"rating"}.
 	resp := gqlRequest(t, srv, authedCtx("u-1"), handleSwipeMutation("c-1", "cg-1", 999))
 
 	if _, hasErrs := resp["errors"]; hasErrs {
@@ -196,10 +166,6 @@ func TestResolver_HandleSwipe_InputValidation(t *testing.T) {
 	}
 }
 
-// TestResolver_HandleSwipe_CardNotFound_InputValidation verifies that when the
-// card repo returns ErrNotFound inside the transaction, the resolver surfaces
-// the InputValidationError union variant with field "cardId" (errors as data),
-// not a GraphQL protocol error.
 func TestResolver_HandleSwipe_CardNotFound_InputValidation(t *testing.T) {
 	t.Parallel()
 
@@ -214,7 +180,6 @@ func TestResolver_HandleSwipe_CardNotFound_InputValidation(t *testing.T) {
 
 	srv := newSwipeSrv(cardRepo, cgRepo, swipeRepo, fsrsRepo)
 
-	// Rating 1 = Again — passes rating validation, reaches the card lookup.
 	resp := gqlRequest(t, srv, authedCtx("u-1"), handleSwipeMutation("c-missing", "cg-1", 1))
 
 	if _, hasErrs := resp["errors"]; hasErrs {

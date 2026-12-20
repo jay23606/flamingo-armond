@@ -6,8 +6,6 @@ import (
 	"backend/internal/domain"
 )
 
-// TestLearnDisplayModeMapper_RoundTrip asserts that converting a domain value to
-// the GraphQL model and back yields the original value for every valid enum member.
 func TestLearnDisplayModeMapper_RoundTrip(t *testing.T) {
 	t.Parallel()
 

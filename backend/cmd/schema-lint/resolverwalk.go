@@ -10,38 +10,21 @@ import (
 	"github.com/rotisserie/eris"
 )
 
-// UsecaseCall captures a single r.<Selector>.<Method>(...) call expression
-// inside a resolver method body.
 type UsecaseCall struct {
-	// Selector is the field name on the resolver struct, e.g. "AdminRoleUC".
 	Selector string
-	// Method is the method invoked on the usecase, e.g. "Update".
-	Method string
+	Method   string
 }
 
-// ResolverMapping maps a single GraphQL mutation field to the usecase
-// call(s) made in its resolver method.
 type ResolverMapping struct {
-	// MutationField is the camelCase GraphQL field name, e.g. "updateRole".
-	MutationField string
-	// ResolverMethod is the PascalCase method name on *mutationResolver, e.g. "UpdateRole".
+	MutationField  string
 	ResolverMethod string
-	// UsecaseCalls is every r.<Selector>.<Method>(...) call found in the
-	// resolver method body, in source order. len(UsecaseCalls) == 0 when the
-	// resolver method makes no usecase call at all.
-	UsecaseCalls []UsecaseCall
+	UsecaseCalls   []UsecaseCall
 }
 
-// ResolverWalkResult holds all mappings extracted from the resolver file.
 type ResolverWalkResult struct {
-	// Mappings contains one ResolverMapping per method on *mutationResolver.
 	Mappings []ResolverMapping
 }
 
-// ResolverWalkFiles parses one or more Go source files and extracts every
-// method on *mutationResolver (or mutationResolver) together with the usecase
-// call(s) found in its body. Mappings are appended in the order paths are
-// provided, then in source declaration order within each file.
 func ResolverWalkFiles(resolverPaths []string) (ResolverWalkResult, error) {
 	var result ResolverWalkResult
 
@@ -89,8 +72,6 @@ func resolverWalkFile(resolverPath string) (ResolverWalkResult, error) {
 	return result, nil
 }
 
-// extractReceiver returns the receiver variable name and the receiver type
-// name (with any pointer star stripped) from a receiver field.
 func extractReceiver(field *ast.Field) (varName, typeName string) {
 	if len(field.Names) > 0 {
 		varName = field.Names[0].Name
@@ -106,9 +87,7 @@ func extractReceiver(field *ast.Field) (varName, typeName string) {
 	return
 }
 
-// collectUsecaseCalls walks the function body and returns every call of the
-// form <recv>.<Selector>.<Method>(...), in source order. Returns nil when the
-// body has no such call (so an empty slice is preserved as nil for cmp.Diff).
+// cmp.Diff distinguishes nil from an empty slice.
 func collectUsecaseCalls(body *ast.BlockStmt, recvVarName string) []UsecaseCall {
 	if body == nil {
 		return nil
@@ -119,12 +98,6 @@ func collectUsecaseCalls(body *ast.BlockStmt, recvVarName string) []UsecaseCall 
 		if !ok {
 			return true
 		}
-		// We are looking for <recv>.<Selector>.<Method>(...)
-		// which parses as:
-		//   CallExpr.Fun = SelectorExpr{
-		//     X:   SelectorExpr{ X: Ident(recv), Sel: Ident(Selector) },
-		//     Sel: Ident(Method),
-		//   }
 		outer, ok := call.Fun.(*ast.SelectorExpr)
 		if !ok {
 			return true
@@ -146,8 +119,6 @@ func collectUsecaseCalls(body *ast.BlockStmt, recvVarName string) []UsecaseCall 
 	return calls
 }
 
-// toCamelCase lowercases the first Unicode rune of s, leaving the rest intact.
-// "UpdateRole" → "updateRole", "HandleSwipe" → "handleSwipe".
 func toCamelCase(s string) string {
 	if s == "" {
 		return s

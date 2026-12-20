@@ -9,23 +9,17 @@ import (
 )
 
 const (
-	// 200 entries fit all roughly 60 frontend operations with room for two
-	// versions to coexist during a deployment.
+	// Two versions of roughly 60 frontend operations may coexist during deployment.
 	queryCacheEntries = 200
-	// A parsed AST is many times larger than its query text, so this cap bounds
-	// cache memory when anonymous clients fill every entry with dense documents.
-	// 4 KiB still fits the longest frontend operation (about 1.2 KiB with
-	// __typename added) and the introspection query (about 2 KiB).
+	// Anonymous clients can fill the cache with ASTs many times larger than the query text.
+	// The limit accommodates the longest frontend operation and the introspection query.
 	maxCachedQueryTextLen = 4 * 1024
 )
 
-// boundedQueryCache skips documents whose query text exceeds maxCachedQueryTextLen.
 type boundedQueryCache struct {
 	lru graphql.Cache[*ast.QueryDocument]
 }
 
-// newQueryCache stores parsed and validated documents by query text.
-// AutomaticPersistedQuery only stores query strings by hash.
 func newQueryCache() graphql.Cache[*ast.QueryDocument] {
 	return &boundedQueryCache{lru: lru.New[*ast.QueryDocument](queryCacheEntries)}
 }

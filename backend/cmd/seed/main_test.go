@@ -246,10 +246,7 @@ func TestImport_RemapsOwnerID(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Build the dump file directly without writing to the live DB, so we avoid
-	// truncate cascades that would also remove public.users rows (because
-	// public.users.last_viewed_cardgroup_id references public.cardgroups, so
-	// TRUNCATE public.cardgroups CASCADE transitively truncates public.users).
+	// TRUNCATE public.cardgroups CASCADE would also clear public.users via last_viewed_cardgroup_id.
 	sourceID := uuid.New().String()
 	cgID := uuid.New().String()
 	now := time.Now().UTC()
@@ -280,7 +277,6 @@ func TestImport_RemapsOwnerID(t *testing.T) {
 	err = os.WriteFile(tmpFile, data, 0o644)
 	require.NoError(t, err)
 
-	// Insert the target user (different UUID, same email as the dump's source user).
 	targetID := uuid.New().String()
 	insertAuthUser(t, pool, targetID, "remap@example.com")
 
