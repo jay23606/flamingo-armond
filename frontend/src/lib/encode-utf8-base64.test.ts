@@ -44,7 +44,7 @@ describe("encodeUtf8Base64", () => {
     const units = ["a", "\t", "\n", "\u3042", "\u{1f600}", "\ud83d", "\ude00", "\u00e9"];
     let seed = 0x5eed;
     function next(): number {
-      // Math.imul keeps the multiply exact; a plain `*` loses low bits past 2^53.
+      // A plain `*` loses low bits past 2^53.
       seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
       return seed >>> 16;
     }

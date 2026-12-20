@@ -39,7 +39,6 @@ export interface EntityCardMutationsConfig<
     TUpdateData,
     TUpdateVars
   > {
-  /** Entity `__typename`, e.g. `"Card"`, used to evict the normalized entry. */
   entityTypename: string;
 
   buildUpdateVariables: (id: string, values: CardFormValues) => TUpdateVars;
@@ -56,21 +55,10 @@ export interface EntityCardMutationsConfig<
 
 export interface UseEntityCardMutationsInput<TConnVars extends CardConnectionVariables> {
   ownerId: string;
-  /**
-   * The connection's active query variables (search-filter-aware). MUST be the
-   * same object the live `useQuery` is keyed on so cache reads/writes land on
-   * the right entry under any active search filter.
-   */
   queryVariables: TConnVars;
 }
 
-/**
- * Identity helper that supplies the contextual type for a config literal so the
- * wrapper's classifier/builder callbacks are fully type-checked, while keeping
- * the config a stable module constant. Prefer calling this WITHOUT explicit type
- * arguments and let inference resolve the params from the documents; supply
- * explicit type arguments only if `tsc` cannot infer one.
- */
+// Contextual typing keeps classifier and builder callbacks fully type-checked.
 export function defineEntityCardMutationsConfig<
   TConnData,
   TConnVars extends CardConnectionVariables,
@@ -110,19 +98,8 @@ export function defineEntityCardMutationsConfig<
   return config;
 }
 
-/**
- * Generic owner of the four card mutations (create / update / per-row delete /
- * bulk delete) and every Apollo cache write they perform, shared by the cards
- * and master-cards screens via thin typed wrappers. The wrapper supplies a
- * static `config` (documents, typenames, classifiers); this hook owns the
- * orchestration, the per-row optimistic removal and rollback, the undo-delete wiring, and
- * the structured logging.
- *
- * No `optimisticResponse`: typed errors (…DuplicateFrontError,
- * InputValidationError, UNAUTHENTICATED, FORBIDDEN) can fail these mutations and
- * Apollo does not reliably roll back optimistic writes for typed GraphQL errors
- * — see .claude/rules/pagination.md.
- */
+// Apollo does not reliably roll back optimistic writes for typed GraphQL errors.
+// See .claude/rules/pagination.md.
 export function useEntityCardMutations<
   TConnData,
   TConnVars extends CardConnectionVariables,
@@ -161,17 +138,15 @@ export function useEntityCardMutations<
     createError,
     resetCreateCard,
   } = useEntityCardAdd(config, { activeVariables: queryVariables });
-  // Updates propagate automatically via Apollo cache normalization (entity has id).
+  // Apollo normalization by ID makes explicit cache writes unnecessary.
   const [updateMutation, { loading: updating, error: updateError }] = useMutation(
     config.updateDocument,
   );
-  // scheduleDelete (5s undo window) fires the per-row mutation imperatively.
   const [deleteOneMutation] = useMutation(config.deleteOneDocument);
 
   const [deleteManyMutation, { error: bulkDeleteError, loading: bulkDeleting }] = useMutation(
     config.deleteManyDocument,
     {
-      // queryVariables matches the live cache entry under any active search filter.
       update(cache, { data: bulkData }, { variables: mutationVars }) {
         const ids = mutationVars?.ids as string[] | undefined;
         if (!ids) return;
@@ -190,9 +165,6 @@ export function useEntityCardMutations<
     },
   );
 
-  // Per-row delete commit error — surfaced after the 5s undo window elapses and
-  // the DELETE mutation rejects. Stored as the raw error so the client derives
-  // the localized banner copy; persists across mutation calls.
   const [deleteRowError, setDeleteRowError] = useState<unknown>(null);
 
   const createCard = useCallback(
@@ -231,8 +203,6 @@ export function useEntityCardMutations<
     [config, ownerId, updateMutation],
   );
 
-  // Per-row delete: remove one edge and schedule DELETE with a 5s undo
-  // window. `label` is the caller-supplied (localized) toast title.
   const deleteRow = useCallback(
     (cardId: string, label: string) => {
       const connection = {

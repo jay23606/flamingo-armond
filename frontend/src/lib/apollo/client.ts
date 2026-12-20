@@ -19,9 +19,8 @@ export function makeClient() {
         UserCardState: { keyFields: false },
       },
     }),
-    // Placing retry before requestIdLink would split attempts across trace IDs;
-    // placing it after authLink would replay stale auth, and after APQ would
-    // give a PersistedQueryNotFound resend a fresh retry budget.
+    // Retry must follow requestIdLink to preserve trace IDs and precede authLink to avoid stale auth.
+    // It must precede APQ so PersistedQueryNotFound resends share the retry budget.
     link: from([requestIdLink, makeRetryLink(), authLink, makeApqLink(), httpLink]),
   });
 }

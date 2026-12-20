@@ -107,7 +107,6 @@ describe("useCardSheetForm", () => {
       await result.current.handleUpdate("card-1", { front: "f", back: "b" });
     });
     expect(result.current.rowValidationError).toBeNull();
-    // rejected does not clear editingId — only a success outcome closes the edit sheet.
     expect(result.current.editingId).toBe("card-1");
   });
 

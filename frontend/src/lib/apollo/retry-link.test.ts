@@ -35,7 +35,7 @@ function executeOperation(link: ApolloLink, document: typeof query) {
 }
 
 function makeFastRetryLink() {
-  // The shipped 300 ms backoff is not used here because timing it would slow the suite.
+  // Using the 300 ms backoff would slow the suite.
   return new RetryLink({
     delay: { initial: 1, max: 1, jitter: false },
     attempts: { max: 3 },
