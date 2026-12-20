@@ -12,10 +12,11 @@ const (
 	// 200 entries fit all roughly 60 frontend operations with room for two
 	// versions to coexist during a deployment.
 	queryCacheEntries = 200
-	// 16 KiB fits the longest frontend operation (about 940 characters) and
-	// the introspection query. Request bodies can reach 2 MiB, so without
-	// this cap the cache could retain large documents in memory.
-	maxCachedQueryTextLen = 16 * 1024
+	// A parsed AST is many times larger than its query text, so this cap bounds
+	// cache memory when anonymous clients fill every entry with dense documents.
+	// 4 KiB still fits the longest frontend operation (about 1.2 KiB with
+	// __typename added) and the introspection query (about 2 KiB).
+	maxCachedQueryTextLen = 4 * 1024
 )
 
 // boundedQueryCache skips documents whose query text exceeds maxCachedQueryTextLen.

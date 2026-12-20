@@ -19,7 +19,7 @@ func TestQueryCache_SkipsOversizedDocuments(t *testing.T) {
 	ctx := t.Context()
 	cache := newQueryCache()
 	doc := &ast.QueryDocument{}
-	key := strings.Repeat("x", 16*1024)
+	key := strings.Repeat("x", maxCachedQueryTextLen)
 	cache.Add(ctx, key, doc)
 	cache.Add(ctx, key+"x", doc)
 
