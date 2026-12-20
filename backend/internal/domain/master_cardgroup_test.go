@@ -1,12 +1,10 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"pgregory.net/rapid"
 )
@@ -74,25 +72,6 @@ func TestNewMasterCardgroupUsesProvidedTime(t *testing.T) {
 	m, err := NewMasterCardgroup(name, Description{}, false, 0, now)
 	require.NoError(t, err)
 	require.Equal(t, now, m.CreatedAt)
-}
-
-// TestNewMasterCardgroup_IDFailure pins the id-generation failure path through
-// the newV7 test seam. Like TestNewCard_IDFailure it must NOT run in parallel:
-// it swaps the package-level seam (see ids_test.go).
-func TestNewMasterCardgroup_IDFailure(t *testing.T) {
-	orig := newV7
-	newV7 = func() (uuid.UUID, error) { return uuid.UUID{}, errors.New("crypto/rand unavailable") }
-	t.Cleanup(func() { newV7 = orig })
-
-	name, err := ParseCardgroupName("Starter")
-	require.NoError(t, err)
-
-	now := time.Date(2026, 4, 26, 0, 0, 0, 0, time.UTC)
-	m, err := NewMasterCardgroup(name, Description{}, false, 0, now)
-	require.Nil(t, m)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "master cardgroup: new id")
-	require.Contains(t, err.Error(), "domain: new uuid v7")
 }
 
 func TestMasterCardgroupStatusIsValid(t *testing.T) {

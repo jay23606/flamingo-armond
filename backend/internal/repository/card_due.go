@@ -11,12 +11,12 @@ import (
 	"backend/internal/domain"
 )
 
-func (r *cardRepo) FindDueCardsForUser(ctx context.Context, userID, cardgroupID string, window domain.LearnWindow, limit int) ([]domain.DueCard, error) {
-	return findDueCardsOn(r.db.WithContext(ctx), userID, cardgroupID, window, limit)
+func (r *cardRepo) FindDueCardsForUser(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID, window domain.LearnWindow, limit int) ([]domain.DueCard, error) {
+	return findDueCardsOn(r.db.WithContext(ctx), string(userID), string(cardgroupID), window, limit)
 }
 
-func (r *cardRepo) FindPracticeCardsForUser(ctx context.Context, userID, cardgroupID string, reviewedAfter time.Time, limit int) ([]domain.DueCard, error) {
-	return findPracticeCardsOn(r.db.WithContext(ctx), userID, cardgroupID, reviewedAfter, limit)
+func (r *cardRepo) FindPracticeCardsForUser(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID, reviewedAfter time.Time, limit int) ([]domain.DueCard, error) {
+	return findPracticeCardsOn(r.db.WithContext(ctx), string(userID), string(cardgroupID), reviewedAfter, limit)
 }
 
 // dueCardRow is the raw scan target for findDueCardsOn. It holds all cards.*

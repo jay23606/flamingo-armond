@@ -151,126 +151,82 @@ const (
 )
 
 // WindowedMetrics contains diagnostic snapshots for the trailing 365, 30, and
-// 7-day windows. The caller supplies the already-loaded 365-day swipe set.
+// 7-day windows. The caller supplies the already-loaded 365-day tallies.
 type WindowedMetrics struct {
 	Days365 PerformanceMetrics
 	Days30  PerformanceMetrics
 	Days7   PerformanceMetrics
 }
 
-// ComputeWindowedMetrics computes all diagnostic windows from one already-loaded
-// 365-day swipe set. Shorter windows include swipes exactly at their cutoff.
-// StudyStreak is calendar truth rather than a window-scoped metric, so the 30-
-// and 7-day snapshots always reuse the streak computed from the full set.
-func ComputeWindowedMetrics(swipes []domain.SwipeRecord, now time.Time) WindowedMetrics {
-	days30 := filterSwipesSince(swipes, now.AddDate(0, 0, -performanceWindowDays30))
-	days7 := filterSwipesSince(swipes, now.AddDate(0, 0, -performanceWindowDays7))
-
-	windows := WindowedMetrics{
-		Days365: ComputeMetrics(swipes, now),
-		Days30:  ComputeMetrics(days30, now),
-		Days7:   ComputeMetrics(days7, now),
+// NewReviewTallyWindow derives all inclusive cutoffs from the same clock reading.
+func NewReviewTallyWindow(now time.Time, days int) domain.ReviewTallyWindow {
+	return domain.ReviewTallyWindow{
+		Since:   now.AddDate(0, 0, -days),
+		Since30: now.AddDate(0, 0, -performanceWindowDays30),
+		Since7:  now.AddDate(0, 0, -performanceWindowDays7),
 	}
-	windows.Days30.StudyStreak = windows.Days365.StudyStreak
-	windows.Days7.StudyStreak = windows.Days365.StudyStreak
-	return windows
 }
 
-func filterSwipesSince(swipes []domain.SwipeRecord, cutoff time.Time) []domain.SwipeRecord {
-	filtered := make([]domain.SwipeRecord, 0, len(swipes))
-	for _, swipe := range swipes {
-		if !swipe.ReviewedAt.Before(cutoff) {
-			filtered = append(filtered, swipe)
+// ComputeWindowedMetrics computes all three windows from a single 365-day tally read.
+// InLast30 and InLast7 use inclusive ReviewTallyWindow bounds, so reviews exactly
+// at either cutoff count toward that window. StudyStreak tracks calendar days
+// across windows, so the 30- and 7-day snapshots reuse the full set's streak.
+func ComputeWindowedMetrics(tallies []domain.ReviewTally, now time.Time) WindowedMetrics {
+	var full, month, week reviewTotals
+	daysSeen := make(map[string]struct{})
+	for _, t := range tallies {
+		daysSeen[t.LearnDay] = struct{}{}
+		full.add(t)
+		if t.InLast30 {
+			month.add(t)
+		}
+		if t.InLast7 {
+			week.add(t)
 		}
 	}
-	return filtered
+	streak := studyStreak(daysSeen, now)
+	return WindowedMetrics{Days365: full.metrics(streak), Days30: month.metrics(streak), Days7: week.metrics(streak)}
 }
 
-func ComputeMetrics(swipes []domain.SwipeRecord, now time.Time) PerformanceMetrics {
-	if len(swipes) == 0 {
-		return PerformanceMetrics{
-			SuccessRate:   0.5,
-			AvgDifficulty: 0.5,
-			RetentionRate: 0.5,
-			LapseRate:     0.5,
+type reviewTotals struct {
+	reviews, successes, known, retained, lapses int
+	difficultySum                               float64
+}
+
+func (r *reviewTotals) add(t domain.ReviewTally) {
+	r.reviews += t.Count
+	r.difficultySum += t.DifficultySum
+	if t.Rating.IsSuccess() {
+		r.successes += t.Count
+	}
+	// LapseRate and RetentionRate cover only reviews in the pre-swipe learned band (Known).
+	if t.Known {
+		r.known += t.Count
+		if t.Rating == domain.RatingAgain {
+			r.lapses += t.Count
 		}
 	}
-
-	successes := 0
-	onTimeRecalls := 0
-	lapses := 0
-	reviews := 0
-	difficultySum := 0.0
-	daysSeen := make(map[string]struct{}, len(swipes))
-
-	for _, swipe := range swipes {
-		if swipe.Rating.IsSuccess() {
-			successes++
-		}
-		// LapseRate and RetentionRate are scoped to reviews whose pre-swipe
-		// stability snapshot is in the learned band.
-		if isKnownCardReview(swipe) {
-			reviews++
-			if swipe.Rating == domain.RatingAgain {
-				lapses++
-			} else if isOnTimeRecall(swipe) {
-				onTimeRecalls++
-			}
-		}
-
-		difficultySum += normalizedDifficulty(swipe.DifficultyAfter)
-		daysSeen[domain.LearnDayKey(swipe.ReviewedAt)] = struct{}{}
+	if countsAsRetained(t) {
+		r.retained += t.Count
 	}
+}
 
+// countsAsRetained is the single definition of the retention numerator.
+func countsAsRetained(t domain.ReviewTally) bool { return t.OnTime && t.Rating != domain.RatingAgain }
+
+func (r reviewTotals) metrics(streak int) PerformanceMetrics {
+	if r.reviews == 0 {
+		return PerformanceMetrics{SuccessRate: 0.5, AvgDifficulty: 0.5, RetentionRate: 0.5, LapseRate: 0.5, StudyStreak: streak}
+	}
 	return PerformanceMetrics{
-		SuccessRate:      float64(successes) / float64(len(swipes)),
-		AvgDifficulty:    difficultySum / float64(len(swipes)),
-		RetentionRate:    ratio(onTimeRecalls, reviews),
-		StudyStreak:      studyStreak(daysSeen, now),
-		LapseRate:        ratio(lapses, reviews),
-		ReviewCount:      len(swipes),
-		KnownReviewCount: reviews,
+		SuccessRate:      ratio(r.successes, r.reviews),
+		AvgDifficulty:    r.difficultySum / float64(r.reviews),
+		RetentionRate:    ratio(r.retained, r.known),
+		StudyStreak:      streak,
+		LapseRate:        ratio(r.lapses, r.known),
+		ReviewCount:      r.reviews,
+		KnownReviewCount: r.known,
 	}
-}
-
-// normalizedDifficulty maps a stored FSRS difficulty on the 1..10 scale into
-// 0..1 as difficulty/10, clamped to [0,1]. The division is unconditional so a
-// card pinned at the FSRS floor of exactly 1.0 normalizes to 0.1 rather than
-// 1.0; a strict `> 1` guard would leave the floor at 1.0 and report the easiest
-// cards as the hardest in AvgDifficulty.
-func normalizedDifficulty(difficulty float64) float64 {
-	difficulty = difficulty / 10
-	if difficulty < 0 {
-		return 0
-	}
-	if difficulty > 1 {
-		return 1
-	}
-	return difficulty
-}
-
-// isKnownCardReview reports whether a swipe reviewed an already-learned card, i.e.
-// one the mastery tiles showed as Learned or Mature when the swipe was made. It
-// reads the same value and the same inclusive boundary domain.ClassifyMastery
-// tests, so the gate and the tiles agree by construction.
-//
-// The phase conjunct excludes a card's first-ever swipe, whose PhaseBefore is
-// FSRSPhaseNew and whose stability is the below-boundary new-card placeholder, so
-// both populations exclude it either way. Long-term mode emits no other non-Review
-// phase; service.NewFSRSScheduler asserts that mode at construction.
-func isKnownCardReview(swipe domain.SwipeRecord) bool {
-	return swipe.PhaseBefore == domain.FSRSPhaseReview &&
-		swipe.StabilityBefore >= domain.LearnedStabilityDays
-}
-
-// isOnTimeRecall reports whether a swipe recalled the card by the end of the JST
-// learn day its pre-swipe due fell on -- the same day-granular bound the learn
-// queue serves by (due < EndOfLearnDay(now)), so a review recorded on its due day
-// is never late. This is a JST due-day bound, not a UTC elapsed-day count: go-fsrs
-// differences UTC dates, which would drift from the due day by up to a full day.
-func isOnTimeRecall(swipe domain.SwipeRecord) bool {
-	return swipe.Rating != domain.RatingAgain &&
-		swipe.ReviewedAt.Before(domain.EndOfLearnDay(swipe.DueBefore))
 }
 
 // studyStreak counts consecutive JST learn-days ending at the current learn-day,

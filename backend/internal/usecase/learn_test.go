@@ -17,8 +17,8 @@ type mockLearnCardRepo struct {
 	rows []domain.DueCard
 	err  error
 
-	cardgroupID string
-	userID      string
+	cardgroupID domain.CardgroupID
+	userID      domain.UserID
 	window      domain.LearnWindow
 	limit       int
 	calls       int
@@ -27,14 +27,14 @@ type mockLearnCardRepo struct {
 	// test exercising one window cannot read a value written by the other.
 	practiceRows          []domain.DueCard
 	practiceErr           error
-	practiceCardgroupID   string
-	practiceUserID        string
+	practiceCardgroupID   domain.CardgroupID
+	practiceUserID        domain.UserID
 	practiceReviewedAfter time.Time
 	practiceLimit         int
 	practiceCalls         int
 }
 
-func (m *mockLearnCardRepo) FindDueCardsForUser(_ context.Context, userID, cardgroupID string, window domain.LearnWindow, limit int) ([]domain.DueCard, error) {
+func (m *mockLearnCardRepo) FindDueCardsForUser(_ context.Context, userID domain.UserID, cardgroupID domain.CardgroupID, window domain.LearnWindow, limit int) ([]domain.DueCard, error) {
 	m.calls++
 	m.userID = userID
 	m.cardgroupID = cardgroupID
@@ -43,7 +43,7 @@ func (m *mockLearnCardRepo) FindDueCardsForUser(_ context.Context, userID, cardg
 	return m.rows, m.err
 }
 
-func (m *mockLearnCardRepo) FindPracticeCardsForUser(_ context.Context, userID, cardgroupID string, reviewedAfter time.Time, limit int) ([]domain.DueCard, error) {
+func (m *mockLearnCardRepo) FindPracticeCardsForUser(_ context.Context, userID domain.UserID, cardgroupID domain.CardgroupID, reviewedAfter time.Time, limit int) ([]domain.DueCard, error) {
 	m.practiceCalls++
 	m.practiceUserID = userID
 	m.practiceCardgroupID = cardgroupID
@@ -108,8 +108,8 @@ func TestLearnUsecaseNextDueCards(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, 1, cardRepo.calls)
-	require.Equal(t, "u-1", cardRepo.userID)
-	require.Equal(t, "cg-1", cardRepo.cardgroupID)
+	require.Equal(t, domain.UserID("u-1"), cardRepo.userID)
+	require.Equal(t, domain.CardgroupID("cg-1"), cardRepo.cardgroupID)
 	require.Equal(t, now, cardRepo.window.Now)
 	require.Equal(t, 5, cardRepo.limit)
 	require.True(t, cardRepo.window.ReviewedBefore.Equal(time.Date(2026, 5, 12, 15, 0, 0, 0, time.UTC)),
@@ -570,8 +570,8 @@ func TestLearnUsecasePracticeTodaysCards_PassesEarlierReviewBoundAsReviewedAfter
 			require.NoError(t, err)
 			require.True(t, cardRepo.practiceReviewedAfter.Equal(tc.wantBoundary),
 				"reviewedAfter: got %v, want instant %v", cardRepo.practiceReviewedAfter, tc.wantBoundary)
-			require.Equal(t, "u-1", cardRepo.practiceUserID)
-			require.Equal(t, "cg-1", cardRepo.practiceCardgroupID)
+			require.Equal(t, domain.UserID("u-1"), cardRepo.practiceUserID)
+			require.Equal(t, domain.CardgroupID("cg-1"), cardRepo.practiceCardgroupID)
 		})
 	}
 }

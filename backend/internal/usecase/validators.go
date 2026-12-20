@@ -23,16 +23,24 @@ func validateRelayArgs(first *int, after *string) error {
 	return nil
 }
 
-// translateTrinaryTextErr maps a domain trinary-text sentinel (Bio / Description
-// too-long) into a usecase-layer typed error. It is the shared body of
-// translateBioErr and translateDescriptionErr: err == nil returns nil; a match on
-// tooLong returns a field-scoped ValidationError whose message references max; any
-// other error is wrapped with the caller-supplied prefix (the prefix travels from
-// the caller so the error_chain names the calling field's module, per the shared-
-// helper wrap convention).
-func translateTrinaryTextErr(err error, field string, max int, tooLong error, wrap string) error {
+// invalidCharacterError reports a character that cannot be saved in the given field.
+func invalidCharacterError(field string) error {
+	return ucerr.NewValidationError(field, field+" contains a character that cannot be saved")
+}
+
+// translateTrinaryTextErr maps a domain trinary-text sentinel (Bio or Description)
+// into a usecase-layer typed error. It is the shared body of translateBioErr
+// and translateDescriptionErr. A nil error returns nil. A match on invalidCharacter
+// returns a field-scoped ValidationError for unsavable text. A match on tooLong
+// returns a field-scoped ValidationError whose message references max. Any other
+// error is wrapped with the caller-supplied prefix so the error_chain names the
+// calling field's module, per the shared-helper wrap convention.
+func translateTrinaryTextErr(err error, field string, max int, tooLong, invalidCharacter error, wrap string) error {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, invalidCharacter) {
+		return invalidCharacterError(field)
 	}
 	if errors.Is(err, tooLong) {
 		return ucerr.NewValidationError(field, fmt.Sprintf("%s must be at most %d characters", field, max))
@@ -43,7 +51,7 @@ func translateTrinaryTextErr(err error, field string, max int, tooLong error, wr
 // translateBioErr maps domain Bio sentinels into usecase-layer typed errors.
 // Unexpected errors are wrapped with eris. Returns nil when err is nil.
 func translateBioErr(err error) error {
-	return translateTrinaryTextErr(err, "bio", domain.BioMax, domain.ErrBioTooLong, "usecase: translate bio error")
+	return translateTrinaryTextErr(err, "bio", domain.BioMax, domain.ErrBioTooLong, domain.ErrBioInvalidCharacter, "usecase: translate bio error")
 }
 
 // translateCardErr maps domain Card sentinels into usecase-layer typed errors.
@@ -55,10 +63,14 @@ func translateCardErr(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrCardFrontRequired):
 		return ucerr.NewValidationError("front", "front is required")
+	case errors.Is(err, domain.ErrCardFrontInvalidCharacter):
+		return invalidCharacterError("front")
 	case errors.Is(err, domain.ErrCardFrontTooLong):
 		return ucerr.NewValidationError("front", fmt.Sprintf("front must be at most %d characters", domain.CardTextMax))
 	case errors.Is(err, domain.ErrCardBackRequired):
 		return ucerr.NewValidationError("back", "back is required")
+	case errors.Is(err, domain.ErrCardBackInvalidCharacter):
+		return invalidCharacterError("back")
 	case errors.Is(err, domain.ErrCardBackTooLong):
 		return ucerr.NewValidationError("back", fmt.Sprintf("back must be at most %d characters", domain.CardTextMax))
 	default:
@@ -123,6 +135,8 @@ func translateCardgroupNameErr(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrCardgroupNameRequired):
 		return ucerr.NewValidationError("name", "name is required")
+	case errors.Is(err, domain.ErrCardgroupNameInvalidCharacter):
+		return invalidCharacterError("name")
 	case errors.Is(err, domain.ErrCardgroupNameTooLong):
 		return ucerr.NewValidationError("name", fmt.Sprintf("name must be at most %d characters", domain.CardgroupNameMax))
 	default:
@@ -134,7 +148,7 @@ func translateCardgroupNameErr(err error) error {
 // typed errors. Unexpected errors are wrapped with eris. Returns nil when err
 // is nil.
 func translateDescriptionErr(err error) error {
-	return translateTrinaryTextErr(err, "description", domain.DescriptionMax, domain.ErrDescriptionTooLong, "usecase: translate description error")
+	return translateTrinaryTextErr(err, "description", domain.DescriptionMax, domain.ErrDescriptionTooLong, domain.ErrDescriptionInvalidCharacter, "usecase: translate description error")
 }
 
 // translateDisplayNameErr maps domain DisplayName sentinels into usecase-layer
@@ -147,6 +161,8 @@ func translateDisplayNameErr(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrDisplayNameRequired):
 		return ucerr.NewValidationError("displayName", "displayName is required")
+	case errors.Is(err, domain.ErrDisplayNameInvalidCharacter):
+		return invalidCharacterError("displayName")
 	case errors.Is(err, domain.ErrDisplayNameTooLong):
 		return ucerr.NewValidationError("displayName", fmt.Sprintf("displayName must be at most %d characters", domain.DisplayNameMax))
 	case errors.Is(err, domain.ErrDisplayNameReserved):

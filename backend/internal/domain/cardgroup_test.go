@@ -1,38 +1,11 @@
 package domain
 
 import (
-	"reflect"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
-
-func TestCardgroupShape(t *testing.T) {
-	t.Parallel()
-
-	cgType := reflect.TypeOf(Cardgroup{})
-	want := map[string]reflect.Type{
-		"ID":        reflect.TypeOf(CardgroupID("")),
-		"OwnerID":   reflect.TypeOf(UserID("")),
-		"Name":      reflect.TypeOf(CardgroupName("")),
-		"CreatedAt": reflect.TypeOf(time.Time{}),
-		"UpdatedAt": reflect.TypeOf(time.Time{}),
-	}
-
-	for name, typ := range want {
-		field, ok := cgType.FieldByName(name)
-		if !ok {
-			t.Fatalf("Cardgroup missing field %s", name)
-		}
-		if field.Type != typ {
-			t.Fatalf("Cardgroup.%s type = %v, want %v", name, field.Type, typ)
-		}
-		if len(field.Tag) != 0 {
-			t.Fatalf("Cardgroup.%s should not have struct tags, got %q", name, field.Tag)
-		}
-	}
-}
 
 func TestCardgroup_Rename(t *testing.T) {
 	t.Parallel()

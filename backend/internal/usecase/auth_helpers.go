@@ -6,10 +6,9 @@ import (
 )
 
 // requireCallerSub returns ucerr.ErrUnauthenticated bare when caller is nil or
-// has an empty Sub claim. Callers MUST NOT wrap the returned error before
-// returning it: gqlerr.FromUsecaseError uses errors.Is to detect the sentinel,
-// and any eris.Wrap around it causes the resolver to emit INTERNAL instead of
-// UNAUTHENTICATED.
+// has an empty Sub claim. Callers return the sentinel unchanged so that tests
+// can compare it by identity. Classification does not depend on this:
+// gqlerr.FromUsecaseError uses errors.Is, which also matches through an eris wrap.
 func requireCallerSub(caller *auth.AuthUser) error {
 	if caller == nil || caller.Sub == "" {
 		return ucerr.ErrUnauthenticated

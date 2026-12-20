@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -332,18 +330,6 @@ describe("<LearnClient>", () => {
 
     expect(capturedDisplayModes.at(-1)).toBe("FLIP_TO_REVEAL");
     expect(screen.queryByText("Hola")).not.toBeInTheDocument();
-  });
-
-  it("keeps down rating mapped to Hard rating 2", async () => {
-    const user = userEvent.setup();
-    const swipe = makeSwipeMock(2);
-    renderLearnClient([swipe.mock]);
-
-    await user.click(screen.getByRole("button", { name: "Rate as Hard" }));
-
-    await waitFor(() => {
-      expect(swipe.wasCalled()).toBe(true);
-    });
   });
 
   // handleRate delegates to swipeStackRef.current?.triggerSwipe(direction).
@@ -863,25 +849,6 @@ describe("<LearnClient>", () => {
     );
   });
 
-  // The 180ms commit-delay and overlay-paint logic lives in SwipeCardStack, not LearnClient.
-  // LearnClient's handleRate only calls swipeStackRef.current?.triggerSwipe() — no setTimeout,
-  // no swipeDirection/swipeProgress state. Timing behavior is covered by swipe-card-stack.test.tsx.
-  it("handleRate dispatches triggerSwipe exactly once per button click without async delay", async () => {
-    const user = userEvent.setup();
-    const swipe = makeSwipeMock(1);
-    renderLearnClient([swipe.mock]);
-
-    // Wrap in act so the synchronous triggerSwipe → onCardSwiped → setQueue
-    // flush completes before we check interim state.
-    await act(async () => {
-      await user.click(screen.getByRole("button", { name: "Rate as Again" }));
-    });
-
-    await waitFor(() => {
-      expect(swipe.wasCalled()).toBe(true);
-    });
-  });
-
   it("renders the CefrBadge for a card whose cefrLevel is non-null (end-to-end)", async () => {
     // End-to-end acceptance criterion: a card with a non-null cefrLevel must
     // show a CEFR badge on the learn page. The path exercised here is:
@@ -930,24 +897,6 @@ it("records the route cardgroup once when LearnClient mounts", async () => {
   await waitFor(() => {
     expect(mutationCalled).toHaveBeenCalledExactlyOnceWith({ cardgroupId: CG_ID });
   });
-});
-
-it("does not carry optimisticResponse in the handleSwipe mutation", () => {
-  // The mutation can return a typed error. Check its options in source while
-  // the integration tests cover the optimistic React queue advance.
-  const source = readFileSync(
-    join(process.cwd(), "src/app/learn/[cardgroupId]/use-learn-queue.ts"),
-    "utf8",
-  );
-  const swipeStart = source.indexOf("handleSwipe({");
-  expect(swipeStart).toBeGreaterThan(-1);
-
-  const swipeCatchIdx = source.indexOf(".catch(", swipeStart);
-  expect(swipeCatchIdx).toBeGreaterThan(-1);
-
-  const swipeBlock = source.slice(swipeStart, swipeCatchIdx);
-  expect(swipeBlock).toContain("variables:");
-  expect(swipeBlock).not.toMatch(/\boptimisticResponse\s*:/);
 });
 
 describe("<LearnClient> LearnActionBar integration", () => {

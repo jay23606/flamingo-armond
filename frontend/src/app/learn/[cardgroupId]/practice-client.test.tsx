@@ -252,59 +252,36 @@ describe("<PracticeClient>", () => {
     leakSpy.assertNoLeaks();
   });
 
-  it("re-queues the card on Again so the round does not complete", async () => {
-    const user = userEvent.setup();
-    // Two-card pool: swiping the active card Again re-inserts it, so the round
-    // can never empty from a single Again swipe.
-    const { mock } = makePracticeMock([
-      makeCard("c-1", "Hello", "Hola"),
-      makeCard("c-2", "Bye", "Adios"),
-    ]);
-    renderPractice([mock]);
+  it.each(["Again", "Hard"])(
+    "re-queues the card on %s so the round does not complete",
+    async (rating) => {
+      const user = userEvent.setup();
+      const { mock } = makePracticeMock([
+        makeCard("c-1", "Hello", "Hola"),
+        makeCard("c-2", "Bye", "Adios"),
+      ]);
+      renderPractice([mock]);
 
-    await waitFor(() => {
-      expect(screen.getByText("Hello")).toBeInTheDocument();
-    });
+      await waitFor(() => {
+        expect(screen.getByText("Hello")).toBeInTheDocument();
+      });
 
-    await user.click(screen.getByRole("button", { name: "Rate as Again" }));
+      await user.click(screen.getByRole("button", { name: `Rate as ${rating}` }));
 
-    // The next card becomes active, but the round is NOT complete — the swiped
-    // card was re-queued, so the queue is still non-empty and the banner stays.
-    await waitFor(() => {
-      expect(screen.getByText("Bye")).toBeInTheDocument();
-    });
-    expect(screen.queryByRole("heading", { name: "Practice complete" })).not.toBeInTheDocument();
-    expect(screen.getByText("Practice — swipes aren't recorded")).toBeInTheDocument();
-    leakSpy.assertNoLeaks();
-  });
+      await waitFor(() => {
+        expect(screen.getByText("Bye")).toBeInTheDocument();
+      });
 
-  it("re-queues the card on Hard so the round does not complete", async () => {
-    const user = userEvent.setup();
-    const { mock } = makePracticeMock([
-      makeCard("c-1", "Hello", "Hola"),
-      makeCard("c-2", "Bye", "Adios"),
-    ]);
-    renderPractice([mock]);
-
-    await waitFor(() => {
-      expect(screen.getByText("Hello")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "Rate as Hard" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Bye")).toBeInTheDocument();
-    });
-
-    // Retire the next card so the re-queued card becomes active again.
-    await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
-    await waitFor(() => {
-      expect(screen.getByText("Hello")).toBeInTheDocument();
-    });
-    expect(screen.queryByRole("heading", { name: "Practice complete" })).not.toBeInTheDocument();
-    expect(screen.getByText("Practice — swipes aren't recorded")).toBeInTheDocument();
-    leakSpy.assertNoLeaks();
-  });
+      // Retire the next card so the re-queued card becomes active again.
+      await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
+      await waitFor(() => {
+        expect(screen.getByText("Hello")).toBeInTheDocument();
+      });
+      expect(screen.queryByRole("heading", { name: "Practice complete" })).not.toBeInTheDocument();
+      expect(screen.getByText("Practice — swipes aren't recorded")).toBeInTheDocument();
+      leakSpy.assertNoLeaks();
+    },
+  );
 
   it("restarts the round and re-fetches a fresh pool when Study again is clicked", async () => {
     const user = userEvent.setup();

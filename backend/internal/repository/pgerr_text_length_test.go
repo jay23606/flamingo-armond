@@ -3,7 +3,7 @@ package repository
 // White-box tests for classifyTextLengthViolation and its constraint-name
 // parser. Both are unexported so the tests live in the same package. Every case
 // uses a fabricated *pgconn.PgError -- no live DB is required, mirroring
-// pgerr_test.go and master_card_classify_fk_test.go.
+// pgerr_test.go and constraint_classifier_test.go.
 
 import (
 	"errors"

@@ -133,12 +133,14 @@ export function useLearnQueue({
   // short-circuits while this is set.
   //
   // Cleared after a swipe mutation succeeds, on cardgroup change, and at the JST
-  // learn-day rollover (which refills the due pool wholesale). The reset is
-  // not about the just-swiped card — that one can never come back today — but
+  // learn-day rollover (which can make additional reviews eligible). The reset
+  // is not about the just-swiped card — that one can never come back today — but
   // about the verdict's age: it is a point-in-time snapshot. The review window
-  // admits every card due before the JST day end and its eligibility set moves
-  // at the 09:00 JST credit rollover; the new-card window grows whenever cards
-  // are added, so the pool can refill while the session runs.
+  // requires a due time before the end of the JST learn day and a last review
+  // before both the start of that day and the start of the current UTC date.
+  // A card reviewed at or after 09:00 JST yesterday with a one-day interval
+  // becomes eligible at 09:00 JST today. The new-card window grows whenever
+  // cards are added, so the pool can refill while the session runs.
   const exhaustedRef = useRef(false);
   // Tracks the cardgroup the exhaustion verdict belongs to. When the active
   // cardgroup changes, the prefetch effect below clears `exhaustedRef` before
@@ -146,11 +148,11 @@ export function useLearnQueue({
   // previous "nothing due" verdict must not carry over.
   const exhaustedForCardgroupRef = useRef(cardgroupId);
   // Tracks the JST learn day both session guards belong to. The server rolls the
-  // learn day over at JST midnight and re-serves the previous day's cards, so a
-  // session that outlives the boundary must drop the swiped-id set (or every
-  // re-served card is filtered out) and the exhaustion verdict (or the refilled
-  // queue is never fetched). The key is re-read at the start of every swipe and
-  // on each run of the prefetch effect below.
+  // learn day over at JST midnight and can re-serve cards swiped on the previous
+  // day, so a session that outlives the boundary must drop the swiped-id set (or
+  // every re-served card is filtered out) and the exhaustion verdict (or the
+  // refilled queue is never fetched). The key is re-read at the start of every
+  // swipe and on each run of the prefetch effect below.
   const learnDayRef = useRef(learnDayKey());
 
   // Drops both session guards when the JST learn day has advanced since they

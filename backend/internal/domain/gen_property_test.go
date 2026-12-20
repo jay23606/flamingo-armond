@@ -9,8 +9,10 @@ import (
 
 // textAtoms mixes ASCII, whitespace strings.TrimSpace removes (U+3000, NBSP,
 // U+0085) and does not (ZWSP, U+FEFF), CJK, and multi-rune grapheme clusters,
-// so byte, rune and grapheme counts all differ.
+// so byte, rune and grapheme counts all differ. It also includes NUL, the
+// U+0001 control character and the U+00AD soft hyphen.
 var textAtoms = []string{
+	"\x00", "\x01", "\u00ad",
 	" ", "\t", "\n", "\r\n", "\u3000", "\u00a0", "\u200b", "\u0301",
 	"a", "Z", "!", "_", "%", "\\", "\u732b", "e\u0301", "\U0001F44D",
 	"\U0001F468\u200d\U0001F469\u200d\U0001F467\u200d\U0001F466", "\ufeff", "\u0085",

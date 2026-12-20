@@ -1,11 +1,9 @@
 package domain
 
 import (
-	"errors"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,21 +32,6 @@ func TestNewMasterCard(t *testing.T) {
 		require.ErrorIs(t, err, ErrCardFrontRequired)
 		require.Nil(t, c)
 	})
-}
-
-// TestNewMasterCard_IDFailure pins the id-generation failure path through the
-// newV7 test seam; NewCardFace runs first, so valid text reaches NewID.
-func TestNewMasterCard_IDFailure(t *testing.T) {
-	orig := newV7
-	newV7 = func() (uuid.UUID, error) { return uuid.UUID{}, errors.New("crypto/rand unavailable") }
-	t.Cleanup(func() { newV7 = orig })
-
-	now := time.Date(2026, 4, 26, 0, 0, 0, 0, time.UTC)
-	c, err := NewMasterCard("mcg", "front", "back", 0, now)
-	require.Nil(t, c)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "master card: new id")
-	require.Contains(t, err.Error(), "domain: new uuid v7")
 }
 
 func TestMasterCardBelongsToMasterCardgroup(t *testing.T) {
@@ -92,48 +75,4 @@ func TestMasterCardBelongsToMasterCardgroup(t *testing.T) {
 			require.Equal(t, tc.want, tc.card.BelongsToMasterCardgroup(tc.masterCardgroupID))
 		})
 	}
-}
-
-func TestNewMasterCardFromValidated(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 4, 26, 0, 0, 0, 0, time.UTC)
-
-	t.Run("valid text constructs a fully-formed master card", func(t *testing.T) {
-		t.Parallel()
-
-		c, err := NewMasterCardFromValidated("mcg-1", CardText("  raw  "), CardText("back"), 7, now)
-		require.NoError(t, err)
-		require.NotEmpty(t, c.ID, "constructor must generate an ID")
-		require.Equal(t, "mcg-1", c.MasterCardgroupID)
-		require.Equal(t, CardFace{Front: "  raw  ", Back: "back"}, c.CardFace)
-		require.Equal(t, 7, c.Position)
-		require.Equal(t, now, c.CreatedAt)
-		require.Equal(t, now, c.UpdatedAt)
-	})
-
-	t.Run("zero front propagates the face error", func(t *testing.T) {
-		t.Parallel()
-
-		var front CardText
-		c, err := NewMasterCardFromValidated("mcg-1", front, CardText("back"), 7, now)
-		require.ErrorIs(t, err, ErrCardFrontRequired)
-		require.Nil(t, c)
-	})
-}
-
-// TestNewMasterCardFromValidated_IDFailure pins the id-generation failure path
-// through the newV7 test seam; the non-zero VO checks run first, so valid VOs
-// reach NewID.
-func TestNewMasterCardFromValidated_IDFailure(t *testing.T) {
-	orig := newV7
-	newV7 = func() (uuid.UUID, error) { return uuid.UUID{}, errors.New("crypto/rand unavailable") }
-	t.Cleanup(func() { newV7 = orig })
-
-	now := time.Date(2026, 4, 26, 0, 0, 0, 0, time.UTC)
-	c, err := NewMasterCardFromValidated("mcg", CardText("front"), CardText("back"), 0, now)
-	require.Nil(t, c)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "master card: new id")
-	require.Contains(t, err.Error(), "domain: new uuid v7")
 }

@@ -3,7 +3,6 @@ package usecase
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -38,24 +37,24 @@ func (f *fakeStatsFSRSRepo) CountCardsByCardgroupForUser(_ context.Context, _ st
 	return f.totals, nil
 }
 
-// fakeStatsSwipeRepo captures the ListByUserSince arguments so tests can pin the
-// windowing (since) and tenant scoping, and returns a canned swipe slice.
+// fakeStatsSwipeRepo captures the TallyReviewsByUser arguments so tests can pin the
+// windowing (since) and tenant scoping, and returns canned tallies.
 type fakeStatsSwipeRepo struct {
-	swipes    []*domain.SwipeRecord
+	tallies   []domain.ReviewTally
 	err       error
 	called    bool
 	userIDArg string
-	sinceArg  time.Time
+	windowArg domain.ReviewTallyWindow
 }
 
-func (f *fakeStatsSwipeRepo) ListByUserSince(_ context.Context, userID string, since time.Time) ([]*domain.SwipeRecord, error) {
+func (f *fakeStatsSwipeRepo) TallyReviewsByUser(_ context.Context, userID string, window domain.ReviewTallyWindow) ([]domain.ReviewTally, error) {
 	f.called = true
 	f.userIDArg = userID
-	f.sinceArg = since
+	f.windowArg = window
 	if f.err != nil {
 		return nil, f.err
 	}
-	return f.swipes, nil
+	return f.tallies, nil
 }
 
 // fakeStatsCardgroupRepo returns a configurable owned-deck count (and optional
@@ -214,7 +213,9 @@ func TestStatsUsecase_MyLearningStats_WindowsSwipesByStatsWindowDays(t *testing.
 	require.NotNil(t, res)
 	require.True(t, swipeRepo.called, "MyLearningStats reads the windowed swipe history")
 	assert.Equal(t, "user-1", swipeRepo.userIDArg, "scoped to the caller")
-	assert.Equal(t, fixedNow.AddDate(0, 0, -365), swipeRepo.sinceArg,
+	assert.Equal(t, fixedNow.AddDate(0, 0, -30), swipeRepo.windowArg.Since30)
+	assert.Equal(t, fixedNow.AddDate(0, 0, -7), swipeRepo.windowArg.Since7)
+	assert.Equal(t, fixedNow.AddDate(0, 0, -365), swipeRepo.windowArg.Since,
 		"since == now minus statsWindowDays (365) using the injected clock")
 	assert.NotNil(t, res.StrugglingCards, "struggling cards is always a non-nil slice")
 	assert.Empty(t, res.StrugglingCards)
@@ -235,30 +236,29 @@ func TestStatsUsecase_MyLearningStats_WindowCutoffUsesUTCClock(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, res)
 	require.True(t, swipeRepo.called, "MyLearningStats reads the windowed swipe history")
-	assert.Equal(t, fixedNow.UTC().AddDate(0, 0, -365), swipeRepo.sinceArg,
+	assert.Equal(t, fixedNow.UTC().AddDate(0, 0, -365), swipeRepo.windowArg.Since,
 		"since == now.UTC() minus statsWindowDays (365), not the zoned instant")
-	assert.Equal(t, time.UTC, swipeRepo.sinceArg.Location(),
+	assert.Equal(t, time.UTC, swipeRepo.windowArg.Since.Location(),
 		"the cutoff carries the UTC location, pinning the normalization rather than only the instant")
 }
 
 func TestStatsUsecase_MyLearningStats_WindowsReflectComputeWindowedMetrics(t *testing.T) {
 	t.Parallel()
 	fixedNow := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
-	state := domain.NewFSRSStateForNewCard(fixedNow)
-	swipes := []*domain.SwipeRecord{
-		{ID: "s1", UserID: "user-1", CardID: "c1", CardgroupID: "cg1", Rating: domain.RatingEasy, ReviewedAt: fixedNow, DifficultyAfter: state.Difficulty},
-		{ID: "s2", UserID: "user-1", CardID: "c2", CardgroupID: "cg1", Rating: domain.RatingAgain, ReviewedAt: fixedNow.AddDate(0, 0, -1), DifficultyAfter: state.Difficulty},
+	tallies := []domain.ReviewTally{
+		{LearnDay: domain.LearnDayKey(fixedNow), Rating: domain.RatingEasy, Count: 2, DifficultySum: 1, InLast30: true, InLast7: true},
+		{LearnDay: domain.LearnDayKey(fixedNow.AddDate(0, 0, -10)), Rating: domain.RatingAgain, Count: 1, DifficultySum: 0.7, InLast30: true},
 	}
-	swipeRepo := &fakeStatsSwipeRepo{swipes: swipes}
+	swipeRepo := &fakeStatsSwipeRepo{tallies: tallies}
 	uc := NewStats(&fakeStatsFSRSRepo{totals: map[domain.CardgroupID]int{}}, swipeRepo, &fakeStatsCardgroupRepo{}, fixedClock{now: fixedNow})
 
 	res, err := uc.MyLearningStats(authedStatsCtx("user-1"))
 	require.NoError(t, err)
 	require.NotNil(t, res)
 
-	want := service.ComputeWindowedMetrics(swipeRecordsByValue(swipes), fixedNow)
+	want := service.ComputeWindowedMetrics(tallies, fixedNow)
 	assert.Equal(t, want, res.Windows,
-		"Windows is ComputeWindowedMetrics over the loaded swipes at the injected now")
+		"Windows is ComputeWindowedMetrics over the loaded tallies at the injected now")
 }
 
 // TestStatsUsecase_MyLearningStats_StreakCappedAtStatsWindowDays pins the cap the
@@ -270,29 +270,23 @@ func TestStatsUsecase_MyLearningStats_StreakCappedAtStatsWindowDays(t *testing.T
 	// 12:00 UTC == 21:00 JST, so every daily fixture sits inside its own JST
 	// learn-day and the earliest one lands exactly on the inclusive cutoff.
 	fixedNow := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
-	state := domain.NewFSRSStateForNewCard(fixedNow)
-	swipes := make([]*domain.SwipeRecord, 0, statsWindowDays+1)
+	tallies := make([]domain.ReviewTally, 0, statsWindowDays+1)
 	for daysAgo := 0; daysAgo <= statsWindowDays; daysAgo++ {
-		swipes = append(swipes, &domain.SwipeRecord{
-			ID:              fmt.Sprintf("s%d", daysAgo),
-			UserID:          "user-1",
-			CardID:          "c1",
-			CardgroupID:     "cg1",
-			Rating:          domain.RatingGood,
-			ReviewedAt:      fixedNow.AddDate(0, 0, -daysAgo),
-			DifficultyAfter: state.Difficulty,
+		tallies = append(tallies, domain.ReviewTally{
+			LearnDay: domain.LearnDayKey(fixedNow.AddDate(0, 0, -daysAgo)), Rating: domain.RatingGood, Count: 1,
+			InLast30: daysAgo <= 30, InLast7: daysAgo <= 7, DifficultySum: 0.5,
 		})
 	}
-	swipeRepo := &fakeStatsSwipeRepo{swipes: swipes}
+	swipeRepo := &fakeStatsSwipeRepo{tallies: tallies}
 	uc := NewStats(&fakeStatsFSRSRepo{totals: map[domain.CardgroupID]int{}}, swipeRepo, &fakeStatsCardgroupRepo{}, fixedClock{now: fixedNow})
 
 	res, err := uc.MyLearningStats(authedStatsCtx("user-1"))
 	require.NoError(t, err)
 	require.NotNil(t, res)
 
-	require.Equal(t, fixedNow.AddDate(0, 0, -statsWindowDays), swipeRepo.sinceArg,
+	require.Equal(t, fixedNow.AddDate(0, 0, -statsWindowDays), swipeRepo.windowArg.Since,
 		"the earliest fixture lands exactly on the inclusive cutoff")
-	raw := service.ComputeWindowedMetrics(swipeRecordsByValue(swipes), fixedNow)
+	raw := service.ComputeWindowedMetrics(tallies, fixedNow)
 	require.Equal(t, statsWindowDays+1, raw.Days365.StudyStreak,
 		"the uncapped walk sees one learn-day more than the window length")
 	assert.Equal(t, statsWindowDays, res.Windows.Days365.StudyStreak)
@@ -322,7 +316,7 @@ func TestStatsUsecase_MyLearningStats_StrugglingCardsFromFSRSRows(t *testing.T) 
 	assert.Equal(t, service.StrugglingCard{CardID: "worst", Lapses: 4, Stability: 2}, res.StrugglingCards[0])
 }
 
-func TestStatsUsecase_MyLearningStats_ListSwipesError(t *testing.T) {
+func TestStatsUsecase_MyLearningStats_TallyReviewsError(t *testing.T) {
 	t.Parallel()
 	sentinel := eris.New("boom")
 	uc := NewStats(&fakeStatsFSRSRepo{totals: map[domain.CardgroupID]int{}}, &fakeStatsSwipeRepo{err: sentinel}, &fakeStatsCardgroupRepo{}, nil)
@@ -331,7 +325,7 @@ func TestStatsUsecase_MyLearningStats_ListSwipesError(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, res)
 	assert.True(t, errors.Is(err, sentinel))
-	assert.Contains(t, err.Error(), "usecase: stats: list swipes since")
+	assert.Contains(t, err.Error(), "usecase: stats: tally reviews")
 }
 
 // TestStatsUsecase_MyLearningStats_OwnsAnyDeck_TrulyNew covers a brand-new user

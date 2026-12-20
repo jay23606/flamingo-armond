@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"pgregory.net/rapid"
 )
 
 // TestFSRSPhaseIsValid pins the recognised-phase predicate. Every consumer of a
@@ -37,69 +38,37 @@ func TestFSRSPhaseIsValid(t *testing.T) {
 	}
 }
 
-// TestIsValidStability pins the closed [MinStability, MaxStability] range,
-// including both inclusive endpoints. Both endpoints are values go-fsrs'
-// constrainStability legitimately emits and persists, so narrowing the bounds
-// to an open range would reject real rows.
-func TestIsValidStability(t *testing.T) {
+// The scheduler can emit both endpoints of each closed range.
+func TestFSRSRanges_Property(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name  string
-		input float64
-		want  bool
+	ranges := []struct {
+		name     string
+		min, max float64
+		valid    func(float64) bool
 	}{
-		{"new card placeholder", NewCardStability, true},
-		{"MinStability boundary", MinStability, true},
-		{"MaxStability boundary", MaxStability, true},
-		{"just below MinStability", 0.0009, false},
-		{"just above MaxStability", 36500.1, false},
-		{"below MinStability", math.SmallestNonzeroFloat64, false},
-		{"above MaxStability", math.MaxFloat64, false},
-		{"zero", 0, false},
-		{"negative", -1.5, false},
-		{"NaN", math.NaN(), false},
-		{"positive infinity", math.Inf(1), false},
-		{"negative infinity", math.Inf(-1), false},
+		{"stability", MinStability, MaxStability, IsValidStability},
+		{"difficulty", MinDifficulty, MaxDifficulty, IsValidDifficulty},
 	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, r := range ranges {
+		t.Run(r.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tc.want, IsValidStability(tc.input))
-		})
-	}
-}
-
-// TestIsValidDifficulty pins the closed [MinDifficulty, MaxDifficulty] range,
-// including both inclusive endpoints. The endpoints are load-bearing: go-fsrs
-// clamps difficulty with math.Min(math.Max(d, 1), 10), so exactly 1.0 and
-// exactly 10.0 are values the scheduler legitimately emits and persists.
-// Narrowing the bounds to an open range would reject those rows.
-func TestIsValidDifficulty(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		input float64
-		want  bool
-	}{
-		{"minimum boundary", MinDifficulty, true},
-		{"maximum boundary", MaxDifficulty, true},
-		{"new card placeholder", NewCardDifficulty, true},
-		{"just below minimum", 0.5, false},
-		{"just above maximum", 10.5, false},
-		{"zero", 0, false},
-		{"negative", -1, false},
-		{"NaN", math.NaN(), false},
-		{"positive infinity", math.Inf(1), false},
-		{"negative infinity", math.Inf(-1), false},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, IsValidDifficulty(tc.input))
+			edges := []float64{
+				r.min, r.max,
+				math.Nextafter(r.min, math.Inf(-1)),
+				math.Nextafter(r.min, math.Inf(1)),
+				math.Nextafter(r.max, math.Inf(-1)),
+				math.Nextafter(r.max, math.Inf(1)),
+				math.NaN(), math.Inf(-1), math.Inf(1),
+			}
+			rapid.Check(t, func(t *rapid.T) {
+				inside := rapid.Float64Range(r.min, r.max).Draw(t, "inside")
+				arbitrary := math.Float64frombits(rapid.Uint64().Draw(t, "bits"))
+				for _, value := range append([]float64{inside, arbitrary}, edges...) {
+					want := value >= r.min && value <= r.max
+					require.Equal(t, want, r.valid(value), "%s=%v", r.name, value)
+				}
+			})
 		})
 	}
 }

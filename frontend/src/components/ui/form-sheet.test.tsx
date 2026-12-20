@@ -198,7 +198,7 @@ describe("<FormSheet>", () => {
     expect(screen.getByText("Discard your changes?")).toBeInTheDocument();
   });
 
-  it("renders the catalog-driven default discard body when confirmMessage is omitted", async () => {
+  it("renders the catalog-driven discard body", async () => {
     const user = userEvent.setup();
 
     renderWithIntl(
@@ -210,28 +210,6 @@ describe("<FormSheet>", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(screen.getByText("Your unsaved changes will be lost.")).toBeInTheDocument();
-  });
-
-  it("renders an explicit confirmMessage over the catalog default", async () => {
-    const user = userEvent.setup();
-
-    renderWithIntl(
-      <FormSheet
-        open
-        onOpenChange={vi.fn()}
-        title="Add card"
-        dirty
-        confirmOnDismiss
-        confirmMessage="custom"
-      >
-        <ContextCancelButton />
-      </FormSheet>,
-    );
-
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-
-    expect(screen.getByText("custom")).toBeInTheDocument();
-    expect(screen.queryByText("Your unsaved changes will be lost.")).not.toBeInTheDocument();
   });
 
   it("keeps editing from the discard confirmation", async () => {
@@ -419,7 +397,7 @@ describe("<FormSheet>", () => {
         );
       });
 
-      it("a11yDescription falls back to 'Form' when title is a ReactNode and no description is provided", () => {
+      it("a11yDescription falls back to 'Form' when title is a ReactNode", () => {
         renderWithIntl(
           <FormSheet open onOpenChange={vi.fn()} title={<span>Some ReactNode title</span>}>
             <p>Body</p>

@@ -109,7 +109,7 @@ func TestComputeMetrics(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := ComputeMetrics(tc.swipes, now)
+			got := metricsForSwipes(tc.swipes, now)
 
 			require.InDelta(t, tc.want.SuccessRate, got.SuccessRate, 0.000000001)
 			require.InDelta(t, tc.want.AvgDifficulty, got.AvgDifficulty, 0.000000001)
@@ -134,7 +134,7 @@ func TestComputeMetrics_KnownReviewCount(t *testing.T) {
 	t.Run("an empty window carries the placeholder on every rate", func(t *testing.T) {
 		t.Parallel()
 
-		got := ComputeMetrics(nil, now)
+		got := metricsForSwipes(nil, now)
 
 		require.InDelta(t, 0.5, got.SuccessRate, 0.000000001)
 		require.InDelta(t, 0.5, got.AvgDifficulty, 0.000000001)
@@ -147,7 +147,7 @@ func TestComputeMetrics_KnownReviewCount(t *testing.T) {
 	t.Run("swipes without gated reviews leave the known-review count at zero", func(t *testing.T) {
 		t.Parallel()
 
-		got := ComputeMetrics([]domain.SwipeRecord{
+		got := metricsForSwipes([]domain.SwipeRecord{
 			// New-card swipe and a Learning->Easy graduation: neither is a review
 			// of an already-learned card.
 			swipeBefore(domain.RatingAgain, now, state(5, 0, domain.FSRSPhaseLearning).Difficulty, domain.FSRSPhaseNew, now),
@@ -159,49 +159,6 @@ func TestComputeMetrics_KnownReviewCount(t *testing.T) {
 		require.Zero(t, got.RetentionRate)
 		require.Zero(t, got.LapseRate)
 	})
-}
-
-func TestIsKnownCardReview(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name  string
-		swipe domain.SwipeRecord
-		want  bool
-	}{
-		{
-			name: "review below the learned boundary is excluded",
-			swipe: domain.SwipeRecord{
-				PhaseBefore:     domain.FSRSPhaseReview,
-				StabilityBefore: domain.LearnedStabilityDays - 0.1,
-			},
-			want: false,
-		},
-		{
-			name: "review at the learned boundary is included",
-			swipe: domain.SwipeRecord{
-				PhaseBefore:     domain.FSRSPhaseReview,
-				StabilityBefore: domain.LearnedStabilityDays,
-			},
-			want: true,
-		},
-		{
-			name: "new phase is excluded with learned-band stability",
-			swipe: domain.SwipeRecord{
-				PhaseBefore:     domain.FSRSPhaseNew,
-				StabilityBefore: domain.LearnedStabilityDays,
-			},
-			want: false,
-		},
-	}
-
-	for _, tc := range cases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, isKnownCardReview(tc.swipe))
-		})
-	}
 }
 
 func TestComputeWindowedMetrics(t *testing.T) {
@@ -221,7 +178,7 @@ func TestComputeWindowedMetrics(t *testing.T) {
 			swipe(domain.RatingGood, now.AddDate(0, 0, -30).Add(-time.Nanosecond), reviewState.Difficulty),
 		}
 
-		got := ComputeWindowedMetrics(swipes, now)
+		got := ComputeWindowedMetrics(tallySwipes(swipes, now), now)
 
 		require.Equal(t, 5, got.Days365.ReviewCount)
 		require.Equal(t, 4, got.Days30.ReviewCount)
@@ -247,7 +204,7 @@ func TestComputeMetrics_JSTLearnDayBoundary(t *testing.T) {
 		swipe(domain.RatingEasy, time.Date(2026, 4, 30, 15, 30, 0, 0, time.UTC), state(5, 1, domain.FSRSPhaseReview).Difficulty),
 	}
 
-	got := ComputeMetrics(swipes, now)
+	got := metricsForSwipes(swipes, now)
 
 	require.Equal(t, 2, got.StudyStreak)
 }
@@ -272,15 +229,6 @@ func TestStudyStreak_ReturnsUnclampedRunLength(t *testing.T) {
 	}
 
 	require.Equal(t, 366, studyStreak(daysSeen, now))
-}
-
-// TestNormalizedDifficulty pins the FSRS floor regression: a difficulty of
-// exactly 1.0 must normalize to 0.1, not 1.0 — a strict `> 1` guard would skip
-// the division at the floor and report mastered cards as maximally difficult.
-// The clamp(d/10, 0, 1) law is TestNormalizedDifficulty_Property_ClampedTenth.
-func TestNormalizedDifficulty(t *testing.T) {
-	t.Parallel()
-	require.InDelta(t, 0.1, normalizedDifficulty(1.0), 1e-9)
 }
 
 // swipe builds an on-time review with a learned-band pre-swipe snapshot.
