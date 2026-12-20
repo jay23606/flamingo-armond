@@ -672,9 +672,9 @@ func TestCardgroupUsecase_Create_LockError_Wrapped(t *testing.T) {
 }
 
 // TestCardgroupUsecase_Create_AdminRoleReadCancelled_IdentityPreserved verifies that
-// a context.Canceled returned from HasRoleTx is propagated with its identity
-// intact (errors.Is matches) and is NOT wrapped — the resolver matches the
-// cancellation via errors.Is, which an eris wrap would defeat.
+// a context.Canceled returned from HasRoleTx reaches the caller unchanged.
+// errors.Is also matches a wrapped cancellation, so the direct comparison is
+// what pins the no-wrap contract.
 func TestCardgroupUsecase_Create_AdminRoleReadCancelled_IdentityPreserved(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{}

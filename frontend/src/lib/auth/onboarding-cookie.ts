@@ -9,9 +9,10 @@
 export const ONBOARDING_COOKIE_NAME = "fa-onboarded";
 
 /**
- * Bounded staleness window. A display name cleared out-of-band (an admin edit)
- * re-gates within this long at worst, at a cost of one backend lookup per user
- * per window.
+ * Bounded staleness window. A valid cookie can hide a display name cleared by
+ * a direct database edit until it expires. The next gated request then checks
+ * the backend if an access token is available. The gate allows the request
+ * through if the token is unavailable or the lookup fails.
  */
 export const ONBOARDING_COOKIE_TTL_SECONDS = 60 * 60;
 
