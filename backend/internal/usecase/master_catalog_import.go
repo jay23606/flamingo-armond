@@ -89,10 +89,10 @@ func (u *masterCatalogUsecase) ImportMaster(ctx context.Context, masterID string
 // enforces ownership and returns an error for an unknown destination
 // (BAD_USER_INPUT) or another owner's destination (UNAUTHENTICATED).
 // See withPublishedMaster for visibility, not-found, and authentication handling.
-func (u *masterCatalogUsecase) MergeMaster(ctx context.Context, masterID, cardgroupID string) (MergeMasterOutcome, error) {
+func (u *masterCatalogUsecase) MergeMaster(ctx context.Context, masterID string, cardgroupID domain.CardgroupID) (MergeMasterOutcome, error) {
 	return withPublishedMaster(ctx, u.gate, masterID, "usecase: master catalog: merge", "merge master into cardgroup",
 		MergeMasterOutcome{NotFound: true}, func(ctx context.Context, caller domain.UserID) (MergeMasterOutcome, error) {
-			res, err := u.deckUC.MergeMasterIntoCardgroup(ctx, masterID, domain.CardgroupID(cardgroupID), caller)
+			res, err := u.deckUC.MergeMasterIntoCardgroup(ctx, masterID, cardgroupID, caller)
 			if err != nil {
 				return MergeMasterOutcome{}, err
 			}
@@ -103,10 +103,10 @@ func (u *masterCatalogUsecase) MergeMaster(ctx context.Context, masterID, cardgr
 // PreviewMergeMaster projects the merge counts without writing. The delegate
 // returns the same destination ownership errors as MergeMaster.
 // See withPublishedMaster for visibility, not-found, and authentication handling.
-func (u *masterCatalogUsecase) PreviewMergeMaster(ctx context.Context, masterID, cardgroupID string) (PreviewMergeOutcome, error) {
+func (u *masterCatalogUsecase) PreviewMergeMaster(ctx context.Context, masterID string, cardgroupID domain.CardgroupID) (PreviewMergeOutcome, error) {
 	return withPublishedMaster(ctx, u.gate, masterID, "usecase: master catalog: preview merge", "preview merge into cardgroup",
 		PreviewMergeOutcome{NotFound: true}, func(ctx context.Context, caller domain.UserID) (PreviewMergeOutcome, error) {
-			res, err := u.deckUC.PreviewMergeMasterIntoCardgroup(ctx, masterID, domain.CardgroupID(cardgroupID), caller)
+			res, err := u.deckUC.PreviewMergeMasterIntoCardgroup(ctx, masterID, cardgroupID, caller)
 			if err != nil {
 				return PreviewMergeOutcome{}, err
 			}

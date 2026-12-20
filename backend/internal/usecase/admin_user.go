@@ -231,9 +231,8 @@ func (u *adminUserUsecase) Get(ctx context.Context, id string) (*domain.User, er
 // the profile update and role replacement; the returned user is refetched
 // after the transaction commits so role loaders see the final state.
 //
-// For every edit, the first statement in the transaction takes the admin
-// lock and re-checks the caller. guardErr carries any forbidden error or
-// infrastructure failure from this check out of the transaction.
+// checkRoleChangeTx first takes the admin lock and re-checks the caller on
+// every edit. It compares UUID values to identify self-edits.
 //
 // The role-set guards run at the front of the transaction and read role names
 // with a FOR UPDATE lock (FindByIDsTx), so the role-name read is atomic with
@@ -245,13 +244,8 @@ func (u *adminUserUsecase) Get(ctx context.Context, id string) (*domain.User, er
 // membership and counting admins. This serializes the edit with concurrent
 // promotions and demotions that could otherwise leave the system without an admin.
 //
-// When a guard blocks (self-demotion or an unknown submitted role) it returns
-// nil from the tx closure after capturing the outcome in earlyOutcome — there
-// is no write to roll back, so no control-flow sentinel is needed; the post-tx
-// code returns the captured outcome before inspecting the transaction error.
-// The last-admin guard is surfaced the same way through guardErr, which carries
-// a forbidden error rather than an outcome field. The own-row check compares
-// the uuid value, not its spelling.
+// Only after all guards pass does applyUserEditTx update the profile and
+// replace the roles. A blocked outcome leaves both unchanged.
 func (u *adminUserUsecase) EditUser(ctx context.Context, id string, input AdminEditUserInput) (AdminEditUserOutcome, error) {
 	callerID, err := u.adminGate.Require(ctx, "usecase: admin user: check admin")
 	if err != nil {
@@ -271,81 +265,25 @@ func (u *adminUserUsecase) EditUser(ctx context.Context, id string, input AdminE
 		return AdminEditUserOutcome{Validation: validation}, nil
 	}
 
-	// earlyOutcome carries a pre-write guard result (self-demotion blocked, or an
-	// unknown submitted role) out of the tx closure. The guard runs before any
-	// write, so blocking is an early `return nil` — there is nothing to roll back,
-	// and no control-flow sentinel is needed.
-	var earlyOutcome *AdminEditUserOutcome
-	// guardErr carries a forbidden error or infrastructure failure from the
-	// caller re-check or the last-admin guard out of the tx closure. Like
-	// earlyOutcome it is captured before any write, so the closure returns nil
-	// and the post-tx code surfaces it without going through the mutation-error
-	// classifier.
-	var guardErr error
-
+	var blocked *AdminEditUserOutcome
 	err = runInTx(ctx, u.tx, func(tx repository.Tx) error {
-		// No write may be inserted ahead of these guards: a guard blocks via an
-		// early `return nil`, which commits the transaction, so any prior write
-		// would be persisted despite the block.
-		if guardErr = requireAdminCallerTx(ctx, tx, u.userRoles, callerID, "usecase: admin user edit"); guardErr != nil {
-			return nil
+		var checkErr error
+		blocked, checkErr = u.checkRoleChangeTx(ctx, tx, callerID, id, roleIDs)
+		if checkErr != nil || blocked != nil {
+			return checkErr
 		}
-		keepsAdmin := false
-		if len(roleIDs) > 0 {
-			roles, lerr := u.roles.FindByIDsTx(ctx, tx, roleIDs)
-			if lerr != nil {
-				return wrapInfraErr(lerr, "usecase: admin user edit: lookup roles")
-			}
-			// An unknown submitted roleId is a validation failure, not a
-			// self-demotion: the downstream SetUserRolesTx would also reject it,
-			// but only after passing the keepsAdmin check on the partial map.
-			// Other targets keep the downstream rejection so the relative
-			// precedence of the id and roleIds validation errors is unchanged.
-			if sameUserID(callerID, id) && len(roles) != len(roleIDs) {
-				earlyOutcome = &AdminEditUserOutcome{Validation: NewInputValidationInfo("roleIds", "role not found")}
-				return nil
-			}
-			keepsAdmin = domain.NewRoleSet(slices.Collect(maps.Values(roles))...).ContainsAdmin()
-		}
-		if !keepsAdmin {
-			if sameUserID(callerID, id) {
-				earlyOutcome = &AdminEditUserOutcome{CannotRevokeOwnAdmin: true}
-				return nil
-			}
-			if gerr := guardAdminRemovalTx(
-				ctx,
-				tx,
-				u.userRoles,
-				id,
-				"usecase: admin user edit",
-				"cannot remove the admin role from the last admin account",
-			); gerr != nil {
-				if errors.Is(gerr, repository.ErrNotFound) {
-					return gerr
-				}
-				guardErr = gerr
-				return nil
-			}
-		}
-
-		if uerr := u.users.UpdateTxVersioned(ctx, tx, id, patch, input.ExpectedVersion); uerr != nil {
-			return wrapInfraErr(uerr, "usecase: admin user edit: update profile")
-		}
-		if serr := u.userRoles.SetUserRolesTx(ctx, tx, id, roleIDs); serr != nil {
-			return wrapInfraErr(serr, "usecase: admin user edit: replace roles")
-		}
-		return nil
+		return u.applyUserEditTx(ctx, tx, id, patch, input.ExpectedVersion, roleIDs)
 	})
 
-	if earlyOutcome != nil {
-		return *earlyOutcome, nil
-	}
-	if guardErr != nil {
-		return AdminEditUserOutcome{}, guardErr
+	if blocked != nil {
+		return *blocked, nil
 	}
 	if err != nil {
 		if isContextDone(err) {
 			return AdminEditUserOutcome{}, err
+		}
+		if forbidden, ok := errors.AsType[*ucerr.ForbiddenError](err); ok {
+			return AdminEditUserOutcome{}, forbidden
 		}
 		if errors.Is(err, repository.ErrConcurrentUpdate) {
 			return AdminEditUserOutcome{ConcurrentUpdate: true}, nil
@@ -362,6 +300,51 @@ func (u *adminUserUsecase) EditUser(ctx context.Context, id string, input AdminE
 		return AdminEditUserOutcome{}, err
 	}
 	return AdminEditUserOutcome{User: user}, nil
+}
+
+// checkRoleChangeTx runs every guard that may block the edit. It performs no write.
+// A non-nil blocked outcome means the edit must stop without writing.
+func (u *adminUserUsecase) checkRoleChangeTx(ctx context.Context, tx repository.Tx, callerID, targetID string, roleIDs []string) (blocked *AdminEditUserOutcome, err error) {
+	if err := requireAdminCallerTx(ctx, tx, u.userRoles, callerID, "usecase: admin user edit"); err != nil {
+		return nil, err
+	}
+	var resolved domain.RoleSet
+	if len(roleIDs) > 0 {
+		roles, err := u.roles.FindByIDsTx(ctx, tx, roleIDs)
+		if err != nil {
+			return nil, wrapInfraErr(err, "usecase: admin user edit: lookup roles")
+		}
+		resolved = domain.NewRoleSet(slices.Collect(maps.Values(roles))...)
+	}
+
+	// For other users, SetUserRolesTx rejects unknown roles after target ID validation.
+	switch domain.EvaluateRoleChange(sameUserID(callerID, targetID), len(roleIDs), resolved) {
+	case domain.RoleChangeUnknownRole:
+		return &AdminEditUserOutcome{Validation: NewInputValidationInfo("roleIds", "role not found")}, nil
+	case domain.RoleChangeRevokesOwnAdmin:
+		return &AdminEditUserOutcome{CannotRevokeOwnAdmin: true}, nil
+	case domain.RoleChangeNeedsLastAdminGuard:
+		return nil, guardAdminRemovalTx(
+			ctx,
+			tx,
+			u.userRoles,
+			targetID,
+			"usecase: admin user edit",
+			"cannot remove the admin role from the last admin account",
+		)
+	}
+	return nil, nil
+}
+
+// applyUserEditTx performs the writes. Any error rolls the transaction back.
+func (u *adminUserUsecase) applyUserEditTx(ctx context.Context, tx repository.Tx, targetID string, patch repository.UserUpdate, expectedVersion int64, roleIDs []string) error {
+	if err := u.users.UpdateTxVersioned(ctx, tx, targetID, patch, expectedVersion); err != nil {
+		return wrapInfraErr(err, "usecase: admin user edit: update profile")
+	}
+	if err := u.userRoles.SetUserRolesTx(ctx, tx, targetID, roleIDs); err != nil {
+		return wrapInfraErr(err, "usecase: admin user edit: replace roles")
+	}
+	return nil
 }
 
 // DeleteUser permanently deletes the user identified by id and all associated

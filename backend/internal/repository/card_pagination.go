@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/rotisserie/eris"
+	"gorm.io/gorm"
 
 	"backend/internal/domain"
 )
@@ -29,8 +29,6 @@ func (r *cardRepo) FindPageByCardgroup(
 	first int,
 	search *string,
 ) ([]*domain.Card, int64, error) {
-	first = ClampPageSize(first)
-
 	// Base query scoped to the cardgroup.
 	base := r.db.WithContext(ctx).Model(&gormCard{}).Where("cards.cardgroup_id = ?", cardgroupID)
 
@@ -41,52 +39,30 @@ func (r *cardRepo) FindPageByCardgroup(
 		base = base.Where("(cards.front ILIKE ? OR cards.back ILIKE ?)", pattern, pattern)
 	}
 
-	// totalCount comes from a separate COUNT(*) scoped to the cardgroup (and
-	// search filter, if active). Computed before the no-rows short-circuit so
-	// callers passing first=0 still observe the real count.
-	var total int64
-	if err := base.Count(&total).Error; err != nil {
-		return nil, 0, eris.Wrap(err, "repository: count cards by cardgroup")
-	}
-
-	if first == 0 {
-		return []*domain.Card{}, total, nil
-	}
-
-	q := base.Order(orderClause())
-
+	var afterID *string
 	if after != nil {
-		clauseStr, args, err := cursorWhere(after)
-		if err != nil {
-			return nil, 0, eris.Wrap(err, "repository: build cursor where")
-		}
-		q = q.Where(clauseStr, args...)
+		afterID = &after.ID
 	}
-
-	q = q.Limit(first)
-
-	var rows []gormCard
-	if err := q.Find(&rows).Error; err != nil {
-		return nil, 0, eris.Wrap(err, "repository: find page by cardgroup")
+	page := pageQuery[gormCard, *domain.Card]{
+		count:   base.Session(&gorm.Session{}),
+		rows:    base.Session(&gorm.Session{}),
+		order:   CardPageOrder,
+		spec:    cardCursorSpec(),
+		afterID: afterID,
+		toDomain: func(row gormCard) (*domain.Card, error) {
+			return cardToDomain(row), nil
+		},
+		wrap: pageQueryWrap{
+			count:  "repository: count cards by cardgroup",
+			cursor: "repository: build cursor where",
+			find:   "repository: find page by cardgroup",
+		},
 	}
-
-	out := make([]*domain.Card, len(rows))
-	for i := range rows {
-		out[i] = cardToDomain(rows[i])
-	}
-	return out, total, nil
+	return page.run(first)
 }
 
 func cardCursorSpec() cursorSpec {
 	return cursorSpec{alias: "cards", orderCol: "cards." + CardPageOrder.Key.column(), isIDOrder: CardPageOrder.Key == SortByID}
-}
-
-func orderClause() string {
-	return buildOrderClause(cardCursorSpec(), CardPageOrder.Direction)
-}
-
-func cursorWhere(c *CardCursor) (string, []any, error) {
-	return buildCursorWhere(cardCursorSpec(), CardPageOrder.Direction, c.ID)
 }
 
 func coalesceUserIDForJoin(userID string) string {

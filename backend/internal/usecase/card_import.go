@@ -263,7 +263,7 @@ func cardImportErrorsFromTextdic(errs []textdic.ValidationError) ([]CardImportEr
 // ucerr.NewValidationError. Field carries the validation field name explicitly so
 // no caller has to substring-match Message.
 type capViolation struct {
-	Line    int    // 0 for the payload-level row cap; w.Line for a per-row length error
+	Line    int    // 0 for the payload-level row cap; w.Line for a per-row validation error
 	Field   string // "payload" | "front" | "back"
 	Message string
 }
@@ -293,11 +293,13 @@ func validateImportPayloadSize(decodedBytes int) *capViolation {
 	return &capViolation{Line: 0, Field: "payload", Message: fmt.Sprintf("payload exceeds %d bytes", cardImportPayloadByteCap)}
 }
 
-// validateImportRows enforces the two per-parse import caps shared by Validate and
-// Import: the parsed-row cap (cardImportParsedRowCap) and the per-side grapheme cap
-// (domain.CardTextMax). Together with validateImportPayloadSize — which covers the
-// third cap, on the decoded payload's byte length — it is the single source of cap
-// logic for both paths, so they cannot re-diverge.
+// validateImportRows enforces the parsed-row cap (cardImportParsedRowCap) shared
+// by Validate and Import. It reports every per-row front and back validation
+// error through translateCardErr, including missing required text, invalid
+// characters and text exceeding the grapheme cap (domain.CardTextMax).
+// Together with validateImportPayloadSize, which caps the decoded payload's
+// byte length, it is the single source of these rules for both paths so they
+// cannot re-diverge.
 //
 // The row cap takes precedence and short-circuits: an over-cap payload returns a
 // nil VO slice and only the row-cap violation (the caller must cut rows before any
@@ -315,12 +317,14 @@ func validateImportRows(words []textdic.ParsedWord) ([]validatedCard, []capViola
 	var out []capViolation
 	for i, w := range words {
 		front, ferr := domain.ParseCardFront(w.Front)
-		if errors.Is(ferr, domain.ErrCardFrontTooLong) {
-			out = append(out, capViolation{Line: w.Line, Field: "front", Message: fmt.Sprintf("front must be at most %d characters", domain.CardTextMax)})
-		}
 		back, berr := domain.ParseCardBack(w.Back)
-		if errors.Is(berr, domain.ErrCardBackTooLong) {
-			out = append(out, capViolation{Line: w.Line, Field: "back", Message: fmt.Sprintf("back must be at most %d characters", domain.CardTextMax)})
+		for _, err := range []error{ferr, berr} {
+			if err == nil {
+				continue
+			}
+			if v, ok := errors.AsType[*ucerr.ValidationError](translateCardErr(err)); ok {
+				out = append(out, capViolation{Line: w.Line, Field: v.Field, Message: v.Message})
+			}
 		}
 		validated[i] = validatedCard{front: front, back: back}
 	}

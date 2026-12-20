@@ -141,7 +141,7 @@ func TestCardRepository_FindDueCards_UsesPerUserFSRSRows(t *testing.T) {
 		return ucsRepo.UpsertTx(ctx, tx, state)
 	}))
 
-	due, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	due, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       now,
 		DueBefore:            domain.EndOfLearnDay(now),
@@ -181,7 +181,7 @@ func TestCardRepository_FindDueCards_IgnoresOtherUsersFSRSRows(t *testing.T) {
 
 	// ownerID has no FSRS row for card → the JOIN for ownerID returns NULL →
 	// card surfaces through the new-card window.
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       now,
 		DueBefore:            domain.EndOfLearnDay(now),
@@ -269,17 +269,17 @@ func TestCardRepository_FindDueCards_ScopedAndLimited(t *testing.T) {
 	// Review rows are ordered by the t/S key; the three due cards share the
 	// same last_review and stability, so the ucs.due ASC tiebreak makes a
 	// small limit take the two earliest-due cards (never future / other-group).
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg1.ID), window, 2)
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg1.ID, window, 2)
 	require.NoError(t, err)
 	require.Equal(t, []string{earlierDue.ID, laterDue.ID}, repoCardIDs(got),
 		"limit=2 must take the two earliest-due review cards")
 
-	got, err = repo.FindDueCardsForUser(ctx, ownerID, string(cg1.ID), window, 10)
+	got, err = repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg1.ID, window, 10)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{earlierDue.ID, laterDue.ID, dueNow.ID}, repoCardIDs(got))
 	require.NotContains(t, repoCardIDs(got), otherGroup.ID, "FindDueCards must not leak cards from another cardgroup")
 
-	empty, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg1.ID), window, 0)
+	empty, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg1.ID, window, 0)
 	require.NoError(t, err)
 	require.Empty(t, empty)
 }
@@ -298,7 +298,7 @@ func TestCardRepository_FindDueCards_NoFSRSRow(t *testing.T) {
 	card := newCard(cg.ID, "no-fsrs", "back")
 	require.NoError(t, repo.Create(ctx, card))
 
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       now,
 		DueBefore:            domain.EndOfLearnDay(now),
@@ -354,7 +354,7 @@ func TestCardRepository_FindDueCards_FSRSStateMapping(t *testing.T) {
 		return nil
 	}))
 
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       now.Add(time.Second),
 		DueBefore:            domain.EndOfLearnDay(now),
@@ -402,7 +402,7 @@ func TestCardRepository_FindDueCards_InvalidState(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	_, err = repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	_, err = repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       now.Add(time.Second),
 		DueBefore:            domain.EndOfLearnDay(now),
@@ -801,7 +801,7 @@ func TestCardRepository_FindDueCards_ReviewRowsPrecedeNewRows(t *testing.T) {
 		return ucsRepo.UpsertTx(ctx, tx, state)
 	}))
 
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       now.Add(time.Second),
 		DueBefore:            domain.EndOfLearnDay(now),
@@ -895,7 +895,7 @@ func TestCardRepository_FindDueCards_ReviewsNotStarvedByNewBacklog(t *testing.T)
 	// row must clear the UTC-date credit bound, so their LastReview is stamped
 	// 25h back; a cutoff strictly after now keeps them inside the
 	// reviewedBefore window.
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       now.Add(time.Second),
 		DueBefore:            domain.EndOfLearnDay(now),
@@ -967,7 +967,7 @@ func TestCardRepository_FindDueCards_ExcludesCardsReviewedToday(t *testing.T) {
 	// value could mask a mutation of the strict `<` here; it is pinned on its own
 	// by TestCardRepository_FindDueCards_ReviewWindowUsesUTCCreditBound.
 	openCreditBound := now.Add(time.Second)
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       startOfToday,
 		DueBefore:            domain.EndOfLearnDay(now),
@@ -1004,7 +1004,7 @@ func TestCardRepository_FindDueCards_ReviewWindowUsesJSTDayEnd(t *testing.T) {
 	upsertDueCardState(t, ctx, ucsRepo, ownerID, atBoundary, now, end, lastReview, 20)
 	upsertDueCardState(t, ctx, ucsRepo, ownerID, afterBoundary, now, end.Add(time.Second), lastReview, 20)
 
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       start,
 		DueBefore:            end,
@@ -1048,7 +1048,7 @@ func TestCardRepository_FindDueCards_ReviewWindowUsesUTCCreditBound(t *testing.T
 		oneSecondBeforeLastReview, 20)
 	upsertDueCardState(t, ctx, ucsRepo, ownerID, fullDayElapsed, now, due, now.Add(-25*time.Hour), 20)
 
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       start,
 		DueBefore:            end,
@@ -1100,7 +1100,7 @@ func TestCardRepository_FindDueCards_ReviewWindowAdmitsOvernightReviewButNotSame
 	upsertDueCardState(t, ctx, ucsRepo, ownerID, sameLearnDay, now, due,
 		time.Date(2026, 7, 18, 15, 30, 0, 0, time.UTC), 20)
 
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       start,
 		DueBefore:            end,
@@ -1132,7 +1132,7 @@ func TestCardRepository_FindDueCards_NewWindowServesNewestAddedFirst(t *testing.
 		cards[i] = c
 	}
 
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       now,
 		DueBefore:            domain.EndOfLearnDay(now),
@@ -1164,7 +1164,7 @@ func TestCardRepository_FindDueCards_NewWindowBreaksTiesByPositionDesc(t *testin
 		cards[i] = c
 	}
 
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       now,
 		DueBefore:            domain.EndOfLearnDay(now),
@@ -1240,7 +1240,7 @@ func TestCardRepository_FindPracticeCards_BoundaryComplementarity(t *testing.T) 
 	// Learn window: cards reviewed strictly before the boundary, plus the
 	// never-reviewed card via the new-card window. reviewedAtBoundary and
 	// reviewedToday are excluded (learn predicate is last_review < boundary).
-	learn, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.LearnWindow{
+	learn, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       boundary,
 		DueBefore:            domain.EndOfLearnDay(now),
@@ -1253,7 +1253,7 @@ func TestCardRepository_FindPracticeCards_BoundaryComplementarity(t *testing.T) 
 	// Practice window: exactly the cards reviewed at-or-after the boundary.
 	// reviewedYesterday (before boundary) and neverReviewed (NULL last_review)
 	// are excluded. Result order is randomized, so compare order-insensitive.
-	practice, err := repo.FindPracticeCardsForUser(ctx, ownerID, string(cg.ID), boundary, 10)
+	practice, err := repo.FindPracticeCardsForUser(ctx, domain.UserID(ownerID), cg.ID, boundary, 10)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{reviewedAtBoundary.ID, reviewedToday.ID}, repoCardIDs(practice),
 		"practice pool holds exactly the cards reviewed at-or-after the boundary (inclusive >=)")
@@ -1287,12 +1287,12 @@ func TestCardRepository_FindPracticeCards_CoversUTCCreditBandBeforeNineJST(t *te
 	upsertDueCardState(t, ctx, ucsRepo, ownerID, beforeCreditBound, now, due,
 		time.Date(2026, 7, 17, 23, 0, 0, 0, time.UTC), 20)
 
-	learn, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), w, 10)
+	learn, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, w, 10)
 	require.NoError(t, err)
 	require.Equal(t, []string{beforeCreditBound.ID}, repoCardIDs(learn),
 		"only the card reviewed before the UTC date start is review-eligible")
 
-	practice, err := repo.FindPracticeCardsForUser(ctx, ownerID, string(cg.ID), w.PracticeReviewedAfter(), 10)
+	practice, err := repo.FindPracticeCardsForUser(ctx, domain.UserID(ownerID), cg.ID, w.PracticeReviewedAfter(), 10)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{eveningBefore.ID, atCreditBound.ID}, repoCardIDs(practice),
 		"practice holds every reviewed card the review window withholds by last_review")
@@ -1337,7 +1337,7 @@ func TestCardRepository_FindPracticeCards_IgnoresOtherUsersFSRSRows(t *testing.T
 		return ucsRepo.UpsertTx(ctx, tx, state)
 	}))
 
-	got, err := repo.FindPracticeCardsForUser(ctx, ownerID, string(cg.ID), boundary, 10)
+	got, err := repo.FindPracticeCardsForUser(ctx, domain.UserID(ownerID), cg.ID, boundary, 10)
 	require.NoError(t, err)
 	require.Empty(t, got,
 		"otherUser's today-review must not surface in the calling user's practice pool")
@@ -1374,7 +1374,7 @@ func TestCardRepository_FindPracticeCards_CardgroupScoped(t *testing.T) {
 		return nil
 	}))
 
-	got, err := repo.FindPracticeCardsForUser(ctx, ownerID, string(cg1.ID), boundary, 10)
+	got, err := repo.FindPracticeCardsForUser(ctx, domain.UserID(ownerID), cg1.ID, boundary, 10)
 	require.NoError(t, err)
 	require.Equal(t, []string{inGroup.ID}, repoCardIDs(got),
 		"practice pool must not leak a today-reviewed card from another cardgroup")
@@ -1414,14 +1414,14 @@ func TestCardRepository_FindPracticeCards_Limited(t *testing.T) {
 		return nil
 	}))
 
-	got, err := repo.FindPracticeCardsForUser(ctx, ownerID, string(cg.ID), boundary, 2)
+	got, err := repo.FindPracticeCardsForUser(ctx, domain.UserID(ownerID), cg.ID, boundary, 2)
 	require.NoError(t, err)
 	require.Len(t, got, 2)
 	for _, id := range repoCardIDs(got) {
 		require.True(t, pool[id], "limit=2 must select from the reviewed-today pool, got %q", id)
 	}
 
-	empty, err := repo.FindPracticeCardsForUser(ctx, ownerID, string(cg.ID), boundary, 0)
+	empty, err := repo.FindPracticeCardsForUser(ctx, domain.UserID(ownerID), cg.ID, boundary, 0)
 	require.NoError(t, err)
 	require.Empty(t, empty)
 	require.NotNil(t, empty, "limit 0 returns an empty non-nil slice")
@@ -1511,7 +1511,7 @@ func TestCardRepository_FindDueCards_ReviewRowsOrderedByRetrievabilityDesc(t *te
 			now.Add(-time.Duration(fixture.elapsed)*24*time.Hour), fixture.stability)
 		ids = append(ids, card.ID)
 	}
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.NewLearnWindow(now), 20)
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.NewLearnWindow(now), 20)
 	require.NoError(t, err)
 	require.Equal(t, []string{ids[2], ids[0], ids[1], ids[3]}, repoCardIDs(got))
 }
@@ -1535,7 +1535,7 @@ func TestCardRepository_FindDueCards_ReviewKeyFloorsElapsedDays(t *testing.T) {
 	b := newCard(cg.ID, "B", "back")
 	require.NoError(t, repo.Create(ctx, b))
 	upsertDueCardState(t, ctx, ucsRepo, ownerID, b, now, due, now.Add(-25*time.Hour), 1.2)
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.NewLearnWindow(now), 10)
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.NewLearnWindow(now), 10)
 	require.NoError(t, err)
 	require.Equal(t, []string{a.ID, b.ID}, repoCardIDs(got))
 }
@@ -1556,7 +1556,7 @@ func TestCardRepository_FindDueCards_HighStabilityReviewIsServed(t *testing.T) {
 		require.NoError(t, repo.Create(ctx, low))
 		upsertDueCardState(t, ctx, ucsRepo, ownerID, low, now, now.Add(-24*time.Hour), now.Add(-10*24*time.Hour), 2)
 	}
-	got, err := repo.FindDueCardsForUser(ctx, ownerID, string(cg.ID), domain.NewLearnWindow(now), 20)
+	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.NewLearnWindow(now), 20)
 	require.NoError(t, err)
 	require.Len(t, got, 20)
 	require.Equal(t, card.ID, got[0].Card.ID)

@@ -1,11 +1,19 @@
 package domain
 
-import "github.com/rotisserie/eris"
+import (
+	"errors"
+
+	"github.com/rotisserie/eris"
+)
 
 const BioMax = 500
 
-// ErrBioTooLong is returned when the trimmed bio exceeds BioMax graphemes.
-var ErrBioTooLong = eris.Errorf("user: bio exceeds %d characters", BioMax)
+var (
+	// ErrBioTooLong is returned when the trimmed bio exceeds BioMax graphemes.
+	ErrBioTooLong = eris.Errorf("user: bio exceeds %d characters", BioMax)
+	// ErrBioInvalidCharacter is returned when the bio contains invalid UTF-8 or NUL.
+	ErrBioInvalidCharacter = errors.New("user: bio contains a character that cannot be saved")
+)
 
 // Bio is the user profile bio: a trinary text value object bounded at BioMax
 // graphemes. It supports nil (no change), pointer-to-"" (explicit clear), or
@@ -17,7 +25,11 @@ type Bio struct {
 	trinaryText
 }
 
-var bioRule = textRule{max: BioMax, tooLong: ErrBioTooLong}
+var bioRule = textRule{
+	max:              BioMax,
+	tooLong:          ErrBioTooLong,
+	invalidCharacter: ErrBioInvalidCharacter,
+}
 
 // ParseBio validates and trims s, preserving the trinary contract:
 // nil means "no change"; a pointer to "" means "explicit clear"; a pointer to
