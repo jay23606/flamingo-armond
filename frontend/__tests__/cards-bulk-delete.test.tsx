@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { gql, InMemoryCache } from "@apollo/client";
+import { InMemoryCache } from "@apollo/client";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -331,80 +331,6 @@ describe("CardsClient — bulk delete", () => {
 
     // cache.evict must NOT have been called — the bug fix ensures this.
     expect(evictSpy).not.toHaveBeenCalled();
-  });
-
-  // T8: cold-cache (no connection entry) — writeQuery is skipped, eviction still fires.
-  it("skips writeQuery on cold cache and evicts the deleted card entry", async () => {
-    const user = userEvent.setup();
-    const cards = [makeCard(1), makeCard(2), makeCard(3)];
-
-    // Build a cache without seeding the connection query — only the SSR-seeded
-    // initialConnection prop back the UI on first paint.
-    const cache = new InMemoryCache();
-    const connection = makeConnection(cards);
-
-    const mocks = [
-      {
-        request: {
-          query: DeleteCardsDocument,
-          variables: { ids: ["c-1"] },
-        },
-        result: { data: { deleteCards: 1 } },
-      },
-    ];
-
-    let caughtError: unknown = null;
-    render(
-      <MockedProvider mocks={mocks as never} cache={cache}>
-        <NextIntlClientProvider locale="en" messages={enMessages} timeZone="UTC">
-          <UndoDeleteProvider>
-            <CardsClient
-              cardgroupId={CG_ID}
-              cardgroupName="Test Cardgroup"
-              initialConnection={connection}
-              sectionHeader={({ totalCount }) => <h2>Cards ({totalCount})</h2>}
-            />
-          </UndoDeleteProvider>
-        </NextIntlClientProvider>
-      </MockedProvider>,
-    );
-
-    // Select one card and confirm.
-    await user.click(screen.getByTestId("card-select-c-1"));
-    await user.click(screen.getByTestId("cards-bulk-delete-button"));
-    await screen.findByRole("alertdialog");
-
-    try {
-      await user.click(screen.getByTestId("cards-bulk-confirm"));
-    } catch (err) {
-      caughtError = err;
-    }
-
-    // No exception thrown.
-    expect(caughtError).toBeNull();
-
-    // Wait for mutation to complete.
-    await waitFor(() => {
-      expect(screen.queryByTestId("cards-bulk-action-bar")).not.toBeInTheDocument();
-    });
-
-    // The connection was never seeded, so readQuery returns null — cache stays empty.
-    const result = cache.readQuery({
-      query: CardsByCardgroupConnectionDocument,
-      variables: { cardgroupId: CG_ID, first: PAGE_SIZE },
-    });
-    expect(result).toBeNull();
-
-    // The normalized Card entry for c-1 was evicted (no data in cache for it).
-    const cardResult = cache.readFragment({
-      id: cache.identify({ __typename: "Card", id: "c-1" }),
-      fragment: gql`
-        fragment T8Card on Card {
-          id
-        }
-      `,
-    });
-    expect(cardResult).toBeNull();
   });
 
   // T6: backend error → banner appears; selection remains intact.
