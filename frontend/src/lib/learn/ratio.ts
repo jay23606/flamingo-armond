@@ -8,8 +8,10 @@
 export const MIN = 5;
 /**
  * Highest new-card share the 5%-step control can select, in percent. Capped at
- * 80% so the review share stays >= 20% — the FSRS discovery-first floor; the
- * backend `NewCardRatio` value object enforces the same bound authoritatively.
+ * 80% so the review share stays at or above 20% while reviews remain — the
+ * FSRS discovery-first floor. Once reviews are exhausted, new cards fill the
+ * remaining slots. The backend `NewCardRatio` value object enforces the same
+ * bound authoritatively.
  */
 export const MAX = 80;
 /** Granularity of the 5%-step control, in percentage points. */
