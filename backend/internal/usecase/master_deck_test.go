@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rotisserie/eris"
 	"github.com/stretchr/testify/assert"
@@ -1149,6 +1150,50 @@ func mustCardgroup(t *testing.T, id, ownerID, name string) *domain.Cardgroup {
 		OwnerID: domain.UserID(ownerID),
 		Name:    domain.CardgroupName(name),
 	}
+}
+
+type advancingClock struct {
+	fixedClock
+}
+
+func (c *advancingClock) Now() time.Time {
+	now := c.fixedClock.Now()
+	c.now = c.now.Add(time.Second)
+	return now
+}
+
+func TestMergeMasterIntoCardgroup_StampsOneInstant(t *testing.T) {
+	t.Parallel()
+	const ownerID = "11111111-1111-7111-8111-111111111111"
+	const destID = "22222222-2222-7222-8222-222222222222"
+	const masterID = "master-id"
+	masterCards := []*domain.MasterCard{
+		masterCard("mc-1", masterID, "alpha", "first", 0),
+		masterCard("mc-2", masterID, "beta", "second", 1),
+		masterCard("mc-3", masterID, "gamma", "third", 2),
+	}
+	user := &fakeUserCardRepo{}
+	uc := newMasterDeckUsecaseWithTx(
+		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
+		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: masterCards}},
+		user,
+		&fakeUserCG{byID: map[string]*domain.Cardgroup{destID: mustCardgroup(t, destID, ownerID, "My Deck")}},
+		&mockAdminRoleTxReader{},
+		stubTxRunner,
+		newTestLogger(),
+	)
+	now := time.Date(2024, 1, 2, 3, 4, 5, 0, time.FixedZone("UTC+9", 9*60*60))
+	clock := &advancingClock{fixedClock{now: now}}
+	uc.clock = clock
+
+	_, err := uc.MergeMasterIntoCardgroup(context.Background(), masterID, domain.CardgroupID(destID), domain.UserID(ownerID))
+	require.NoError(t, err)
+	require.Len(t, user.captured, 1)
+	require.Len(t, user.captured[0], 3)
+	for _, card := range user.captured[0] {
+		require.Equal(t, now.UTC(), card.CreatedAt)
+	}
+	require.Equal(t, now.Add(time.Second), clock.now)
 }
 
 func TestMasterDeckUsecase_MergeMasterIntoCardgroup_AddsAndUpdates(t *testing.T) {

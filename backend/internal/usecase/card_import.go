@@ -109,6 +109,7 @@ const cardImportPayloadByteCap = 1 << 20
 // cardImportUsecase wires auth, ownership, the textdic parser, the card
 // repository, and the transaction runner that persists the import.
 type cardImportUsecase struct {
+	clock             Clock
 	cardgroupRepo     CardgroupOwnershipFinder
 	cardRepo          CardImportCardRepository
 	tx                txRunner
@@ -124,7 +125,7 @@ func NewCardImportUsecase(cardgroupRepo CardgroupOwnershipFinder, cardRepo CardI
 	if cardgroupRepo == nil {
 		panic("usecase: card import: cardgroupRepo is required")
 	}
-	uc := &cardImportUsecase{cardgroupRepo: cardgroupRepo, cardRepo: cardRepo, processCardImport: textdic.Process}
+	uc := &cardImportUsecase{clock: systemClock{}, cardgroupRepo: cardgroupRepo, cardRepo: cardRepo, processCardImport: textdic.Process}
 	uc.tx = newTxRunner(db)
 	return uc
 }
@@ -135,7 +136,7 @@ func NewCardImportUsecaseWithTx(cardgroupRepo CardgroupOwnershipFinder, cardRepo
 	if cardgroupRepo == nil {
 		panic("usecase: card import: cardgroupRepo is required")
 	}
-	return &cardImportUsecase{cardgroupRepo: cardgroupRepo, cardRepo: cardRepo, tx: tx, processCardImport: textdic.Process}
+	return &cardImportUsecase{clock: systemClock{}, cardgroupRepo: cardgroupRepo, cardRepo: cardRepo, tx: tx, processCardImport: textdic.Process}
 }
 
 func (u *cardImportUsecase) Validate(ctx context.Context, payload string) (ValidateCardImportOutcome, error) {
@@ -201,6 +202,7 @@ func (u *cardImportUsecase) Import(ctx context.Context, input ImportCardsInput) 
 	}
 
 	res, err := runCardImport(ctx, input.Payload, cardImportPipeline[*domain.Card]{
+		now:     u.clock.Now().UTC(),
 		wrap:    "usecase: card import",
 		process: u.processCardImport,
 		// cards.front is plain text, so the in-payload conflict key is the front
