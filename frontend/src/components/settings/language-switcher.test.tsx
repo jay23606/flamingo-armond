@@ -7,8 +7,7 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import enMessages from "../../../messages/en.json";
 import { LanguageSwitcher } from "./language-switcher";
 
-// Read the Japanese option label from the catalog rather than inlining a CJK
-// literal — the language policy forbids non-English string literals in source.
+// Project policy keeps native language names in message catalogs.
 const japaneseLabel = enMessages.Language.ja;
 
 const setUserLocale = vi.hoisted(() => vi.fn());
@@ -17,9 +16,7 @@ vi.mock("@/i18n/locale-actions", () => ({
   setUserLocale,
 }));
 
-// Radix Select drives its popup through pointer-capture and scroll APIs that
-// jsdom does not implement. Polyfill the no-ops so the listbox opens under a
-// real `userEvent.click` instead of forcing the test to bypass the component.
+// Radix Select needs pointer capture and scrolling APIs to open on click.
 beforeAll(() => {
   if (!Element.prototype.hasPointerCapture) {
     Element.prototype.hasPointerCapture = () => false;
@@ -39,10 +36,8 @@ describe("LanguageSwitcher", () => {
   it("renders the Language label and the current locale value", () => {
     renderWithIntl(<LanguageSwitcher />);
 
-    // The accessible name of the combobox comes from the associated label text.
     expect(screen.getByText("Language")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /language/i })).toBeInTheDocument();
-    // Default locale in renderWithIntl is `en`, so the trigger shows "English".
     expect(screen.getByText("English")).toBeInTheDocument();
   });
 

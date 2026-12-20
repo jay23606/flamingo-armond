@@ -17,10 +17,9 @@ const base = {
   yDir: 0,
 };
 
-/** Travel in px, biased onto every threshold edge. */
 const px = fc.oneof(
   fc.integer({ min: -500, max: 500 }),
-  // 96 is a literal, not an import: DOWN_COMMIT_PY is module-private.
+  // DOWN_COMMIT_PY is private to the module.
   fc
     .constantFrom(
       ...[DIRECTION_LOCK_PX, HORIZONTAL_FLICK_MIN_PX, 96, HORIZONTAL_COMMIT_PX].flatMap((v) => [
@@ -30,8 +29,7 @@ const px = fc.oneof(
     )
     .chain((v) => fc.constantFrom(v, -v)),
 );
-// Not fc.double: it samples bit patterns, so ~92% of draws sit below 1e-6 and
-// 100 runs never reach the 0.35 / 0.9 thresholds.
+// fc.double samples mostly tiny magnitudes, so 100 runs can miss the velocity and direction thresholds.
 const speed = fc.oneof(
   fc.integer({ min: 0, max: 300 }).map((n) => n / 100),
   fc.constantFrom(0.35, 0.36, HORIZONTAL_COMMIT_VX, HORIZONTAL_COMMIT_VX + 0.01),
@@ -48,8 +46,7 @@ const gesture = fc.record({
   vy: speed,
   yDir: unit,
 });
-// Not the shared `gesture`: a released horizontal swipe that also lands on a
-// commit edge with vx near the flick threshold is too rare for 100 runs.
+// The shared generator rarely combines a horizontal release with both commit and flick edges.
 const horizontalGesture = fc.record({
   active: fc.constant(false),
   mx: fc
@@ -68,8 +65,7 @@ const horizontalGesture = fc.record({
   vy: speed,
   yDir: unit,
 });
-// Not the shared `gesture`: a released down swipe inside (14, 96] with vy or
-// yDir near its threshold is too rare for 100 runs.
+// The shared generator rarely hits velocity or direction thresholds on short downward releases.
 const downGesture = fc.record({
   active: fc.constant(false),
   mx: fc.integer({ min: -DIRECTION_LOCK_PX, max: DIRECTION_LOCK_PX }),
@@ -86,8 +82,7 @@ describe("evaluateSwipeGesture — laws (property)", () => {
       fc.property(
         gesture,
         inside,
-        // Not [-14, 14]: the negative tail pins that an upward drag never locks
-        // (there is no up direction).
+        // The negative tail covers upward drags beyond the lock threshold.
         fc.integer({ min: -500, max: DIRECTION_LOCK_PX }),
         (g, mx, my) => {
           const r = evaluateSwipeGesture({ ...g, mx, my });
@@ -195,8 +190,6 @@ describe("evaluateSwipeGesture — flick path (high velocity, mid distance)", ()
   });
 
   it("does NOT commit via flick when distance is below HORIZONTAL_FLICK_MIN_PX even at very high velocity", () => {
-    // A 20px move with a 2.0 px/ms velocity is the "twitch" case — almost no
-    // travel, just a fast finger jiggle. Must not commit.
     const r = evaluateSwipeGesture({
       ...base,
       active: false,

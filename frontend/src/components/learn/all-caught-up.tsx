@@ -6,15 +6,8 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 
 type Props = {
-  /** Heading copy. Falls back to the `Learn.completeHeading` message when omitted. */
   heading?: string;
-  /** Body copy. Falls back to the `Learn.completeMessage` message when omitted. */
   message?: string;
-  /**
-   * When provided, render a primary "Study again" button above the always-present
-   * "Back to cardgroups" link. Used to offer FSRS-safe practice mode (re-study
-   * today's already-reviewed cards) or to restart a finished practice round.
-   */
   onStudyAgain?: () => void;
 };
 

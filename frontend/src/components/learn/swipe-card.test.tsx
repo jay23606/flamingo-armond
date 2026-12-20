@@ -35,10 +35,7 @@ describe("<CardContent>", () => {
 
     const hint = screen.getByTestId("tap-hint");
     expect(hint).toBeInTheDocument();
-    // Decorative-only: never exposed to assistive tech.
     expect(hint).toHaveAttribute("aria-hidden", "true");
-    // The pulse runs only when motion is allowed; a static faint dot remains
-    // for prefers-reduced-motion users so the hint never disappears.
     expect(hint).toHaveClass("motion-safe:animate-tap-pulse");
     expect(hint).toHaveClass("motion-reduce:opacity-40");
 
@@ -55,10 +52,7 @@ describe("<CardContent>", () => {
   });
 
   it("does not render the CEFR badge itself — AnimatedCard pins it outside the flip rotator", () => {
-    // The badge was lifted OUT of CardContent so the reveal flip cannot
-    // duplicate it across the front/back faces (see animated-card.tsx). The CEFR
-    // level still rides on the card data, but CardContent renders only the
-    // textual content; AnimatedCard overlays the badge once over the card.
+    // Placing the badge outside the rotator avoids duplicating it on both faces.
     render(<CardContent card={{ ...CARD, cefrLevel: "B1" }} revealed={true} />);
 
     expect(screen.queryByLabelText(/CEFR level/)).toBeNull();
@@ -67,12 +61,6 @@ describe("<CardContent>", () => {
   });
 
   it("wraps the front term at word boundaries, never mid-word (break-normal, not break-words/nowrap)", () => {
-    // A multi-word front wraps across lines at spaces; a single overflowing
-    // word is shrunk by useFitText rather than broken mid-word. The structural
-    // precondition is `break-normal` (word-break: normal; overflow-wrap:
-    // normal) — NOT `break-words` (breaks mid-word) and NOT `whitespace-nowrap`
-    // (forbids the multi-line wrap the user asked for). jsdom has no layout
-    // engine, so the shrink math is unit-tested in use-fit-text.test.ts.
     render(<CardContent card={{ ...CARD, front: "cardiovascular" }} revealed={false} />);
 
     const frontEl = screen.getByText("cardiovascular");
@@ -92,9 +80,7 @@ describe("<CardContent>", () => {
   });
 
   it("applies the fixed front-fit ceiling (maxPx=48) as an inline font size when unrevealed", () => {
-    // jsdom reports clientWidth/scrollWidth = 0, so useFitText returns the
-    // ceiling unchanged — letting us pin the bounds and the style wiring
-    // without a layout engine.
+    // Without layout measurements, useFitText leaves the font at its ceiling.
     render(<CardContent card={{ ...CARD, front: "Hello" }} revealed={false} />);
 
     expect(screen.getByText("Hello")).toHaveStyle({ fontSize: "48px" });
@@ -107,9 +93,6 @@ describe("<CardContent>", () => {
   });
 
   it("keeps the front size constant across an in-place reveal (reveal must not resize the headword)", () => {
-    // The reduced-motion path keeps ONE CardContent instance and flips
-    // `revealed` false→true in place. The headword size must stay constant
-    // (48px → 48px); revealing only adds the translation below it.
     const { rerender } = render(
       <CardContent card={{ ...CARD, front: "Hello" }} revealed={false} />,
     );
@@ -120,26 +103,17 @@ describe("<CardContent>", () => {
   });
 
   it("reserves horizontal padding so a long front term cannot slide under the badge", () => {
-    // jsdom has no real layout engine, so the overlap is guarded structurally:
-    // the centered content block must carry the horizontal-padding utility that
-    // keeps a pathological single-token `front` clear of the top-right CEFR
-    // badge (the badge itself is overlaid by AnimatedCard, not CardContent).
+    // The test environment cannot measure overlap directly.
     const longFront = "Pneumonoultramicroscopicsilicovolcanoconiosis";
     render(<CardContent card={{ ...CARD, front: longFront, cefrLevel: "C1" }} revealed={true} />);
 
     const frontEl = screen.getByText(longFront);
     expect(frontEl).toBeInTheDocument();
 
-    // The centered content block is the parent of the front <p>; pin the
-    // reserved horizontal-padding class on it.
     const contentBlock = frontEl.parentElement;
     expect(contentBlock).not.toBeNull();
     expect(contentBlock).toHaveClass("px-10");
 
-    // The outer card container must carry `relative`: the tap-hint dot anchors
-    // to it, and the AnimatedCard badge overlay assumes the card is positioned.
-    // Removing `relative` would dislocate both. Navigate up from the content
-    // block to the outer card <div>.
     const outerCard = contentBlock?.parentElement;
     expect(outerCard).not.toBeNull();
     expect(outerCard).toHaveClass("relative");
@@ -148,14 +122,7 @@ describe("<CardContent>", () => {
 
 describe("<SwipeCard>", () => {
   it("is wrapped in React.memo so the stacked cards bail out of re-render during a drag", () => {
-    // The three stacked SwipeCard instances receive referentially-stable props
-    // across the per-frame drag-progress state updates that re-render
-    // SwipeCardStack; the memo wrapper is what turns that stability into a
-    // re-render bailout so only SwipeDirectionOverlay repaints. Assert the
-    // export is a memo component structurally — AnimatedCard is a next/dynamic
-    // (ssr:false) chunk that resolves to null in jsdom, so a render-count spy on
-    // the real component is not observable here (the stack-level render-count
-    // spy in swipe-card-stack.test.tsx exercises the runtime behavior).
+    // The dynamic import renders null here, so a render spy cannot observe AnimatedCard.
     expect((SwipeCard as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for("react.memo"));
   });
 });

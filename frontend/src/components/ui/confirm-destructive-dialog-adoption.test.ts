@@ -1,9 +1,3 @@
-/**
- * Only the shared destructive confirmation and the informational browser warning
- * may import the alert-dialog primitive. Scan every production TSX file so new
- * callers cannot bypass the shared confirmation. Interaction and styling are
- * covered by confirm-destructive-dialog.test.tsx.
- */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";

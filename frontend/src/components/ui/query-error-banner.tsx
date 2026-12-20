@@ -2,11 +2,7 @@ import Link from "next/link";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import type { QueryErrorKind } from "@/lib/apollo/errors";
 
-/**
- * Copy slots for the query-error banner. Callers resolve these from their own
- * i18n namespace (Admin, AdminMasters, Cardgroups, Catalog), so the banner takes
- * resolved strings rather than a namespace-bound `t`.
- */
+// Callers use different translation namespaces.
 export type QueryErrorBannerCopy = {
   viewForbidden: string;
   sessionExpired: string;
@@ -22,17 +18,7 @@ type QueryErrorBannerProps = {
   className?: string;
 };
 
-/**
- * Shared three-branch banner for a list query error:
- *  - `forbidden`:       caller lacks the required role — no Retry, since re-issuing
- *                       the same query would fail again.
- *  - `unauthenticated`: session expired mid-page — a degraded banner pointing to
- *                       /login rather than a client-side redirect.
- *  - `banner`:          any other error — the message plus a Retry that re-issues
- *                       the query via `onRetry`.
- *
- * Renders nothing when `kind` is null.
- */
+// Retrying a forbidden query would fail again without the required role.
 export function QueryErrorBanner({
   kind,
   onRetry,
