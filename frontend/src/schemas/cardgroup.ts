@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { trimLikeGo } from "./go-text";
+import { hasVisibleText, isStorableText, trimLikeGo } from "./go-text";
 import { graphemeCount } from "./grapheme";
 import { CARDGROUP_NAME_MAX } from "./limits";
 
@@ -7,7 +7,8 @@ import { CARDGROUP_NAME_MAX } from "./limits";
 const cardgroupNameSchema = z
   .string()
   .overwrite(trimLikeGo)
-  .refine((s) => graphemeCount(s) >= 1, { message: "name is required" })
+  .refine(hasVisibleText, { message: "name is required" })
+  .refine(isStorableText, { message: "name contains a character that cannot be saved" })
   .refine((s) => graphemeCount(s) <= CARDGROUP_NAME_MAX, {
     message: `name must be at most ${CARDGROUP_NAME_MAX} characters`,
   });
