@@ -99,7 +99,7 @@ func requireCardsListPlan(t *testing.T, ctx context.Context, sqlDB *sql.DB) {
 	}
 
 	// Keep this first page without search in sync with FindPageByCardgroup
-	// and orderClause in repository/card_pagination.go.
+	// and repository.CardPageOrder.
 	var raw string
 	if err := tx.QueryRowContext(ctx, `EXPLAIN (FORMAT JSON)
 		SELECT * FROM public.cards WHERE cards.cardgroup_id = $1
