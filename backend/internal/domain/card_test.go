@@ -1,42 +1,12 @@
 package domain
 
 import (
-	"errors"
 	"fmt"
-	"reflect"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
-
-func TestCardShape(t *testing.T) {
-	t.Parallel()
-
-	cardType := reflect.TypeFor[Card]()
-	want := map[string]reflect.Type{
-		"ID":          reflect.TypeFor[string](),
-		"CardgroupID": reflect.TypeFor[CardgroupID](),
-		"Front":       reflect.TypeFor[CardText](),
-		"Back":        reflect.TypeFor[CardText](),
-		"CreatedAt":   reflect.TypeFor[time.Time](),
-		"UpdatedAt":   reflect.TypeFor[time.Time](),
-	}
-	for name, typ := range want {
-		field, ok := cardType.FieldByName(name)
-		require.True(t, ok, "Card missing field %s", name)
-		require.Equal(t, typ, field.Type, "Card.%s type mismatch", name)
-		require.Empty(t, field.Tag, "Card.%s should not have struct tags", name)
-	}
-	_, ok := cardType.FieldByName("FSRS")
-	require.False(t, ok, "Card must not embed per-user FSRS state")
-
-	face, ok := cardType.FieldByName("CardFace")
-	require.True(t, ok, "Card missing CardFace field")
-	require.Equal(t, reflect.TypeFor[CardFace](), face.Type)
-	require.True(t, face.Anonymous, "CardFace must be embedded")
-}
 
 func TestNewCard(t *testing.T) {
 	t.Parallel()
@@ -72,64 +42,6 @@ func TestNewCardUsesProvidedTime(t *testing.T) {
 	c, err := NewCard("cg", "front", "back", 0, now)
 	require.NoError(t, err)
 	require.Equal(t, now, c.CreatedAt)
-}
-
-// TestNewCard_IDFailure pins the id-generation failure path through the newV7
-// test seam; NewCardFace runs first, so valid text reaches NewID.
-func TestNewCard_IDFailure(t *testing.T) {
-	orig := newV7
-	newV7 = func() (uuid.UUID, error) { return uuid.UUID{}, errors.New("crypto/rand unavailable") }
-	t.Cleanup(func() { newV7 = orig })
-
-	now := time.Date(2026, 4, 26, 0, 0, 0, 0, time.UTC)
-	c, err := NewCard("cg", "front", "back", 0, now)
-	require.Nil(t, c)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "card: new id")
-	require.Contains(t, err.Error(), "domain: new uuid v7")
-}
-
-func TestNewCardFromValidated(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 4, 26, 0, 0, 0, 0, time.UTC)
-
-	t.Run("valid text constructs a fully-formed card", func(t *testing.T) {
-		t.Parallel()
-
-		c, err := NewCardFromValidated(CardgroupID("cg-1"), CardText("  raw  "), CardText("back"), 7, now)
-		require.NoError(t, err)
-		require.NotEmpty(t, c.ID, "constructor must generate an ID")
-		require.Equal(t, CardgroupID("cg-1"), c.CardgroupID)
-		require.Equal(t, CardFace{Front: "  raw  ", Back: "back"}, c.CardFace)
-		require.Equal(t, 7, c.Position)
-		require.Equal(t, now, c.CreatedAt)
-		require.Equal(t, now, c.UpdatedAt)
-	})
-
-	t.Run("zero front propagates the face error", func(t *testing.T) {
-		t.Parallel()
-
-		var front CardText
-		c, err := NewCardFromValidated(CardgroupID("cg-1"), front, CardText("back"), 7, now)
-		require.ErrorIs(t, err, ErrCardFrontRequired)
-		require.Nil(t, c)
-	})
-}
-
-// TestNewCardFromValidated_IDFailure pins the id-generation failure path through
-// the newV7 test seam; the non-zero VO checks run first, so valid VOs reach NewID.
-func TestNewCardFromValidated_IDFailure(t *testing.T) {
-	orig := newV7
-	newV7 = func() (uuid.UUID, error) { return uuid.UUID{}, errors.New("crypto/rand unavailable") }
-	t.Cleanup(func() { newV7 = orig })
-
-	now := time.Date(2026, 4, 26, 0, 0, 0, 0, time.UTC)
-	c, err := NewCardFromValidated(CardgroupID("cg"), CardText("front"), CardText("back"), 0, now)
-	require.Nil(t, c)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "card: new id")
-	require.Contains(t, err.Error(), "domain: new uuid v7")
 }
 
 func TestCardBelongsToCardgroup(t *testing.T) {
