@@ -208,7 +208,7 @@ func TestAdminDeleteMasterCardgroup_WrapsForbidden(t *testing.T) {
 // output to the wire connection.
 func TestAdminMasters_Success(t *testing.T) {
 	t.Parallel()
-	stub := &stubMasterCatalogUC{adminOut: &usecase.MasterCatalogConnectionOutput{
+	stub := &stubMasterCatalogUC{adminOut: &usecase.Connection[*usecase.MasterCatalogItem]{
 		Items: []*usecase.MasterCatalogItem{
 			{Cardgroup: &domain.MasterCardgroup{ID: "m1", Name: domain.CardgroupName("Draft"), Status: domain.MasterStatusDraft}, CardCount: 0},
 		},
