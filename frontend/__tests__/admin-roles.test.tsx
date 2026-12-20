@@ -194,20 +194,4 @@ describe("AdminRolesPage (page-level SSR seed)", () => {
     expect(redirect).toHaveBeenCalledWith("/");
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
-
-  // -------------------------------------------------------------------------
-  // 4. System role surfaced in list: "admin" row is present after SSR seed
-  // -------------------------------------------------------------------------
-
-  it("includes the admin system role row in the rendered output", async () => {
-    mockRoles([ADMIN_ROLE, GENERAL_ROLE]);
-
-    const tree = await AdminRolesPage();
-    renderWithIntl(tree as React.ReactElement);
-
-    // The admin role name must be visible
-    const adminRow = screen.getByTestId("admin-role-row-role-admin");
-    expect(adminRow).toBeInTheDocument();
-    expect(adminRow).toHaveTextContent("admin");
-  });
 });

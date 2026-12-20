@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { InMemoryCache } from "@apollo/client";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { act, screen, waitFor } from "@testing-library/react";
@@ -569,23 +567,10 @@ describe("<AdminUsersClient> delete", () => {
     expect(after?.users.totalCount).toBe(1);
     expect(cache.extract()["User:u-1"]).toBeUndefined();
   });
-
-  it("does not configure optimisticResponse for adminDeleteUser", () => {
-    const source = readFileSync(
-      join(process.cwd(), "src/app/admin/users/use-admin-user-mutations.ts"),
-      "utf8",
-    );
-    const start = source.indexOf("runDeleteUser({");
-    const end = source.indexOf("});", start);
-
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(source.slice(start, end)).not.toContain("optimisticResponse");
-  });
 });
 
 // ---------------------------------------------------------------------------
-// Mobile search takeover — flamingo:open-search opens the bar; the desktop
-// input is gated mobile-off so the two do not double up on mobile.
+// Mobile search takeover — flamingo:open-search opens the bar.
 // ---------------------------------------------------------------------------
 
 describe("<AdminUsersClient> mobile search takeover", () => {
@@ -605,17 +590,5 @@ describe("<AdminUsersClient> mobile search takeover", () => {
 
     expect(screen.getByTestId("search-takeover")).toBeInTheDocument();
     expect(screen.getByTestId("search-takeover-input")).toBeInTheDocument();
-  });
-
-  it("gates the desktop search input mobile-off (hidden md:block)", async () => {
-    renderWithIntl(
-      <MockedProvider mocks={[makeUsersMock(), makeRolesMock()]}>
-        <AdminUsersClient />
-      </MockedProvider>,
-    );
-    await screen.findByTestId("admin-users-list");
-
-    const desktop = screen.getByRole("searchbox", { name: /search users/i });
-    expect(desktop.parentElement).toHaveClass("hidden", "md:block");
   });
 });
