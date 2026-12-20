@@ -90,15 +90,11 @@ function makeUpdateRatioMock(
 }
 
 /**
- * Adds up the two rendered percentages. The labels are complements of a single
- * tenths count, so the pair must total exactly 100 for every stored ratio. The
- * anchored patterns keep the aria-valuetext line ("New 35%, review 65%") out of
- * the match.
+ * Reads a rendered percentage. The anchored patterns keep the aria-valuetext
+ * line ("New 35%, review 65%") out of the match.
  */
-function renderedLabelSum(): number {
-  const read = (pattern: RegExp) =>
-    Number((screen.getByText(pattern).textContent ?? "").replace(/[^\d.]/g, ""));
-  return read(/^New [\d.]+%$/) + read(/^Review [\d.]+%$/);
+function readRenderedLabel(pattern: RegExp): number {
+  return Number((screen.getByText(pattern).textContent ?? "").replace(/[^\d.]/g, ""));
 }
 
 describe("<NewCardRatioSection>", () => {
@@ -148,7 +144,13 @@ describe("<NewCardRatioSection>", () => {
           </MockedProvider>,
         );
         try {
-          expect(renderedLabelSum()).toBe(100);
+          const newPercent = readRenderedLabel(/^New [\d.]+%$/);
+          const reviewPercent = readRenderedLabel(/^Review [\d.]+%$/);
+          const { numerator, denominator } = ratio;
+          expect(newPercent).toBe(
+            Math.floor((2000 * numerator + denominator) / (2 * denominator)) / 10,
+          );
+          expect(newPercent + reviewPercent).toBe(100);
           const position = Number(screen.getByTestId("slider-value").textContent);
           const notice = screen.queryByTestId("new-card-ratio-custom-notice");
           const needsNotice = 100 * ratio.numerator !== position * ratio.denominator;

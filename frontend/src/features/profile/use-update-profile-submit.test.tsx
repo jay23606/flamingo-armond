@@ -149,7 +149,7 @@ describe("useUpdateProfileSubmit", () => {
   });
 
   it("maps an unknown union variant to the generic Common banner", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const onSuccess = vi.fn();
     const mocks = [
       {
@@ -163,6 +163,9 @@ describe("useUpdateProfileSubmit", () => {
 
     expect(threw).toBe(false);
     expect(result.current.bannerMessage).toBe(enMessages.Common.somethingWentWrong);
+    expect(warnSpy).toHaveBeenCalledWith("[useUpdateProfile] unexpected updateProfile payload", {
+      typename: "SomeFutureVariant",
+    });
   });
 
   it("sets the backend banner AND re-throws rejectionLabel on a non-auth GraphQL error", async () => {
