@@ -6,6 +6,7 @@ import { graphql } from "@/generated";
 import type { UpdateProfileInput } from "@/generated/graphql";
 import { classifyMutationAuthError, getBackendErrorBanner } from "@/lib/apollo/errors";
 import { liftGraphQLCodes } from "@/lib/apollo/graphql-errors";
+import type { UnexpectedPayload, ValidationFailure } from "@/lib/apollo/mutation-outcome";
 
 const UpdateProfileMutation = graphql(`
   mutation UpdateProfile($input: UpdateProfileInput!) {
@@ -52,9 +53,9 @@ const UpdateProfileMutation = graphql(`
  */
 export type UpdateProfileOutcome =
   | { status: "success" }
-  | { status: "validation"; field: string; message: string }
+  | ValidationFailure
   | { status: "unauthenticated" }
-  | { status: "unexpected" }
+  | UnexpectedPayload
   | { status: "rejected"; banner: string | null };
 
 /**
