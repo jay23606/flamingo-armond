@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"backend/graph/model"
 	"backend/internal/cursor"
 	"backend/internal/usecase"
 )
@@ -122,9 +123,8 @@ func TestEncodeBoundaryCursor_EmptyIDIsNil(t *testing.T) {
 	t.Parallel()
 
 	assert.Nil(t, encodeBoundaryCursor(cursor.Encode, ""))
-	assert.Nil(t, encodeCursor(""))
-	require.NotNil(t, encodeCursor("a"))
-	assert.Equal(t, cursor.Encode("a"), *encodeCursor("a"))
+	require.NotNil(t, encodeBoundaryCursor(cursor.Encode, "a"))
+	assert.Equal(t, cursor.Encode("a"), *encodeBoundaryCursor(cursor.Encode, "a"))
 }
 
 // TestBuildEdges_SkipsNilNodesWithLabel verifies that buildEdges drops items
@@ -170,4 +170,27 @@ func TestBuildEdges_EmptyInput(t *testing.T) {
 
 	require.NotNil(t, edges, "buildEdges must return a non-nil empty slice")
 	assert.Empty(t, edges)
+}
+
+func TestCursorEncoderFor_ZeroOrderingEmitsV1(t *testing.T) {
+	t.Parallel()
+	enc := cursorEncoderFor(&usecase.Connection[string]{})
+	assert.Equal(t, cursor.Encode("a"), enc("a"))
+}
+
+func TestCursorEncoderFor_OrderingEmitsV2(t *testing.T) {
+	t.Parallel()
+	enc := cursorEncoderFor(&usecase.Connection[string]{
+		Ordering:  usecase.PageOrdering{OrderBy: "position", Direction: "ASC"},
+		OrderKeys: map[string]string{"a": "7"},
+	})
+	assert.Equal(t, cursor.EncodeV2(cursor.Payload{ID: "a", OrderBy: "position", Direction: "ASC", OrderKey: "7"}), enc("a"))
+}
+
+func TestToConnectionParts_NilConnectionIsEmptyPage(t *testing.T) {
+	t.Parallel()
+	parts := toConnectionParts[buildEdgesItem, buildEdgesNode, buildEdgesEdge](t.Context(), "test", nil, nil, nil, nil)
+	assert.Equal(t, []*buildEdgesEdge{}, parts.Edges)
+	assert.Equal(t, &model.PageInfo{}, parts.PageInfo)
+	assert.Zero(t, parts.TotalCount)
 }
