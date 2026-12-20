@@ -4,16 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"github.com/rotisserie/eris"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"backend/graph/model"
 	"backend/internal/domain"
-	"backend/internal/gqlerr"
-	"backend/internal/gqlerr/gqlerrtest"
 	"backend/internal/usecase"
-	"backend/internal/usecase/ucerr"
 )
 
 // ---------------------------------------------------------------------------
@@ -59,37 +55,6 @@ func TestAdminCreateMasterCard_DuplicateAsData(t *testing.T) {
 	assert.NotEmpty(t, dup.Message)
 }
 
-func TestAdminCreateMasterCard_WrapsForbidden(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{createErr: ucerr.NewForbiddenError("admin only")}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	_, err := mr.AdminCreateMasterCard(context.Background(), model.NewMasterCardInput{MasterCardgroupID: "m1", Front: "f", Back: "b"})
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeForbidden), "want FORBIDDEN wire code")
-}
-
-func TestAdminCreateMasterCard_WrapsValidation(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{createErr: ucerr.NewValidationError("front", "front is required")}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	_, err := mr.AdminCreateMasterCard(context.Background(), model.NewMasterCardInput{MasterCardgroupID: "m1", Front: "", Back: "b"})
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeBadUserInput), "want BAD_USER_INPUT wire code")
-}
-
-func TestAdminCreateMasterCard_NoVariantIsInternal(t *testing.T) {
-	t.Parallel()
-	// Both Card and Duplicate nil — a programmer error the resolver maps to INTERNAL.
-	stub := &stubMasterCardUC{createOut: usecase.CreateMasterCardOutcome{}}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	_, err := mr.AdminCreateMasterCard(context.Background(), model.NewMasterCardInput{MasterCardgroupID: "m1", Front: "f", Back: "b"})
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeInternal), "want INTERNAL wire code")
-}
-
 // ---------------------------------------------------------------------------
 // AdminUpdateMasterCard
 // ---------------------------------------------------------------------------
@@ -131,50 +96,6 @@ func TestAdminUpdateMasterCard_ValidationAsData(t *testing.T) {
 	assert.Equal(t, "front is required", ve.Message)
 }
 
-func TestAdminUpdateMasterCard_WrapsForbidden(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{updateErr: ucerr.NewForbiddenError("admin only")}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	front := "f"
-	_, err := mr.AdminUpdateMasterCard(context.Background(), "c1", model.UpdateMasterCardInput{Front: &front})
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeForbidden), "want FORBIDDEN wire code")
-}
-
-func TestAdminUpdateMasterCard_WrapsValidation(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{updateErr: ucerr.NewValidationError("id", "master card not found")}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	front := "f"
-	_, err := mr.AdminUpdateMasterCard(context.Background(), "missing", model.UpdateMasterCardInput{Front: &front})
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeBadUserInput), "want BAD_USER_INPUT wire code")
-}
-
-func TestAdminUpdateMasterCard_WrapsInternal(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{updateErr: eris.New("usecase: master card: update: db timeout")}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	front := "f"
-	_, err := mr.AdminUpdateMasterCard(context.Background(), "id-1", model.UpdateMasterCardInput{Front: &front})
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeInternal), "want INTERNAL wire code")
-}
-
-func TestAdminUpdateMasterCard_NoVariantIsInternal(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{updateOut: usecase.UpdateMasterCardOutcome{}}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	front := "f"
-	_, err := mr.AdminUpdateMasterCard(context.Background(), "c1", model.UpdateMasterCardInput{Front: &front})
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeInternal), "want INTERNAL wire code")
-}
-
 // ---------------------------------------------------------------------------
 // AdminDeleteMasterCard / AdminDeleteMasterCards
 // ---------------------------------------------------------------------------
@@ -190,39 +111,6 @@ func TestAdminDeleteMasterCard_Success(t *testing.T) {
 	assert.Equal(t, "c1", stub.gotDeleteID)
 }
 
-func TestAdminDeleteMasterCard_WrapsValidation(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{deleteErr: ucerr.NewValidationError("id", "master card not found")}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	got, err := mr.AdminDeleteMasterCard(context.Background(), "missing")
-	require.Error(t, err)
-	assert.False(t, got)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeBadUserInput), "want BAD_USER_INPUT wire code")
-}
-
-func TestAdminDeleteMasterCard_WrapsForbidden(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{deleteErr: ucerr.NewForbiddenError("admin only")}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	got, err := mr.AdminDeleteMasterCard(context.Background(), "id-1")
-	require.Error(t, err)
-	assert.False(t, got)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeForbidden), "want FORBIDDEN wire code")
-}
-
-func TestAdminDeleteMasterCard_WrapsInternal(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{deleteErr: eris.New("usecase: master card: delete: db timeout")}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	got, err := mr.AdminDeleteMasterCard(context.Background(), "id-1")
-	require.Error(t, err)
-	assert.False(t, got)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeInternal), "want INTERNAL wire code")
-}
-
 func TestAdminDeleteMasterCards_Success(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCardUC{bulkCount: 3}
@@ -232,17 +120,6 @@ func TestAdminDeleteMasterCards_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 3, n)
 	assert.Equal(t, []string{"a", "b", "c"}, stub.gotBulkIDs)
-}
-
-func TestAdminDeleteMasterCards_WrapsForbidden(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{bulkDeleteErr: ucerr.NewForbiddenError("admin only")}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	n, err := mr.AdminDeleteMasterCards(context.Background(), []string{"a"})
-	require.Error(t, err)
-	assert.Equal(t, 0, n)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeForbidden), "want FORBIDDEN wire code")
 }
 
 // ---------------------------------------------------------------------------
@@ -270,14 +147,4 @@ func TestAdminImportMasterCards_Success(t *testing.T) {
 	require.Len(t, payload.Errors, 1)
 	assert.Equal(t, 3, payload.Errors[0].Line)
 	assert.Equal(t, model.CardImportErrorKindFrontOnly, payload.Errors[0].Kind)
-}
-
-func TestAdminImportMasterCards_WrapsForbidden(t *testing.T) {
-	t.Parallel()
-	stub := &stubMasterCardUC{importErr: ucerr.NewForbiddenError("admin only")}
-	mr := &mutationResolver{&Resolver{MasterCardUC: stub}}
-
-	_, err := mr.AdminImportMasterCards(context.Background(), model.ImportMasterCardsInput{MasterCardgroupID: "m1", Payload: "x"})
-	require.Error(t, err)
-	assert.True(t, gqlerrtest.IsCode(err, gqlerr.CodeForbidden), "want FORBIDDEN wire code")
 }

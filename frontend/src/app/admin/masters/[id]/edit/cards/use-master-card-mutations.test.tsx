@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { act, renderHook } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -164,17 +162,5 @@ describe("useMasterCardMutations", () => {
       outcome = await result.current.updateCard("c-1", { front: "", back: "b" });
     });
     expect(outcome).toEqual({ status: "validation", field: "front", message: "front is required" });
-  });
-
-  it("does not pass optimisticResponse as a mutation option (static-source guard)", () => {
-    const src = readFileSync(
-      join(process.cwd(), "src/app/admin/masters/[id]/edit/cards/use-master-card-mutations.ts"),
-      "utf8",
-    );
-    // The wrapper now delegates to useEntityCardMutations, so the mutation
-    // calls (and thus the real optimisticResponse risk) live in the generic
-    // hook — its guard is in src/lib/cards/use-entity-card-mutations.test.tsx.
-    // This assertion still pins the wrapper itself clean.
-    expect(src).not.toMatch(/optimisticResponse\s*:/);
   });
 });

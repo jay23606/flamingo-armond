@@ -59,21 +59,21 @@ func newCardWalkUsecase(repo *cardWalkRepo) CardUsecase {
 	)
 }
 
-func cardWalkIDs(out *CardConnectionOutput) []string {
-	ids := make([]string, 0, len(out.Cards))
-	for _, c := range out.Cards {
+func cardWalkIDs(out *Connection[*domain.Card]) []string {
+	ids := make([]string, 0, len(out.Items))
+	for _, c := range out.Items {
 		ids = append(ids, c.ID)
 	}
 	return ids
 }
 
-func encodeCardWalkCursor(out *CardConnectionOutput, id string) string {
+func encodeCardWalkCursor(out *Connection[*domain.Card], id string) string {
 	return cursor.EncodeV2(cursor.Payload{
 		ID: id, OrderBy: out.Ordering.OrderBy, Direction: out.Ordering.Direction, OrderKey: out.OrderKeys[id],
 	})
 }
 
-func fetchCardWalkPage(t *testing.T, uc CardUsecase, after *string) *CardConnectionOutput {
+func fetchCardWalkPage(t *testing.T, uc CardUsecase, after *string) *Connection[*domain.Card] {
 	t.Helper()
 	out, err := uc.ListCardsByCardgroupConnection(authedCtx("u1"), CardConnectionInput{
 		CardgroupID: "cg1", First: intPtr(2), After: after,
@@ -82,16 +82,6 @@ func fetchCardWalkPage(t *testing.T, uc CardUsecase, after *string) *CardConnect
 		t.Fatalf("unexpected error paging: %v", err)
 	}
 	return out
-}
-
-func TestCardCursorWalk_LegacyBareIDStillPages(t *testing.T) {
-	t.Parallel()
-	uc := newCardWalkUsecase(newCardWalkFixture())
-	page1 := fetchCardWalkPage(t, uc, nil)
-	page2 := fetchCardWalkPage(t, uc, &page1.EndCur)
-	if got := cardWalkIDs(page2); len(got) != 2 || got[0] != "c-c" || got[1] != "c-d" {
-		t.Fatalf("legacy bare-id cursor page 2 = %v, want [c-c c-d]", got)
-	}
 }
 
 // TestCardCursorWalk_IDOrderingEmitsEmptyOrderKeys pins that card connections

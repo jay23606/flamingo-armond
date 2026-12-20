@@ -44,7 +44,6 @@ export interface LearnQueue {
   /** Runs the completion check again. Does nothing unless status is "check-failed". */
   retryCompletionCheck: () => void;
   queue: LearnCard[];
-  completedCount: number;
   /** localError ?? getBackendErrorBanner(handleSwipe error) */
   errorMessage: string | null;
   /** Re-submits the held failed swipe with its original rating, or null when none is held. */
@@ -70,7 +69,6 @@ export function useLearnQueue({
   const sentGenerationRef = useRef<number | null>(null);
   const status = learnQueueStatus(queue.length, check);
 
-  const [completedCount, setCompletedCount] = useState(0);
   const [localError, setLocalError] = useState<string | null>(null);
   const [failedSwipe, setFailedSwipe] = useState<{
     card: LearnCard;
@@ -297,7 +295,6 @@ export function useLearnQueue({
         check: "idle",
         queue: current.queue.filter((candidate) => candidate.id !== card.id),
       }));
-      setCompletedCount((current) => current + 1);
 
       const result = await handleSwipe({
         variables: { input: { cardId: card.id, cardgroupId, rating } },
@@ -317,7 +314,6 @@ export function useLearnQueue({
           ...current,
           queue: [card, ...current.queue.filter((candidate) => candidate.id !== card.id)],
         }));
-        setCompletedCount((current) => Math.max(0, current - 1));
         setLocalError(swipeSaveFailedMessage);
         setFailedSwipe({ card, rating, learnDay });
         return null;
@@ -389,7 +385,6 @@ export function useLearnQueue({
     status,
     completionCheckError,
     retryCompletionCheck,
-    completedCount,
     errorMessage: localError ?? backendError ?? null,
     retryFailedSwipe: failedSwipe ? retrySwipe : null,
     onSwipe,

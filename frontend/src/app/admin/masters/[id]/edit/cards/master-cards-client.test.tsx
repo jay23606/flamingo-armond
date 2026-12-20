@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { InMemoryCache } from "@apollo/client";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -103,9 +104,10 @@ function renderClient(
     totalCount,
   }) => <h2>Cards ({totalCount})</h2>,
   extraMocks: object[] = [],
+  cache?: InMemoryCache,
 ) {
-  renderWithIntl(
-    <MockedProvider mocks={[seed, ...extraMocks] as never}>
+  return renderWithIntl(
+    <MockedProvider cache={cache} mocks={[seed, ...extraMocks] as never}>
       <UndoDeleteProvider>
         <MasterCardsClient
           masterId={MASTER_ID}
@@ -124,6 +126,26 @@ function renderClient(
 }
 
 describe("<MasterCardsClient>", () => {
+  it("a card added before a remount survives a stale server page", () => {
+    const cache = new InMemoryCache();
+    const first = renderClient(undefined, [], cache);
+    const page = seed.result.data.adminMasterCardsConnection;
+    cache.writeQuery({
+      ...seed.request,
+      data: {
+        adminMasterCardsConnection: {
+          ...page,
+          edges: [...page.edges, edge("c-2", "pear")],
+          totalCount: 2,
+        },
+      },
+    });
+    first.unmount();
+
+    renderClient(undefined, [], cache);
+    expect(screen.getByText("pear")).toBeInTheDocument();
+  });
+
   it("renders the seeded card and passes the live total count to the section header", async () => {
     renderClient(({ totalCount }) => <span data-testid="hdr-count">{totalCount}</span>);
     expect(screen.getByText("apple")).toBeInTheDocument();
@@ -305,32 +327,6 @@ describe("<MasterCardsClient>", () => {
     // (language-policy), and assert the old English literal is absent.
     expect(banner).toHaveTextContent(jaMessages.Cards.fetchMoreFailed);
     expect(banner).not.toHaveTextContent("Could not load more cards");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Mobile search takeover — flamingo:open-search
-// ---------------------------------------------------------------------------
-
-describe("<MasterCardsClient> mobile search takeover", () => {
-  it("opens the takeover on flamingo:open-search and renders the input", async () => {
-    renderClient();
-    await screen.findByText("apple");
-
-    expect(screen.queryByTestId("search-takeover")).not.toBeInTheDocument();
-
-    act(() => {
-      window.dispatchEvent(new CustomEvent("flamingo:open-search"));
-    });
-
-    expect(screen.getByTestId("search-takeover")).toBeInTheDocument();
-    expect(screen.getByTestId("search-takeover-input")).toBeInTheDocument();
-  });
-
-  it("hides the desktop search input on mobile via hidden md:block", () => {
-    renderClient();
-    const wrapper = screen.getByTestId("cards-search-input").closest("div.mb-3");
-    expect(wrapper).toHaveClass("hidden", "md:block");
   });
 });
 

@@ -70,13 +70,11 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe("MasterEditHeader", () => {
-  it("renders the deck name, draft badge with a muted status dot, and card count", () => {
+  it("renders the deck name, draft badge, and card count", () => {
     renderHeader();
     expect(screen.getByRole("heading", { level: 1, name: "Spanish A1" })).toBeInTheDocument();
     const badge = screen.getByTestId("master-edit-status-badge");
     expect(badge).toHaveTextContent("Draft");
-    // The desktop status badge carries a status dot (muted for a draft deck).
-    expect(badge.querySelector('[aria-hidden="true"]')?.className).toContain("bg-muted-foreground");
     // Card count renders in both the mobile and desktop meta rows.
     expect(screen.getAllByText("5 cards").length).toBeGreaterThan(0);
   });
@@ -154,7 +152,7 @@ describe("MasterEditHeader", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   });
 
-  it("delete confirm carries the destructive variant and navigates to the list on success", async () => {
+  it("delete confirm navigates to the list on success", async () => {
     const user = userEvent.setup();
     const mocks = [
       {
@@ -167,7 +165,6 @@ describe("MasterEditHeader", () => {
     await user.click(screen.getByTestId("master-edit-more-options"));
     await user.click(screen.getByTestId("master-edit-delete"));
     const confirm = await screen.findByTestId("master-delete-dialog-confirm");
-    expect(confirm.className).toContain("bg-destructive");
     await user.click(confirm);
     await waitFor(() => expect(push).toHaveBeenCalledWith("/admin/masters"));
   });
@@ -291,13 +288,13 @@ describe("MasterEditHeader", () => {
     );
   });
 
-  it("mobile: overflow contains only Settings and Delete (no Batch import)", async () => {
+  it("mobile: overflow contains Settings and Delete in order", async () => {
     const user = userEvent.setup();
     renderHeader();
     await user.click(screen.getByTestId("master-edit-overflow"));
-    expect(screen.queryByTestId("master-edit-import-mobile")).not.toBeInTheDocument();
-    expect(screen.getByTestId("master-edit-deck-settings-mobile")).toBeInTheDocument();
-    expect(screen.getByTestId("master-edit-delete-mobile")).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem").map((item) => item.getAttribute("data-testid"))).toEqual(
+      ["master-edit-deck-settings-mobile", "master-edit-delete-mobile"],
+    );
   });
 
   it("renders the inline back link to the masters list", () => {

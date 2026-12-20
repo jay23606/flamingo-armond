@@ -18,6 +18,8 @@ export interface UseSeedConnectionCacheInput {
    * absent). When `warnScope` is set, that skip emits a triage warning.
    */
   data: unknown;
+  /** Fill preserves existing connections, including partially evicted lists. */
+  mode?: "replace" | "fill";
   /**
    * Optional log scope. When set, a missing connection payload logs
    * `[<warnScope>] initialConnection is null — SSR seed skipped; useQuery will
@@ -57,6 +59,7 @@ export function useSeedConnectionCache({
   document,
   variables,
   data,
+  mode = "replace",
   warnScope,
 }: UseSeedConnectionCacheInput): void {
   const apollo = useApolloClient();
@@ -74,5 +77,15 @@ export function useSeedConnectionCache({
   }
 
   seededRef.current = true;
+  if (mode === "fill") {
+    const cached = apollo.readQuery<Record<string, unknown>>({
+      query: document,
+      variables,
+      returnPartialData: true,
+    });
+    const [field] = Object.keys(data as Record<string, unknown>);
+    if (field !== undefined && cached?.[field] != null) return;
+  }
+
   apollo.writeQuery({ query: document, variables, data });
 }
