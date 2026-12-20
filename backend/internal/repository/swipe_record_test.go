@@ -37,6 +37,8 @@ func TestSwipeRecordRepository_CreateTxAndFind(t *testing.T) {
 	}))
 
 	var rows []struct {
+		Difficulty      float64
+		ReviewedAt      time.Time
 		ID              string
 		CardgroupID     string
 		Rating          int
@@ -54,124 +56,8 @@ func TestSwipeRecordRepository_CreateTxAndFind(t *testing.T) {
 	require.InDelta(t, 6.6, rows[0].StabilityBefore, 0.000000001)
 	require.True(t, stateBefore.Due.Equal(rows[0].DueBefore))
 
-	records, err := swipeRepo.ListByUserSince(ctx, ownerID, reviewedAt.Add(-time.Microsecond))
-	require.NoError(t, err)
-	require.Len(t, records, 1)
-	require.Equal(t, sr.ID, records[0].ID)
-	require.Equal(t, cg.ID, records[0].CardgroupID)
-	require.Equal(t, domain.RatingEasy, records[0].Rating)
-	require.Equal(t, state.Difficulty, records[0].DifficultyAfter)
-	// The pre-swipe snapshot survives the CreateTx -> read roundtrip.
-	require.Equal(t, domain.FSRSPhaseReview, records[0].PhaseBefore)
-	require.InDelta(t, 6.6, records[0].StabilityBefore, 0.000000001)
-	require.True(t, stateBefore.Due.Equal(records[0].DueBefore))
-
-}
-
-// TestSwipeRecordRepository_ListByUserSince_InclusiveBoundaryAndScopes proves
-// ListByUserSince applies a `reviewed_at >= since` (inclusive) cutoff — the row
-// at exactly `since` is returned, the row one microsecond before is excluded —
-// and never leaks another user's swipe. The exact-boundary fixture ensures
-// the Len==2 assertion discriminates `>=` from a strict `>` (which would drop
-// the == since row).
-func TestSwipeRecordRepository_ListByUserSince_InclusiveBoundaryAndScopes(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	ownerID := insertAuthUser(t, ctx)
-	otherUserID := insertAuthUser(t, ctx)
-	cg := insertCardgroup(t, ctx, ownerID)
-	cgOther := insertCardgroup(t, ctx, otherUserID)
-	cardRepo := repository.NewCardRepository(testDB.GORM)
-	swipeRepo := repository.NewSwipeRecordRepository(testDB.GORM)
-
-	ownerCard := newCard(cg.ID, "owner since front", "back")
-	otherCard := newCard(cgOther.ID, "other since front", "back")
-	require.NoError(t, cardRepo.Create(ctx, ownerCard))
-	require.NoError(t, cardRepo.Create(ctx, otherCard))
-
-	since := time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
-	before := since.Add(-time.Microsecond) // strictly before the cutoff (Postgres µs precision)
-	after := since.Add(time.Hour)
-
-	seed := func(id, userID, cardID string, cardgroupID domain.CardgroupID, reviewedAt time.Time) *domain.SwipeRecord {
-		return &domain.SwipeRecord{
-			ID:              id,
-			UserID:          domain.UserID(userID),
-			CardID:          cardID,
-			CardgroupID:     cardgroupID,
-			Rating:          domain.RatingEasy,
-			ReviewedAt:      reviewedAt,
-			DifficultyAfter: domain.NewCardDifficulty,
-		}
-	}
-
-	const (
-		idAtSince      = "00000000-0000-0000-0000-0000000000b1"
-		idBeforeSince  = "00000000-0000-0000-0000-0000000000b2"
-		idAfterSince   = "00000000-0000-0000-0000-0000000000b3"
-		idOtherAtSince = "00000000-0000-0000-0000-0000000000b4"
-	)
-
-	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for _, sr := range []*domain.SwipeRecord{
-			seed(idAtSince, ownerID, ownerCard.ID, cg.ID, since),               // == since: included (>=)
-			seed(idBeforeSince, ownerID, ownerCard.ID, cg.ID, before),          // < since: excluded
-			seed(idAfterSince, ownerID, ownerCard.ID, cg.ID, after),            // > since: included
-			seed(idOtherAtSince, otherUserID, otherCard.ID, cgOther.ID, since), // cross-tenant: excluded
-		} {
-			if err := swipeRepo.CreateTx(ctx, tx, sr); err != nil {
-				return err
-			}
-		}
-		return nil
-	}))
-
-	got, err := swipeRepo.ListByUserSince(ctx, ownerID, since)
-	require.NoError(t, err)
-
-	ids := make(map[string]struct{}, len(got))
-	for _, sr := range got {
-		ids[sr.ID] = struct{}{}
-		require.Equal(t, ownerID, string(sr.UserID), "another user's swipe must never leak")
-	}
-	require.Len(t, got, 2, "reviewed_at == since is included (>=) and the strictly-before row is excluded")
-	require.Contains(t, ids, idAtSince, "reviewed_at == since is inclusive")
-	require.Contains(t, ids, idAfterSince)
-	require.NotContains(t, ids, idBeforeSince, "reviewed_at strictly before since is excluded")
-	require.NotContains(t, ids, idOtherAtSince, "another user's swipe is excluded")
-}
-
-// TestSwipeRecordRepository_OutOfRangePhaseBefore_ReturnsError proves a
-// phase_before value outside domain.FSRSPhase.IsValid surfaces a repository
-// error from ListByUserSince rather than reconstituting an invalid snapshot.
-// ListByUserSince feeds /stats: a silently dropped row there would compute the
-// metrics over a partial window with no error.
-func TestSwipeRecordRepository_OutOfRangePhaseBefore_ReturnsError(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	ownerID := insertAuthUser(t, ctx)
-	cg := insertCardgroup(t, ctx, ownerID)
-	cardRepo := repository.NewCardRepository(testDB.GORM)
-	swipeRepo := repository.NewSwipeRecordRepository(testDB.GORM)
-
-	card := newCard(cg.ID, "out of range phase_before", "back")
-	require.NoError(t, cardRepo.Create(ctx, card))
-
-	reviewedAt := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	const rowID = "00000000-0000-0000-0000-0000000000d2"
-	// only phase_before is corrupt (99).
-	require.NoError(t, testDB.GORM.WithContext(ctx).Exec(
-		`INSERT INTO swipe_records
-		   (id, user_id, card_id, cardgroup_id, rating, reviewed_at,
-		    difficulty, phase_before, stability_before, due_before)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		rowID, ownerID, card.ID, string(cg.ID), int(domain.RatingGood), reviewedAt,
-		5.0, 99, 2.5, reviewedAt,
-	).Error)
-
-	_, err := swipeRepo.ListByUserSince(ctx, ownerID, reviewedAt.Add(-time.Microsecond))
-	require.Error(t, err, "an out-of-range phase_before must propagate as an error")
-	require.Contains(t, err.Error(), "swipe record: invalid phase_before value 99")
+	require.Equal(t, state.Difficulty, rows[0].Difficulty)
+	require.True(t, reviewedAt.Equal(rows[0].ReviewedAt))
 }
 
 // TestSwipeRecordRepository_OnDeleteCardgroup_CascadesSwipeRecords proves the

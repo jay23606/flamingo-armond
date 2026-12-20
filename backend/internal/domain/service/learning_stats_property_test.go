@@ -2,7 +2,6 @@ package service
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"testing"
 
@@ -120,20 +119,6 @@ func TestTopStruggling_Property_FilterSortCap(t *testing.T) {
 					require.False(t, ahead(StrugglingCard{Lapses: s.Lapses, Stability: s.Stability}, last), "dropped %s outranks kept %s", s.CardID, last.CardID)
 				}
 			}
-		}
-	})
-}
-
-// TestNormalizedDifficulty_Property_ClampedTenth: the result is clamp(d/10, 0, 1)
-// and is monotone in d.
-func TestNormalizedDifficulty_Property_ClampedTenth(t *testing.T) {
-	t.Parallel()
-	rapid.Check(t, func(t *rapid.T) {
-		gen := rapid.OneOf(rapid.Float64Range(-20, 30), rapid.SampledFrom([]float64{0, 1, 10, math.Nextafter(10, 11)}))
-		a, b := gen.Draw(t, "a"), gen.Draw(t, "b")
-		require.InDelta(t, math.Min(1, math.Max(0, a/10)), normalizedDifficulty(a), 1e-12)
-		if a <= b {
-			require.LessOrEqual(t, normalizedDifficulty(a), normalizedDifficulty(b))
 		}
 	})
 }

@@ -2,11 +2,14 @@ package domain
 
 import "time"
 
+// LearnDayUTCOffset is the fixed offset from UTC for JST learn days.
+const LearnDayUTCOffset = 9 * time.Hour
+
 // learnDayZone is the fixed UTC+9 offset used to compute the learner's
 // start-of-day boundary. JST observes no daylight saving, so a fixed offset
 // is exact and avoids a tzdata dependency. The product currently assumes a
 // Japan-resident learner; promote to a per-user preference if that breaks.
-var learnDayZone = time.FixedZone("JST", 9*60*60)
+var learnDayZone = time.FixedZone("JST", int(LearnDayUTCOffset/time.Second))
 
 // StartOfLearnDay returns the JST midnight at or before now. The learn queue's
 // review window includes only cards whose last_review is strictly before this
