@@ -6,8 +6,6 @@ interface OnboardingShellProps {
   heading: string;
   /** Optional supporting line under the heading. */
   subline?: string;
-  /** Forwarded to the `<h1>` so callers can keep a stable anchor (e.g. e2e ids). */
-  headingId?: string;
   /** Step-specific content rendered below the hero block. */
   children: ReactNode;
 }
@@ -24,13 +22,11 @@ interface OnboardingShellProps {
  * left-aligned (form fields, banners) opts back in with `text-left` on its own
  * container.
  */
-export function OnboardingShell({ heading, subline, headingId, children }: OnboardingShellProps) {
+export function OnboardingShell({ heading, subline, children }: OnboardingShellProps) {
   return (
     <div className="mx-auto max-w-2xl px-6 py-12 text-center sm:py-16">
       <FlamingoMark aria-hidden="true" className="mx-auto size-12" />
-      <h1 id={headingId} className="mt-5 text-2xl font-semibold leading-[1.35] sm:text-3xl">
-        {heading}
-      </h1>
+      <h1 className="mt-5 text-2xl font-semibold leading-[1.35] sm:text-3xl">{heading}</h1>
       {subline ? (
         <p className="mt-2 text-base leading-[1.7] tracking-[0.01em] text-muted-foreground sm:text-[17px]">
           {subline}
