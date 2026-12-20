@@ -29,12 +29,10 @@ vi.mock("@/app/cardgroups/[id]/edit/_components/cardgroup-cards-section", () => 
   }: {
     cardgroupId: string;
     initialConnection: { totalCount: number } | null;
-    renderPageHeader?: (args: { totalCount: number }) => React.ReactNode;
+    renderPageHeader: (args: { totalCount: number }) => React.ReactNode;
   }) => (
     <div data-testid="cards-section-stub">
-      {renderPageHeader
-        ? renderPageHeader({ totalCount: initialConnection?.totalCount ?? 0 })
-        : null}
+      {renderPageHeader({ totalCount: initialConnection?.totalCount ?? 0 })}
       <span data-testid="cards-section-id">{cardgroupId}</span>
       <span data-testid="cards-section-total">{initialConnection?.totalCount ?? 0}</span>
     </div>

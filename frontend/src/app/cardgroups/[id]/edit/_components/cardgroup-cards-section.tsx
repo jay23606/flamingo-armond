@@ -18,15 +18,12 @@ type Props = {
   cardgroupName: string;
   initialConnection: CardsByCardgroupConnectionQuery["cardsByCardgroupConnection"] | null;
   /**
-   * Optional render prop that lets the parent render a page-level header with
-   * the live totalCount sourced from the Apollo cache. When provided, the
-   * render prop receives `{ totalCount }` and is invoked above the toolbar row.
-   * Batch import and Merge are no longer threaded through here — they are
+   * Renders the parent page-level header above the toolbar row with the live
+   * totalCount sourced from the Apollo cache. Batch import and Merge are
    * handled on mobile via the global "+" Add menu and on desktop via the
-   * split-button menu in this section. When omitted, no page-level header is
-   * rendered.
+   * split-button menu in this section.
    */
-  renderPageHeader?: (args: { totalCount: number }) => ReactNode;
+  renderPageHeader: (args: { totalCount: number }) => ReactNode;
 };
 
 export function CardgroupCardsSection({
@@ -63,7 +60,7 @@ export function CardgroupCardsSection({
     // cluster sits on its own row below it, right-aligned on desktop. On mobile
     // the two also stack — header on top, full-width Start learning hero below.
     <div>
-      {renderPageHeader?.({ totalCount })}
+      {renderPageHeader({ totalCount })}
       <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-end md:gap-2">
         {/* Primary CTA: full-width brand hero on mobile (h-11 = 44px tap target),
             compact on desktop. On mobile, Add card, Batch import, and Merge all
