@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMasteryStabilityDays_DefaultBoundaries confirms the shipped thresholds.
 func TestMasteryStabilityDays_DefaultBoundaries(t *testing.T) {
 	t.Parallel()
 	require.Equal(t, 7.0, LearnedStabilityDays)
