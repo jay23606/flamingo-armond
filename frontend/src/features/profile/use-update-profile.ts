@@ -51,7 +51,7 @@ const UpdateProfileMutation = graphql(`
  * `useCreateCardgroup`: the hook owns the mutation document and the typed-outcome
  * classification; the caller owns presentation (i18n copy, navigation, re-throw).
  */
-export type UpdateProfileOutcome =
+type UpdateProfileOutcome =
   | { status: "success" }
   | ValidationFailure
   | { status: "unauthenticated" }
