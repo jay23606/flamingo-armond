@@ -1,0 +1,157 @@
+package repository_test
+
+import (
+	"context"
+	"math"
+	"math/rand/v2"
+	"sort"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"backend/internal/domain"
+	"backend/internal/repository"
+)
+
+func seedStatsCard(t *testing.T, user string, deck domain.CardgroupID, phase domain.FSRSPhase, stability float64, lapses int) string {
+	t.Helper()
+	ctx := context.Background()
+	card := newCard(deck, "stats front "+uuid.NewString(), "back")
+	require.NoError(t, repository.NewCardRepository(testDB.GORM).Create(ctx, card))
+	row := domain.NewUserCardFSRSForNewCard(domain.UserID(user), card.ID, time.Now().UTC())
+	row.State.Phase = phase
+	row.State.Stability = stability
+	row.State.Lapses = lapses
+	require.NoError(t, upsertUserCardFSRSTx(ctx, testDB.GORM, row))
+	return card.ID
+}
+
+func TestTallyMasteryByUser_Property_MatchesReferenceModel(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	user := insertAuthUser(t, ctx)
+	decks := make([]domain.CardgroupID, 4)
+	for i := range decks {
+		decks[i] = insertCardgroup(t, ctx, user).ID
+	}
+	rng := rand.New(rand.NewPCG(42, 17))
+	values := []float64{math.Nextafter(7, 0), 7, math.Nextafter(21, 0), 21, domain.MinStability, domain.MaxStability}
+	for range 100 {
+		values = append(values, domain.MinStability+rng.Float64()*40)
+	}
+
+	counts := map[domain.CardgroupID]map[domain.MasteryTier]int{}
+	for _, stability := range values {
+		deck := decks[rng.IntN(len(decks))]
+		seedStatsCard(t, user, deck, domain.FSRSPhase(rng.IntN(4)), stability, 0)
+		tier := domain.TierInProgress
+		if stability >= 21 {
+			tier = domain.TierMature
+		} else if stability >= 7 {
+			tier = domain.TierLearned
+		}
+		if counts[deck] == nil {
+			counts[deck] = map[domain.MasteryTier]int{}
+		}
+		counts[deck][tier]++
+	}
+	var want []domain.MasteryTally
+	for deck, tiers := range counts {
+		for tier, count := range tiers {
+			want = append(want, domain.MasteryTally{CardgroupID: deck, Tier: tier, Count: count})
+		}
+	}
+	got, err := repository.NewUserCardFSRSRepository(testDB.GORM).TallyMasteryByUser(ctx, user)
+	require.NoError(t, err)
+	require.ElementsMatch(t, want, got)
+}
+
+func TestTallyMasteryByUser_InvalidRowErrors(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := repository.NewUserCardFSRSRepository(testDB.GORM)
+	for _, tc := range []struct {
+		name      string
+		phase     domain.FSRSPhase
+		stability float64
+	}{
+		{"below new", domain.FSRSPhaseNew - 1, 7},
+		{"above relearning", domain.FSRSPhaseRelearning + 1, 7},
+		{"zero", domain.FSRSPhaseReview, 0},
+		{"below minimum", domain.FSRSPhaseReview, domain.MinStability / 2},
+		{"above maximum", domain.FSRSPhaseReview, domain.MaxStability + 1},
+		{"nan", domain.FSRSPhaseReview, math.NaN()},
+		{"positive infinity", domain.FSRSPhaseReview, math.Inf(1)},
+		{"negative infinity", domain.FSRSPhaseReview, math.Inf(-1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := insertAuthUser(t, ctx)
+			deck := insertCardgroup(t, ctx, user).ID
+			id := seedStatsCard(t, user, deck, tc.phase, tc.stability, 1)
+			_, err := repo.TallyMasteryByUser(ctx, user)
+			require.ErrorContains(t, err, id)
+		})
+	}
+}
+
+func TestListStrugglingCards_Property_MatchesReferenceModel(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	user := insertAuthUser(t, ctx)
+	deck := insertCardgroup(t, ctx, user).ID
+	rng := rand.New(rand.NewPCG(19, 31))
+	type candidate struct {
+		domain.StrugglingCard
+		stability float64
+	}
+	var ranked []candidate
+	for i := range 100 {
+		lapses := rng.IntN(5)
+		stability := float64(1 + rng.IntN(6))
+		if i < 3 {
+			lapses, stability = 5, 7
+		}
+		id := seedStatsCard(t, user, deck, domain.FSRSPhaseReview, stability, lapses)
+		if lapses > 0 {
+			ranked = append(ranked, candidate{domain.StrugglingCard{CardID: id, Lapses: lapses}, stability})
+		}
+	}
+	sort.Slice(ranked, func(i, j int) bool {
+		a, b := ranked[i], ranked[j]
+		if a.Lapses != b.Lapses {
+			return a.Lapses > b.Lapses
+		}
+		if a.stability != b.stability {
+			return a.stability < b.stability
+		}
+		return a.CardID < b.CardID
+	})
+	want := make([]domain.StrugglingCard, len(ranked))
+	for i, c := range ranked {
+		want[i] = c.StrugglingCard
+	}
+	repo := repository.NewUserCardFSRSRepository(testDB.GORM)
+	for _, limit := range []int{0, 1, 2, 10, 100} {
+		got, err := repo.ListStrugglingCards(ctx, user, limit)
+		require.NoError(t, err)
+		require.Equal(t, want[:min(limit, len(want))], got, "limit %d", limit)
+	}
+}
+
+func TestStatsQueries_ScopeByViewer(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	viewer, owner := insertAuthUser(t, ctx), insertAuthUser(t, ctx)
+	deck := insertCardgroup(t, ctx, owner).ID
+	id := seedStatsCard(t, viewer, deck, domain.FSRSPhaseReview, 7, 2)
+	seedStatsCard(t, owner, deck, domain.FSRSPhaseReview, 21, 5)
+	repo := repository.NewUserCardFSRSRepository(testDB.GORM)
+	tallies, err := repo.TallyMasteryByUser(ctx, viewer)
+	require.NoError(t, err)
+	require.Equal(t, []domain.MasteryTally{{CardgroupID: deck, Tier: domain.TierLearned, Count: 1}}, tallies)
+	cards, err := repo.ListStrugglingCards(ctx, viewer, 10)
+	require.NoError(t, err)
+	require.Equal(t, []domain.StrugglingCard{{CardID: id, Lapses: 2}}, cards)
+}

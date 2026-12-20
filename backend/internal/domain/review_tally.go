@@ -10,7 +10,7 @@ type ReviewTally struct {
 	InLast7  bool
 	Rating   Rating
 	// Known requires pre-swipe stability at or above LearnedStabilityDays, the
-	// same inclusive boundary as ClassifyMastery. Requiring the Review phase
+	// same inclusive boundary as the learned tier. Requiring the Review phase
 	// excludes first reviews, which start in New with placeholder stability.
 	Known bool
 	// OnTime means a known card was reviewed before the next JST midnight

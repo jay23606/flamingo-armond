@@ -12,9 +12,6 @@ func TestMasteryStabilityDays_DefaultBoundaries(t *testing.T) {
 	require.Equal(t, 7.0, LearnedStabilityDays)
 	require.Equal(t, 21.0, MatureStabilityDays)
 
-	atLearnedThreshold := FSRSState{Phase: FSRSPhaseReview, Stability: LearnedStabilityDays}
-	require.Equal(t, TierLearned, ClassifyMastery(atLearnedThreshold, LearnedStabilityDays, MatureStabilityDays))
-
-	atMatureThreshold := FSRSState{Phase: FSRSPhaseReview, Stability: MatureStabilityDays}
-	require.Equal(t, TierMature, ClassifyMastery(atMatureThreshold, LearnedStabilityDays, MatureStabilityDays))
+	require.Equal(t, [...]float64{7, 21}, MasteryTierBounds)
+	require.Less(t, MasteryTierBounds[0], MasteryTierBounds[1])
 }

@@ -8,32 +8,28 @@ import (
 	"backend/internal/domain"
 )
 
-func fsrsStat(card string, cardgroup domain.CardgroupID, phase domain.FSRSPhase, stability float64, lapses int) domain.FSRSStat {
-	return domain.FSRSStat{CardID: card, CardgroupID: cardgroup, Phase: phase, Stability: stability, Lapses: lapses}
-}
-
-// TestAggregateMastery is the worked example of the partition law
-// TestAggregateMastery_Property_PartitionsStats checks in general: three
-// disjoint tiers across two decks, the >= mature boundary, and a zero-studied
-// deck still emitted with learned=mature=0.
+// TestAggregateMastery illustrates the partition law checked by
+// TestAggregateMastery_Property_PartitionsStats with MasteryTally inputs for
+// three disjoint tiers across two decks. A third, unstudied deck still appears
+// with zero learned and mature cards.
 func TestAggregateMastery(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
 		name        string
-		stats       []domain.FSRSStat
+		tallies     []domain.MasteryTally
 		totals      map[domain.CardgroupID]int
 		wantMastery MasteryBreakdown
 		wantDecks   []DeckMastery
 	}{
 		{
 			name: "three disjoint tiers across two decks, deterministic sort, unstudied deck emitted",
-			stats: []domain.FSRSStat{
-				fsrsStat("a", "cg1", domain.FSRSPhaseReview, 30, 0),                         // mature
-				fsrsStat("b", "cg1", domain.FSRSPhaseReview, 10, 0),                         // learned
-				fsrsStat("c", "cg1", domain.FSRSPhaseNew, 0, 0),                             // in progress
-				fsrsStat("d", "cg2", domain.FSRSPhaseReview, domain.MatureStabilityDays, 0), // mature (boundary, >=)
-				fsrsStat("e", "cg2", domain.FSRSPhaseLearning, 0, 0),                        // in progress
+			tallies: []domain.MasteryTally{
+				{CardgroupID: "cg1", Tier: domain.TierMature, Count: 1},
+				{CardgroupID: "cg1", Tier: domain.TierLearned, Count: 1},
+				{CardgroupID: "cg1", Tier: domain.TierInProgress, Count: 1},
+				{CardgroupID: "cg2", Tier: domain.TierMature, Count: 1},
+				{CardgroupID: "cg2", Tier: domain.TierInProgress, Count: 1},
 			},
 			totals:      map[domain.CardgroupID]int{"cg1": 5, "cg2": 3, "cg3": 2},
 			wantMastery: MasteryBreakdown{InProgress: 2, Learned: 1, Mature: 2, TotalStudied: 5},
@@ -50,17 +46,16 @@ func TestAggregateMastery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			mastery, decks, err := AggregateMastery(tc.stats, tc.totals)
+			mastery, decks, err := AggregateMastery(tc.tallies, tc.totals)
 			require.NoError(t, err)
 			require.Equal(t, tc.wantMastery, mastery)
 			require.Equal(t, tc.wantDecks, decks)
 
 			// The core accumulation invariant: the three tiers are disjoint and
-			// cover every studied stat.
+			// cover every studied card.
 			require.Equal(t, mastery.TotalStudied,
 				mastery.InProgress+mastery.Learned+mastery.Mature,
 				"tiers must sum to TotalStudied")
-			require.Equal(t, len(tc.stats), mastery.TotalStudied)
 			for _, d := range decks {
 				require.LessOrEqual(t, d.LearnedCards+d.MatureCards, d.TotalCards,
 					"acquired never exceeds the denominator for deck %s", d.CardgroupID)
@@ -74,4 +69,10 @@ func TestAggregateMastery_OmitsEmptyDecks(t *testing.T) {
 	_, decks, err := AggregateMastery(nil, map[domain.CardgroupID]int{"empty": 0, "unstudied": 2})
 	require.NoError(t, err)
 	require.Equal(t, []DeckMastery{{CardgroupID: "unstudied", TotalCards: 2}}, decks)
+}
+
+func TestAggregateMastery_UnknownTier(t *testing.T) {
+	t.Parallel()
+	_, _, err := AggregateMastery([]domain.MasteryTally{{Tier: 99, Count: 1}}, nil)
+	require.ErrorContains(t, err, "unhandled MasteryTier 99")
 }

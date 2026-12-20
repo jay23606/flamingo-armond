@@ -29,9 +29,12 @@ func (gormUserCardFSRS) TableName() string { return "user_card_fsrs" }
 type UserCardFSRSRepository interface {
 	FindByUserAndCardIDs(ctx context.Context, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
 	FindByUserAndCardIDsTx(ctx context.Context, tx *gorm.DB, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
-	// ListFSRSStatesByUser returns one lightweight domain.FSRSStat per studied
-	// card for userID, joined to cards for the owning cardgroup.
-	ListFSRSStatesByUser(ctx context.Context, userID string) ([]domain.FSRSStat, error)
+	// TallyMasteryByUser returns one row per non-empty combination of deck and tier.
+	TallyMasteryByUser(ctx context.Context, userID string) ([]domain.MasteryTally, error)
+	// ListStrugglingCards returns up to limit lapsed cards ordered by lapses
+	// descending, stability ascending, then card ID ascending.
+	// A card with no lapse is never struggling.
+	ListStrugglingCards(ctx context.Context, userID string, limit int) ([]domain.StrugglingCard, error)
 	// CountCardsByCardgroupForUser returns a card count for every owned deck,
 	// including zero for empty decks.
 	CountCardsByCardgroupForUser(ctx context.Context, userID string) (map[domain.CardgroupID]int, error)
@@ -43,37 +46,53 @@ func NewUserCardFSRSRepository(db *gorm.DB) UserCardFSRSRepository {
 	return &userCardFSRSRepo{db: db}
 }
 
-// ListFSRSStatesByUser returns one row per studied card for userID, joined to
-// cards for the owning cardgroup. WHERE user_card_fsrs.user_id = ? is backed by
-// the (user_id, card_id) PK.
-//
-// Phase and stability are re-checked per row, mirroring the userCardFSRSToDomain
-// guards used by FindByUserAndCardIDs. Stability is the load-bearing one on this
-// path: domain.ClassifyMastery is fed exclusively from this projection, and a
-// NaN stability falls through both of its comparisons and is reported as the
-// Learned mastery tier; it also makes service.TopStruggling's stability tie-break
-// input-order dependent. FSRSStat carries no difficulty column, so
-// there is nothing to check for it here.
-func (r *userCardFSRSRepo) ListFSRSStatesByUser(ctx context.Context, userID string) ([]domain.FSRSStat, error) {
-	var rows []domain.FSRSStat
-	err := r.db.WithContext(ctx).
-		Table("user_card_fsrs AS f").
-		Select("f.card_id AS card_id, c.cardgroup_id AS cardgroup_id, f.state AS phase, f.stability AS stability, f.lapses AS lapses").
-		Joins("JOIN cards c ON c.id = f.card_id").
-		Where("f.user_id = ?", userID).
-		Scan(&rows).Error
+// TallyMasteryByUser counts the domain bounds reached by each studied card.
+// Keep a sample invalid ID per group so corrupt rows cannot silently affect stats.
+func (r *userCardFSRSRepo) TallyMasteryByUser(ctx context.Context, userID string) ([]domain.MasteryTally, error) {
+	var rows []struct {
+		domain.MasteryTally
+		InvalidCardID *string
+	}
+	bounds := domain.MasteryTierBounds
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT c.cardgroup_id, width_bucket(f.stability, ARRAY[?, ?]::float8[]) AS tier,
+		       COUNT(*) AS count,
+		       MIN(f.card_id::text) FILTER (WHERE NOT (
+		           f.state BETWEEN ? AND ? AND f.stability BETWEEN ? AND ?
+		       )) AS invalid_card_id
+		FROM user_card_fsrs AS f
+		JOIN cards AS c ON c.id = f.card_id
+		WHERE f.user_id = ?
+		GROUP BY c.cardgroup_id, tier`,
+		bounds[0], bounds[1], domain.FSRSPhaseNew, domain.FSRSPhaseRelearning,
+		domain.MinStability, domain.MaxStability, userID).Scan(&rows).Error
 	if err != nil {
-		return nil, eris.Wrap(err, "repository: user card fsrs: list states by user")
+		return nil, eris.Wrap(err, "repository: user card fsrs: tally mastery")
 	}
-	for i := range rows {
-		if !rows[i].Phase.IsValid() {
-			return nil, eris.Errorf("repository: user card fsrs: invalid FSRSPhase value %d for card %s", int(rows[i].Phase), rows[i].CardID)
+	tallies := make([]domain.MasteryTally, 0, len(rows))
+	for _, row := range rows {
+		if row.InvalidCardID != nil {
+			return nil, eris.Errorf("repository: user card fsrs: invalid phase or stability for card %s", *row.InvalidCardID)
 		}
-		if !domain.IsValidStability(rows[i].Stability) {
-			return nil, eris.Errorf("repository: user card fsrs: invalid stability value %v for card %s", rows[i].Stability, rows[i].CardID)
-		}
+		tallies = append(tallies, row.MasteryTally)
 	}
-	return rows, nil
+	return tallies, nil
+}
+
+// ListStrugglingCards excludes cards without lapses and ranks ties by lower
+// stability, then card ID for a deterministic cutoff.
+func (r *userCardFSRSRepo) ListStrugglingCards(ctx context.Context, userID string, limit int) ([]domain.StrugglingCard, error) {
+	cards := make([]domain.StrugglingCard, 0)
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT card_id, lapses
+		FROM user_card_fsrs
+		WHERE user_id = ? AND lapses >= 1
+		ORDER BY lapses DESC, stability ASC, card_id ASC
+		LIMIT ?`, userID, limit).Scan(&cards).Error
+	if err != nil {
+		return nil, eris.Wrap(err, "repository: user card fsrs: list struggling cards")
+	}
+	return cards, nil
 }
 
 // CountCardsByCardgroupForUser includes every owned deck so the caller can
@@ -173,9 +192,8 @@ func userCardFSRSToRow(u *domain.UserCardFSRS) *gormUserCardFSRS {
 // panics far from the corrupt row, making diagnosis harder. Reps and Lapses are
 // also checked because the scheduler widens them to uint64, where a negative
 // persisted value becomes an enormous unsigned count; ScheduledDays is checked
-// because it is never negative by construction. The sibling
-// ListFSRSStatesByUser carries the matching stability guard for the /stats
-// projection, which is the path domain.ClassifyMastery consumes.
+// because it is never negative by construction. TallyMasteryByUser checks phase and
+// stability in SQL for the stats read.
 func userCardFSRSToDomain(row gormUserCardFSRS) (*domain.UserCardFSRS, error) {
 	state := domain.FSRSPhase(row.State)
 	if !state.IsValid() {

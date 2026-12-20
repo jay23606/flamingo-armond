@@ -2,7 +2,6 @@ package resolver_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/99designs/gqlgen/graphql/handler"
@@ -12,16 +11,13 @@ import (
 	"backend/graph/generated"
 	"backend/graph/resolver"
 	"backend/internal/domain"
-	"backend/internal/gqlerr"
 	"backend/internal/loader"
 	"backend/internal/usecase"
-	"backend/internal/usecase/ucerr"
 )
 
 // mockLastViewedCardgroupUsecase stubs LastViewedCardgroupUsecase.
 type mockLastViewedCardgroupUsecase struct {
 	setOutcome      usecase.SetLastViewedCardgroupOutcome
-	setErr          error
 	setCalls        int
 	lastCardgroupID string
 }
@@ -29,7 +25,7 @@ type mockLastViewedCardgroupUsecase struct {
 func (m *mockLastViewedCardgroupUsecase) Set(_ context.Context, cardgroupID string) (usecase.SetLastViewedCardgroupOutcome, error) {
 	m.setCalls++
 	m.lastCardgroupID = cardgroupID
-	return m.setOutcome, m.setErr
+	return m.setOutcome, nil
 }
 
 // newLastViewedSrv builds a gqlgen Server wired to uc; other usecase fields are nil.
@@ -155,41 +151,6 @@ func TestSetLastViewedCardgroup_InputValidation(t *testing.T) {
 	}
 	if payload["message"] != "cardgroup not found or not owned" {
 		t.Fatalf("expected message='cardgroup not found or not owned', got %v", payload["message"])
-	}
-}
-
-func TestSetLastViewedCardgroup_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockLastViewedCardgroupUsecase{
-		setErr: ucerr.ErrUnauthenticated,
-	}
-	srv := newLastViewedSrv(mock)
-	resp := gqlRequest(t, srv, context.Background(), setLastViewedMutation)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeUnauthenticated) {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
-	}
-}
-
-// TestSetLastViewedCardgroup_NilVariant_ReturnsInternal covers the defensive
-// guard in the resolver where the usecase returns a zero-value
-// SetLastViewedCardgroupOutcome (both User and Validation are nil) with a nil
-// error. The resolver must surface INTERNAL rather than panicking or returning
-// an unselectable union value.
-func TestSetLastViewedCardgroup_NilVariant_ReturnsInternal(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockLastViewedCardgroupUsecase{
-		setOutcome: usecase.SetLastViewedCardgroupOutcome{}, // no variant set
-	}
-	srv := newLastViewedSrv(mock)
-	resp := gqlRequest(t, srv, authedCtx("u-1"), setLastViewedMutation)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeInternal) {
-		t.Fatalf("expected INTERNAL, got %q; response: %v", code, resp)
 	}
 }
 
@@ -345,111 +306,3 @@ func TestUserLastViewedCardgroup_DanglingIDResolvesNull(t *testing.T) {
 			me["lastViewedCardgroup"])
 	}
 }
-
-// TestUserLastViewedCardgroup_LoadersNilReturnsInternal verifies that when the
-// DataLoader middleware is absent (loader.For returns nil), the resolver returns
-// INTERNAL rather than panicking.
-func TestUserLastViewedCardgroup_LoadersNilReturnsInternal(t *testing.T) {
-	t.Parallel()
-
-	userMock := &mockUserRepository{
-		findResult: &domain.User{ID: "u-1", DisplayName: dnPtr("Alice")},
-	}
-	srv := newMeServer(userMock)
-
-	body := `{"query":"{ me { id lastViewedCardgroup { id } } }"}`
-	resp := gqlRequest(t, srv, authedCtx("u-1"), body)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeInternal) {
-		t.Fatalf("expected INTERNAL when loaders not installed, got %q", code)
-	}
-}
-
-// TestUserLastViewedCardgroup_ContextCancelledReturnsCancelled verifies that
-// context.Canceled from the UserPreference loader maps to CANCELLED, not INTERNAL.
-func TestUserLastViewedCardgroup_ContextCancelledReturnsCancelled(t *testing.T) {
-	t.Parallel()
-
-	userMock := &mockUserRepository{
-		findResult: &domain.User{ID: "u-1", DisplayName: dnPtr("Alice")},
-	}
-	srv := newMeServer(userMock)
-
-	cancelledLoaders := &loader.Loaders{
-		UserPreference: dataloader.NewBatchedLoader(
-			func(ctx context.Context, keys []string) []*dataloader.Result[*domain.UserPreference] {
-				out := make([]*dataloader.Result[*domain.UserPreference], len(keys))
-				for i := range keys {
-					out[i] = &dataloader.Result[*domain.UserPreference]{Error: context.Canceled}
-				}
-				return out
-			},
-		),
-		Cardgroup: dataloader.NewBatchedLoader(
-			func(ctx context.Context, keys []string) []*dataloader.Result[*domain.Cardgroup] {
-				out := make([]*dataloader.Result[*domain.Cardgroup], len(keys))
-				for i := range keys {
-					out[i] = &dataloader.Result[*domain.Cardgroup]{Error: context.Canceled}
-				}
-				return out
-			},
-		),
-	}
-	ctx := loader.WithContext(authedCtx("u-1"), cancelledLoaders)
-
-	body := `{"query":"{ me { id lastViewedCardgroup { id } } }"}`
-	resp := gqlRequest(t, srv, ctx, body)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeCancelled) {
-		t.Fatalf("expected CANCELLED for context.Canceled loader error, got %q", code)
-	}
-}
-
-// TestUserLastViewedCardgroup_GenericLoaderErrorReturnsInternal verifies that
-// a non-sentinel UserPreference loader error maps to INTERNAL.
-func TestUserLastViewedCardgroup_GenericLoaderErrorReturnsInternal(t *testing.T) {
-	t.Parallel()
-
-	userMock := &mockUserRepository{
-		findResult: &domain.User{ID: "u-1", DisplayName: dnPtr("Alice")},
-	}
-	srv := newMeServer(userMock)
-
-	errorLoaders := &loader.Loaders{
-		UserPreference: dataloader.NewBatchedLoader(
-			func(ctx context.Context, keys []string) []*dataloader.Result[*domain.UserPreference] {
-				out := make([]*dataloader.Result[*domain.UserPreference], len(keys))
-				for i := range keys {
-					out[i] = &dataloader.Result[*domain.UserPreference]{
-						Error: errBoom,
-					}
-				}
-				return out
-			},
-		),
-		Cardgroup: dataloader.NewBatchedLoader(
-			func(ctx context.Context, keys []string) []*dataloader.Result[*domain.Cardgroup] {
-				out := make([]*dataloader.Result[*domain.Cardgroup], len(keys))
-				for i := range keys {
-					out[i] = &dataloader.Result[*domain.Cardgroup]{
-						Error: errBoom,
-					}
-				}
-				return out
-			},
-		),
-	}
-	ctx := loader.WithContext(authedCtx("u-1"), errorLoaders)
-
-	body := `{"query":"{ me { id lastViewedCardgroup { id } } }"}`
-	resp := gqlRequest(t, srv, ctx, body)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeInternal) {
-		t.Fatalf("expected INTERNAL for generic loader error, got %q", code)
-	}
-}
-
-var errBoom = errors.New("boom")

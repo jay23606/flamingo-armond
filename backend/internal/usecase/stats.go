@@ -32,7 +32,8 @@ type StatsUsecase interface {
 // stats aggregate needs. Declaring it here keeps the dependency arrow correct
 // and lets a fake satisfy it in tests.
 type statsFSRSRepo interface {
-	ListFSRSStatesByUser(ctx context.Context, userID string) ([]domain.FSRSStat, error)
+	TallyMasteryByUser(ctx context.Context, userID string) ([]domain.MasteryTally, error)
+	ListStrugglingCards(ctx context.Context, userID string, limit int) ([]domain.StrugglingCard, error)
 	CountCardsByCardgroupForUser(ctx context.Context, userID string) (map[domain.CardgroupID]int, error)
 }
 
@@ -56,11 +57,8 @@ func NewStats(fsrsRepo statsFSRSRepo, swipeRepo statsSwipeRepo, clock Clock) Sta
 	return &statsUsecase{fsrsRepo: fsrsRepo, swipeRepo: swipeRepo, clock: clock}
 }
 
-// LearningStatsResult is the usecase-layer result VO. It carries cardgroup ids
-// and struggling-card ids only; the resolver hydrates the Cardgroup / Card
-// objects via the DataLoader. The mastery/struggle policy that fills these
-// fields lives in the domain services (service.AggregateMastery /
-// service.TopStruggling); the usecase only orchestrates the repo reads.
+// LearningStatsResult combines mastery and review summaries with cards ranked
+// by the repository. The resolver hydrates deck and card IDs via DataLoader.
 type LearningStatsResult struct {
 	Mastery service.MasteryBreakdown
 	Decks   []service.DeckMastery
@@ -70,7 +68,7 @@ type LearningStatsResult struct {
 	// empty decks, so Decks alone cannot make that distinction.
 	OwnsAnyDeck     bool
 	Windows         service.WindowedMetrics
-	StrugglingCards []service.StrugglingCard
+	StrugglingCards []domain.StrugglingCard
 }
 
 func (u *statsUsecase) MyLearningStats(ctx context.Context) (*LearningStatsResult, error) {
@@ -83,15 +81,21 @@ func (u *statsUsecase) MyLearningStats(ctx context.Context) (*LearningStatsResul
 	// One read covers the last statsWindowDays calendar days for all diagnostic
 	// snapshots, so studyStreak counts consecutive days regardless of swipe volume.
 	window := service.NewReviewTallyWindow(now, statsWindowDays)
-	var states []domain.FSRSStat
+	var masteryTallies []domain.MasteryTally
+	var struggling []domain.StrugglingCard
 	var totals map[domain.CardgroupID]int
 	var tallies []domain.ReviewTally
 	// Each read writes only its own variable. We use the results after all reads finish.
 	err := runConcurrently(ctx,
 		func(ctx context.Context) error {
 			var err error
-			states, err = u.fsrsRepo.ListFSRSStatesByUser(ctx, caller.Sub)
-			return wrapInfraErr(err, "usecase: stats: list fsrs states")
+			masteryTallies, err = u.fsrsRepo.TallyMasteryByUser(ctx, caller.Sub)
+			return wrapInfraErr(err, "usecase: stats: tally mastery")
+		},
+		func(ctx context.Context) error {
+			var err error
+			struggling, err = u.fsrsRepo.ListStrugglingCards(ctx, caller.Sub, strugglingCardsLimit)
+			return wrapInfraErr(err, "usecase: stats: list struggling cards")
 		},
 		func(ctx context.Context) error {
 			var err error
@@ -108,8 +112,7 @@ func (u *statsUsecase) MyLearningStats(ctx context.Context) (*LearningStatsResul
 		return nil, err
 	}
 
-	// service.AggregateMastery owns the mastery policy. We only forward the loaded rows.
-	mastery, decks, err := service.AggregateMastery(states, totals)
+	mastery, decks, err := service.AggregateMastery(masteryTallies, totals)
 	if err != nil {
 		return nil, eris.Wrap(err, "usecase: stats: aggregate mastery")
 	}
@@ -119,12 +122,15 @@ func (u *statsUsecase) MyLearningStats(ctx context.Context) (*LearningStatsResul
 	windows.Days30 = capStreak(windows.Days30)
 	windows.Days7 = capStreak(windows.Days7)
 
+	if struggling == nil {
+		struggling = []domain.StrugglingCard{}
+	}
 	return &LearningStatsResult{
 		Mastery:         mastery,
 		Decks:           decks,
 		OwnsAnyDeck:     len(totals) > 0,
 		Windows:         windows,
-		StrugglingCards: service.TopStruggling(states, strugglingCardsLimit),
+		StrugglingCards: struggling,
 	}, nil
 }
 

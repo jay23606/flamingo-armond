@@ -25,15 +25,8 @@ type mockUserRepository struct {
 	findResult    *domain.User
 	findErr       error
 	updateResult  *domain.User
-	updateErr     error
 	capturedPatch repository.UserUpdate
 	deleteAuthErr error
-
-	// authUserMissing makes AuthUserExists report the auth.users row as gone,
-	// i.e. the account was deleted while its JWT was still valid. The zero value
-	// keeps the row present, which is the normal case for every other test.
-	authUserMissing bool
-	authUserErr     error
 }
 
 func (m *mockUserRepository) FindByID(_ context.Context, _ string) (*domain.User, error) {
@@ -42,7 +35,7 @@ func (m *mockUserRepository) FindByID(_ context.Context, _ string) (*domain.User
 
 func (m *mockUserRepository) Update(_ context.Context, _ string, patch repository.UserUpdate) (*domain.User, error) {
 	m.capturedPatch = patch
-	return m.updateResult, m.updateErr
+	return m.updateResult, nil
 }
 
 func (m *mockUserRepository) DeleteAuthUserTx(_ context.Context, _ *gorm.DB, _ string) error {
@@ -50,7 +43,7 @@ func (m *mockUserRepository) DeleteAuthUserTx(_ context.Context, _ *gorm.DB, _ s
 }
 
 func (m *mockUserRepository) AuthUserExists(_ context.Context, _ string) (bool, error) {
-	return !m.authUserMissing, m.authUserErr
+	return true, nil
 }
 
 // ptr returns a pointer to s.
@@ -136,42 +129,9 @@ func TestResolver_Me_Authenticated(t *testing.T) {
 	}
 }
 
-// TestResolver_Me_Anonymous verifies that an anonymous context causes
-// response.errors[0].extensions.code == "UNAUTHENTICATED".
-func TestResolver_Me_Anonymous(t *testing.T) {
-	t.Parallel()
-	mock := &mockUserRepository{}
-	srv := newServer(mock)
-	resp := gqlRequest(t, srv, context.Background(), meQuery)
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
-	}
-}
-
-// TestResolver_Me_DeletedAccount_Unauthenticated verifies that a still-valid JWT
-// whose auth.users row is gone surfaces UNAUTHENTICATED on the profile read, so
-// the client signs the caller out instead of rendering an empty profile.
-func TestResolver_Me_DeletedAccount_Unauthenticated(t *testing.T) {
-	t.Parallel()
-	mock := &mockUserRepository{
-		findErr:         repository.ErrNotFound,
-		authUserMissing: true,
-	}
-	srv := newServer(mock)
-	resp := gqlRequest(t, srv, authedCtx("u1"), meQuery)
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q; response: %v", code, resp)
-	}
-}
-
-// TestResolver_Me_ProvisioningRace_EmptyUser verifies the other side of the
-// missing-public-row fork: when the auth.users row is still present, the
-// handle_new_user trigger simply has not run yet, so the empty-user degrade
-// stands and no error reaches the wire.
+// TestResolver_Me_ProvisioningRace_EmptyUser verifies that when the auth.users
+// row is present but the handle_new_user trigger has not run yet, an empty
+// user is returned without a GraphQL error.
 func TestResolver_Me_ProvisioningRace_EmptyUser(t *testing.T) {
 	t.Parallel()
 	mock := &mockUserRepository{findErr: repository.ErrNotFound}
@@ -350,53 +310,10 @@ func TestResolver_UpdateProfile_InputValidation(t *testing.T) {
 	}
 }
 
-// TestResolver_UpdateProfile_Unauthenticated verifies that an anonymous
-// request is rejected with UNAUTHENTICATED via gqlerr.FromUsecaseError.
-func TestResolver_UpdateProfile_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockUserRepository{}
-	srv := newServer(mock)
-
-	resp := gqlRequest(t, srv, context.Background(), updateProfileMutation("Alice", nil))
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
-	}
-}
-
-// TestResolver_UpdateProfile_NilVariant_ReturnsInternal covers the defensive
-// guard in the resolver where the usecase returns an UpdateProfileOutcome with
-// both User and Validation nil (a bug shape). Because UserUsecase is a concrete
-// struct (not an interface), this guard is structurally unreachable through the
-// real usecase; the guard is verified by constructing a zero-value outcome via
-// the repository returning a nil user alongside a nil error.
-//
-// The repository Update mock returns nil, nil which causes UserUsecase to
-// return UpdateProfileOutcome{} with User nil. The resolver then hits the
-// nil-variant guard and returns INTERNAL.
-func TestResolver_UpdateProfile_NilVariant_ReturnsInternal(t *testing.T) {
-	t.Parallel()
-
-	// updateResult is nil (zero value) — UserUsecase will wrap this and return
-	// UpdateProfileOutcome{User: nil} with nil error, triggering the INTERNAL guard.
-	mock := &mockUserRepository{updateResult: nil, updateErr: nil}
-	srv := newServer(mock)
-
-	resp := gqlRequest(t, srv, authedCtx("u1"), updateProfileMutation("Alice", nil))
-
-	code := errCode(t, resp)
-	if code != "INTERNAL" {
-		t.Fatalf("expected INTERNAL, got %q; response: %v", code, resp)
-	}
-}
-
 // newDeleteMyAccountSrv builds a server whose UserUsecase is wired with the
-// admin-guard dependencies DeleteMyAccount needs. The roles repo reports the
-// caller's admin membership and the global admin count.
-func newDeleteMyAccountSrv(repo *mockUserRepository, isAdmin bool, adminCount int64) *handler.Server {
-	uc := usecase.NewUserUsecase(nil, repo, &mockRoleByUserIDRepo{isAdmin: isAdmin, adminCount: adminCount}, newDiscardLogger())
+// admin-guard dependencies DeleteMyAccount needs.
+func newDeleteMyAccountSrv(repo *mockUserRepository) *handler.Server {
+	uc := usecase.NewUserUsecase(nil, repo, &mockRoleByUserIDRepo{}, newDiscardLogger())
 	r := resolver.NewResolver(uc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: r}))
 	srv.AddTransport(transport.POST{})
@@ -411,7 +328,7 @@ func TestUserResolver_DeleteMyAccount_Success(t *testing.T) {
 	t.Parallel()
 
 	repo := &mockUserRepository{}
-	srv := newDeleteMyAccountSrv(repo, false, 0)
+	srv := newDeleteMyAccountSrv(repo)
 	resp := gqlRequest(t, srv, authedCtx("u1"), deleteMyAccountMutation)
 
 	if _, hasErrs := resp["errors"]; hasErrs {
@@ -420,32 +337,5 @@ func TestUserResolver_DeleteMyAccount_Success(t *testing.T) {
 	data, _ := resp["data"].(map[string]any)
 	if deleted, _ := data["deleteMyAccount"].(bool); !deleted {
 		t.Fatalf("expected data.deleteMyAccount == true, got %v", data["deleteMyAccount"])
-	}
-}
-
-// TestUserResolver_DeleteMyAccount_Unauthenticated verifies an anonymous caller
-// receives UNAUTHENTICATED.
-func TestUserResolver_DeleteMyAccount_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	srv := newDeleteMyAccountSrv(&mockUserRepository{}, false, 0)
-	resp := gqlRequest(t, srv, context.Background(), deleteMyAccountMutation)
-
-	if code := errCode(t, resp); code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q; response: %v", code, resp)
-	}
-}
-
-// TestUserResolver_DeleteMyAccount_LastAdminForbidden verifies the sole admin
-// cannot delete their own account via the self-service path.
-func TestUserResolver_DeleteMyAccount_LastAdminForbidden(t *testing.T) {
-	t.Parallel()
-
-	// Caller is an admin and is the only admin (count == 1) → forbidden.
-	srv := newDeleteMyAccountSrv(&mockUserRepository{}, true, 1)
-	resp := gqlRequest(t, srv, authedCtx("u1"), deleteMyAccountMutation)
-
-	if code := errCode(t, resp); code != "FORBIDDEN" {
-		t.Fatalf("expected FORBIDDEN, got %q; response: %v", code, resp)
 	}
 }

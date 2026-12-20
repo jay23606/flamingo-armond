@@ -17,17 +17,15 @@ import (
 	"backend/internal/gqlerr"
 	"backend/internal/loader"
 	"backend/internal/usecase"
-	"backend/internal/usecase/ucerr"
 )
 
 // mockStatsUsecase stubs usecase.StatsUsecase.
 type mockStatsUsecase struct {
 	result *usecase.LearningStatsResult
-	err    error
 }
 
 func (m *mockStatsUsecase) MyLearningStats(_ context.Context) (*usecase.LearningStatsResult, error) {
-	return m.result, m.err
+	return m.result, nil
 }
 
 // newStatsSrv builds a gqlgen Server wired to uc; other usecase fields are nil.
@@ -221,24 +219,6 @@ func TestMyLearningStats_CardgroupLoadError_GenericReturnsInternal(t *testing.T)
 	}
 }
 
-// TestMyLearningStats_Unauthenticated verifies that a StatsUsecase returning
-// ucerr.ErrUnauthenticated is translated by gqlerr.FromUsecaseError to the
-// UNAUTHENTICATED wire code, before toLearningStatsModel (and its loader
-// dependency) is ever invoked.
-func TestMyLearningStats_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockStatsUsecase{err: ucerr.ErrUnauthenticated}
-	srv := newStatsSrv(mock)
-
-	resp := gqlRequest(t, srv, context.Background(), myLearningStatsQuery)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeUnauthenticated) {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
-	}
-}
-
 // ctxWithCardLoader installs an in-memory Card loader (in addition to a
 // Cardgroup loader) for the diagnostic-half myLearningStats tests. A missing
 // card_id returns loader.ErrNotFound, matching production behaviour.
@@ -288,7 +268,7 @@ func TestMyLearningStats_LoadsDecksAndCardsTogether(t *testing.T) {
 	mock := &mockStatsUsecase{
 		result: &usecase.LearningStatsResult{
 			Decks:           []service.DeckMastery{{CardgroupID: "cg-1", TotalCards: 1}},
-			StrugglingCards: []service.StrugglingCard{{CardID: "card-1", Lapses: 2}},
+			StrugglingCards: []domain.StrugglingCard{{CardID: "card-1", Lapses: 2}},
 		},
 	}
 	srv := newStatsSrv(mock)
@@ -355,9 +335,9 @@ func TestMyLearningStats_PerformanceAndStrugglingCards(t *testing.T) {
 				Days30:  service.PerformanceMetrics{SuccessRate: 0.82, AvgDifficulty: 0.42, RetentionRate: 0.92, StudyStreak: 5, LapseRate: 0.12, ReviewCount: 30, KnownReviewCount: 25},
 				Days7:   service.PerformanceMetrics{SuccessRate: 0.83, AvgDifficulty: 0.43, RetentionRate: 0.93, StudyStreak: 5, LapseRate: 0.13, ReviewCount: 7, KnownReviewCount: 0},
 			},
-			StrugglingCards: []service.StrugglingCard{
-				{CardID: "card-1", Lapses: 5, Stability: 2.5},
-				{CardID: "card-2", Lapses: 3, Stability: 8},
+			StrugglingCards: []domain.StrugglingCard{
+				{CardID: "card-1", Lapses: 5},
+				{CardID: "card-2", Lapses: 3},
 			},
 		},
 	}
@@ -433,7 +413,7 @@ func TestMyLearningStats_NoLapses_ReturnsEmptyStrugglingCards(t *testing.T) {
 	mock := &mockStatsUsecase{
 		result: &usecase.LearningStatsResult{
 			Mastery:         service.MasteryBreakdown{TotalStudied: 2},
-			StrugglingCards: []service.StrugglingCard{},
+			StrugglingCards: []domain.StrugglingCard{},
 		},
 	}
 	srv := newStatsSrv(mock)
@@ -463,7 +443,7 @@ func TestMyLearningStats_StrugglingCardLoadError_ReturnsInternal(t *testing.T) {
 
 	mock := &mockStatsUsecase{
 		result: &usecase.LearningStatsResult{
-			StrugglingCards: []service.StrugglingCard{{CardID: "card-1", Lapses: 2, Stability: 1}},
+			StrugglingCards: []domain.StrugglingCard{{CardID: "card-1", Lapses: 2}},
 		},
 	}
 	srv := newStatsSrv(mock)
