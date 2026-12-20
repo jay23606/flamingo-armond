@@ -1,3 +1,10 @@
+/** A non-empty, readonly list of cards: the first one is the active card. */
+export type NonEmptyCards<TCard> = readonly [TCard, ...TCard[]];
+
+export function hasCards<TCard>(cards: readonly TCard[]): cards is NonEmptyCards<TCard> {
+  return cards.length > 0;
+}
+
 /**
  * Direction the learner rated a card with, derived from a horizontal or
  * downward swipe gesture (or the equivalent action-bar button / arrow key):
@@ -56,7 +63,7 @@ export type { LearnDisplayMode } from "@/generated/graphql";
  * Reveal phase of the active card. The phase governs what is *displayed*, not
  * what is *permitted*: rating (drag/swipe, action-bar buttons, arrow keys) is
  * available in both phases — see the `flyOut` and `useDrag` comments in
- * `animated-card.tsx` and the `ratingDisabled` comment in `learn-action-bar.tsx`.
+ * `animated-card.tsx` and the rating availability comment in `learn-action-bar.tsx`.
  * - "front_only": flip mode, back hidden, tap reveals it.
  * - "revealed": back shown. always_visible starts here.
  */

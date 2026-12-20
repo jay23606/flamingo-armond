@@ -4,12 +4,10 @@ import { useMutation } from "@apollo/client/react";
 import { useCallback } from "react";
 import { prependMyCardgroupEdge } from "@/features/cardgroups/cache";
 import { classifyAndLogAuthOutcome } from "@/lib/apollo/errors";
+import type { MutationOutcome } from "@/lib/apollo/mutation-outcome";
 import { SeedDefaultStartersMutation } from "./queries";
 
-export type SeedDefaultStartersOutcome =
-  | { status: "success"; count: number }
-  | { status: "auth"; kind: "unauthenticated" | "forbidden" }
-  | { status: "rejected" };
+export type SeedDefaultStartersOutcome = MutationOutcome<{ count: number }>;
 
 /**
  * Wraps `seedDefaultStarterCardgroups` and, on success, prepends every seeded

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ADMIN_ROLE_NAME, GENERAL_ROLE_NAME } from "@/lib/auth/roles";
-import { toLowerLikeGo, trimLikeGo } from "./go-text";
+import { hasVisibleText, isStorableText, reservedNameKey, trimLikeGo } from "./go-text";
 import { graphemeCount } from "./grapheme";
 import { BIO_MAX, DISPLAY_NAME_MAX } from "./limits";
 
@@ -11,9 +11,7 @@ import { BIO_MAX, DISPLAY_NAME_MAX } from "./limits";
 // Advisory mirror of backend/internal/domain/display_name.go `reservedDisplayNames`.
 // The backend (`domain.ParseDisplayName`) remains the sole authority; this set only
 // gives instant inline feedback so a reserved name need not cost a server round-trip.
-// Exact lowercased equality only — no substring matching. Includes the lowercased
-// role-name constants ADMIN_ROLE_NAME and GENERAL_ROLE_NAME, mirroring backend
-// AdminRoleName and GeneralRoleName.
+// Compare whole reservedNameKey values. The role constants are already in key form.
 export const reservedDisplayNames: ReadonlySet<string> = new Set<string>([
   ADMIN_ROLE_NAME,
   "administrator",
@@ -32,16 +30,18 @@ export const reservedDisplayNames: ReadonlySet<string> = new Set<string>([
 const displayName = z
   .string()
   .overwrite(trimLikeGo)
-  .refine((s) => graphemeCount(s) >= 1, { message: "Display name is required" })
+  .refine(hasVisibleText, { message: "Display name is required" })
+  .refine(isStorableText, { message: "Display name contains a character that cannot be saved" })
   .refine((s) => graphemeCount(s) <= DISPLAY_NAME_MAX, {
     message: `Display name must be ${DISPLAY_NAME_MAX} characters or fewer`,
   })
-  .refine((s) => !reservedDisplayNames.has(toLowerLikeGo(s)), {
+  .refine((s) => !reservedDisplayNames.has(reservedNameKey(s)), {
     message: "Display name is reserved",
   });
 
 const bio = z
   .string()
+  .refine(isStorableText, { message: "Bio contains a character that cannot be saved" })
   .optional()
   .refine((s) => s === undefined || graphemeCount(trimLikeGo(s)) <= BIO_MAX, {
     message: `Bio must be ${BIO_MAX} characters or fewer`,

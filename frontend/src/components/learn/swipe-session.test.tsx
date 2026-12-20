@@ -5,27 +5,26 @@ import { describe, expect, it, vi } from "vitest";
 import type { SwipeCardData } from "@/components/learn/swipe-card";
 import type { SwipeCardStackHandle } from "@/components/learn/swipe-card-stack";
 import { SwipeSession } from "@/components/learn/swipe-session";
+import type { NonEmptyCards } from "@/components/learn/types";
 
 // ---------------------------------------------------------------------------
 // Mock the heavy children so the test stays focused on SwipeSession's own shell
-// wiring (the `disabled` flag derived from `cards.length` and the `topSlot`),
+// wiring of the `topSlot`,
 // without pulling in the next/dynamic AnimatedCard chunk or an intl provider.
 // ---------------------------------------------------------------------------
 type Direction = "left" | "down" | "right";
 
 vi.mock("@/components/learn/swipe-card-stack", () => ({
   SwipeCardStack: (props: {
-    cards: SwipeCardData[];
+    cards: NonEmptyCards<SwipeCardData>;
     onCardSwiped: (card: SwipeCardData, direction: Direction) => void;
-    completedCount?: number;
     ref?: RefObject<SwipeCardStackHandle | null>;
   }) => {
-    const activeCardRef = useRef(props.cards[0] ?? null);
-    activeCardRef.current = props.cards[0] ?? null;
+    const activeCardRef = useRef(props.cards[0]);
+    activeCardRef.current = props.cards[0];
     useImperativeHandle(props.ref, () => ({
       triggerSwipe: (direction: Direction) => {
-        const card = activeCardRef.current;
-        if (card) props.onCardSwiped(card, direction);
+        props.onCardSwiped(activeCardRef.current, direction);
       },
     }));
     return <div data-testid="swipe-card-stack">{props.cards.length} cards</div>;
@@ -33,9 +32,7 @@ vi.mock("@/components/learn/swipe-card-stack", () => ({
 }));
 
 vi.mock("@/components/learn/learn-action-bar", () => ({
-  LearnActionBar: (props: { onRate: (d: Direction) => void; disabled: boolean }) => (
-    <div data-testid="learn-action-bar" data-disabled={String(props.disabled)} />
-  ),
+  LearnActionBar: () => <div data-testid="learn-action-bar" />,
 }));
 
 const CARD: SwipeCardData = {
@@ -60,17 +57,5 @@ describe("<SwipeSession>", () => {
 
     expect(screen.getByTestId("top-slot")).toBeInTheDocument();
     expect(screen.getByTestId("swipe-card-stack")).toBeInTheDocument();
-  });
-
-  it("enables the action bar while cards remain", () => {
-    render(<SwipeSession cards={[CARD]} displayMode="ALWAYS_VISIBLE" onCardSwiped={() => {}} />);
-
-    expect(screen.getByTestId("learn-action-bar")).toHaveAttribute("data-disabled", "false");
-  });
-
-  it("disables the action bar when the card list is empty", () => {
-    render(<SwipeSession cards={[]} displayMode="ALWAYS_VISIBLE" onCardSwiped={() => {}} />);
-
-    expect(screen.getByTestId("learn-action-bar")).toHaveAttribute("data-disabled", "true");
   });
 });

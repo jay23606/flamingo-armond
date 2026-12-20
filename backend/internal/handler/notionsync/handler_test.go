@@ -427,3 +427,56 @@ func TestHandle_PersistError_AttachesErrorChain(t *testing.T) {
 		}
 	}
 }
+
+func TestHandlerSuccess_ResponseJSONGolden(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		out  usecase.MasterNotionSyncOutput
+		want string
+	}{
+		{
+			name: "all fields and kinds",
+			out: usecase.MasterNotionSyncOutput{
+				CardgroupID: "cg", Inserted: 1, Updated: 2, Deleted: 3,
+				Parsed: []usecase.ParsedRow{{Front: "question", Back: "answer", SourcePageID: "page", Line: 6}},
+				ParseErrors: []usecase.CardImportError{
+					{Line: 1, Message: "invalid", Kind: usecase.CardImportErrKindHard},
+					{Line: 2, Message: "missing back", Kind: usecase.CardImportErrKindFrontOnly, Snippet: "q"},
+					{Line: 3, Message: "missing front", Kind: usecase.CardImportErrKindBackOnly, Snippet: "a"},
+					{Line: 4, Message: "unknown", Kind: usecase.CardImportErrKindUnrecognized},
+					{Line: 5, Message: "repeat", Kind: usecase.CardImportErrKindDuplicate, Front: "f", Back: "b"},
+				},
+			},
+			want: `{"cardgroupId":"cg","inserted":1,"updated":2,"deleted":3,"parsed":[{"front":"question","back":"answer","sourcePageId":"page","line":6}],"parseErrors":[` +
+				`{"line":1,"message":"invalid","kind":"HARD"},` +
+				`{"line":2,"message":"missing back","kind":"FRONT_ONLY","snippet":"q"},` +
+				`{"line":3,"message":"missing front","kind":"BACK_ONLY","snippet":"a"},` +
+				`{"line":4,"message":"unknown","kind":"UNRECOGNIZED"},` +
+				`{"line":5,"message":"repeat","kind":"DUPLICATE","front":"f","back":"b"}]}` + "\n",
+		},
+		{
+			name: "nil slices",
+			want: `{"cardgroupId":"","inserted":0,"updated":0,"deleted":0,"parsed":null,"parseErrors":null}` + "\n",
+		},
+		{
+			name: "empty slices",
+			out:  usecase.MasterNotionSyncOutput{Parsed: []usecase.ParsedRow{}, ParseErrors: []usecase.CardImportError{}},
+			want: `{"cardgroupId":"","inserted":0,"updated":0,"deleted":0,"parsed":[],"parseErrors":[]}` + "\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := New(&stubSyncUsecase{out: tc.out}, Config{Token: "secret"})
+			req := httptest.NewRequest(http.MethodPost, "/internal/notion-sync", nil)
+			req.Header.Set("Authorization", "Bearer secret")
+			rec := httptest.NewRecorder()
+			if err := h.Handle(echo.New().NewContext(req, rec)); err != nil {
+				t.Fatal(err)
+			}
+			if got := rec.Body.String(); got != tc.want {
+				t.Fatalf("body = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
