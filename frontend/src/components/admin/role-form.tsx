@@ -2,10 +2,7 @@
 
 import { useForm } from "@tanstack/react-form";
 import { useTranslations } from "next-intl";
-import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { ErrorBanner } from "@/components/ui/error-banner";
-import { getBackendErrorBanner, getBackendFieldErrors } from "@/lib/apollo/errors";
 import { DirtyStateBridge } from "@/lib/forms/dirty-state-bridge";
 import { FormField } from "@/lib/forms/form-field";
 import { submitFormHandler, wrapSubmit } from "@/lib/forms/submit-handler";
@@ -18,8 +15,6 @@ type RoleFormProps = {
   submitLabel: string;
   /** Parent passes Apollo mutation `loading` state. */
   submitting?: boolean;
-  /** Parent passes Apollo mutation `error` for triage. */
-  error?: unknown;
   /** When true, the input + submit button are disabled with no path back to enabled. */
   readOnly?: boolean;
   /** Optional cancel action rendered next to the submit button. */
@@ -38,7 +33,6 @@ export function RoleForm({
   submit,
   submitLabel,
   submitting = false,
-  error,
   readOnly = false,
   onCancel,
   onDirtyChange,
@@ -47,9 +41,6 @@ export function RoleForm({
   const t = useTranslations("Admin");
   const tCommon = useTranslations("Common");
   const nameSchema = roleSchema.shape.name;
-
-  const fieldErrors = useMemo(() => getBackendFieldErrors(error), [error]);
-  const bannerError = useMemo(() => getBackendErrorBanner(error), [error]);
 
   const form = useForm({
     defaultValues: {
@@ -65,14 +56,11 @@ export function RoleForm({
 
   return (
     <form onSubmit={submitFormHandler(form)} className="space-y-4">
-      {bannerError ? <ErrorBanner>{bannerError}</ErrorBanner> : null}
-
       <form.Field name="name" validators={{ onChange: nameSchema, onBlur: nameSchema }}>
         {(field) => (
           <FormField
             field={field}
             label={t("roleNameLabel")}
-            backendError={fieldErrors.name}
             disabled={readOnly}
             placeholder={t("roleNamePlaceholder")}
           />

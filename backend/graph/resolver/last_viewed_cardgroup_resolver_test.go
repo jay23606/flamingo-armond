@@ -174,7 +174,6 @@ func TestUserLastViewedCardgroup_NoPreferenceRowReturnsNull(t *testing.T) {
 	}
 	srv := newMeServer(userMock)
 
-	// UserPreference loader has no entry for "u-1" → ErrNotFound path.
 	ctx := ctxWithBothLoaders(
 		authedCtx("u-1"),
 		map[string]*domain.UserPreference{}, // no row for u-1

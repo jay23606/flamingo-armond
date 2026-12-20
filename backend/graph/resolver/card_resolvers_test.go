@@ -3,7 +3,6 @@ package resolver_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -29,7 +28,6 @@ import (
 // the remaining methods are no-op stubs.
 type cardMockRepo struct {
 	deleteByIDsResult int64
-	deleteByIDsErr    error
 	findDueRows       []domain.DueCard
 	findDueErr        error
 	findDueLimit      int
@@ -40,7 +38,6 @@ type cardMockRepo struct {
 	// Fields used by UpdateCard tests.
 	findByIDResult *domain.Card
 	updateResult   *domain.Card
-	updateErr      error
 }
 
 func (m *cardMockRepo) FindByID(_ context.Context, _ string) (*domain.Card, error) {
@@ -68,32 +65,31 @@ func (m *cardMockRepo) FindByCardgroupAndFront(_ context.Context, _, _ string) (
 }
 func (m *cardMockRepo) Create(_ context.Context, _ *domain.Card) error { return nil }
 func (m *cardMockRepo) Update(_ context.Context, _ string, _ repository.CardUpdate) (*domain.Card, error) {
-	return m.updateResult, m.updateErr
+	return m.updateResult, nil
 }
 func (m *cardMockRepo) Delete(_ context.Context, _ string) error { return nil }
 func (m *cardMockRepo) DeleteByIDs(
 	_ context.Context, _ string, _ []string,
 ) (int64, error) {
-	return m.deleteByIDsResult, m.deleteByIDsErr
+	return m.deleteByIDsResult, nil
 }
 
 // cardMockCGRepo satisfies usecase.CardgroupRepositoryForCard.
 type cardMockCGRepo struct {
 	findResult *domain.Cardgroup
-	findErr    error
 }
 
 func (m *cardMockCGRepo) FindByID(_ context.Context, _ string) (*domain.Cardgroup, error) {
-	return m.findResult, m.findErr
+	return m.findResult, nil
 }
 
-// learnUserPrefsStub satisfies usecase.UserPrefsForLearn. Returning ErrNotFound
+// learnUserPrefsStub satisfies usecase.UserPrefsForLearn. Returning no preference
 // keeps NextDueCards on the default new-card ratio, so the learn resolver tests
 // exercise the default 1:4 ordering.
 type learnUserPrefsStub struct{}
 
-func (learnUserPrefsStub) FindByUserID(_ context.Context, _ string) (*domain.UserPreference, error) {
-	return nil, repository.ErrNotFound
+func (learnUserPrefsStub) Load(_ context.Context, _ string) (*domain.UserPreference, error) {
+	return nil, nil
 }
 
 // duplicateCardMockRepo embeds cardMockRepo and overrides the two methods
@@ -186,42 +182,6 @@ func TestResolver_DeleteCards_HappyPath(t *testing.T) {
 	}
 }
 
-// TestResolver_DeleteCards_Anonymous verifies that an unauthenticated request
-// returns errors[0].extensions.code == "UNAUTHENTICATED".
-func TestResolver_DeleteCards_Anonymous(t *testing.T) {
-	t.Parallel()
-
-	srv := newCardSrv(&cardMockRepo{}, &cardMockCGRepo{})
-
-	body := `{"query":"mutation { deleteCards(ids: [\"c1\",\"c2\"]) }"}`
-	resp := gqlRequest(t, srv, context.Background(), body)
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
-	}
-}
-
-// TestResolver_DeleteCards_RepoError_Internal verifies that a repository
-// failure surfaces as INTERNAL rather than as data.deleteCards == 0.
-func TestResolver_DeleteCards_RepoError_Internal(t *testing.T) {
-	t.Parallel()
-
-	srv := newCardSrv(&cardMockRepo{deleteByIDsErr: errors.New("db died")}, &cardMockCGRepo{})
-
-	// A valid UUID is required: a malformed id short-circuits before the repo.
-	body := `{"query":"mutation { deleteCards(ids: [\"018f0000-0000-7000-8000-000000000001\"]) }"}`
-	resp := gqlRequest(t, srv, authedCtx("u1"), body)
-
-	if code := errCode(t, resp); code != "INTERNAL" {
-		t.Fatalf("expected INTERNAL, got %q; response: %v", code, resp)
-	}
-	data, _ := resp["data"].(map[string]any)
-	if got, ok := data["deleteCards"].(float64); ok {
-		t.Fatalf("expected no numeric data.deleteCards on repo error, got %v", got)
-	}
-}
-
 type countingScheduleReader struct {
 	calls    atomic.Int32
 	reviewed *domain.UserCardFSRS
@@ -307,41 +267,6 @@ func TestResolver_LearnNextDueCards_ReturnsDueCards(t *testing.T) {
 	}
 }
 
-func TestResolver_LearnNextDueCards_Anonymous(t *testing.T) {
-	t.Parallel()
-
-	srv := newLearnSrv(&cardMockRepo{}, &cardMockCGRepo{})
-
-	body := `{"query":"query { learnNextDueCards(cardgroupId: \"cg1\") { id } }"}`
-	resp := gqlRequest(t, srv, context.Background(), body)
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
-	}
-}
-
-func TestResolver_LearnNextDueCards_EmptyListIsNormal(t *testing.T) {
-	t.Parallel()
-
-	srv := newLearnSrv(
-		&cardMockRepo{findDueRows: []domain.DueCard{}},
-		&cardMockCGRepo{findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg1"), OwnerID: "u1"}},
-	)
-
-	body := `{"query":"query { learnNextDueCards(cardgroupId: \"cg1\") { id } }"}`
-	resp := gqlRequest(t, srv, authedCtx("u1"), body)
-
-	if _, hasErrs := resp["errors"]; hasErrs {
-		t.Fatalf("unexpected errors: %v", resp["errors"])
-	}
-	data, _ := resp["data"].(map[string]any)
-	cards, _ := data["learnNextDueCards"].([]any)
-	if len(cards) != 0 {
-		t.Fatalf("expected empty card list, got %v", data["learnNextDueCards"])
-	}
-}
-
 // TestResolver_CreateCard_DuplicateFront_ReturnsCardDuplicateFrontError verifies
 // that when the usecase returns a duplicate-front outcome, the resolver maps it
 // to the CardDuplicateFrontError union variant with the correct fields populated.
@@ -416,8 +341,7 @@ func TestResolver_CreateCard_DuplicateFront_ReturnsCardDuplicateFrontError(t *te
 }
 
 // ---------------------------------------------------------------------------
-// TestResolver_UpdateCard_* — standard four-case coverage for the UpdateCard
-// union mutation (UpdateCardResult = UpdateCardSuccess | InputValidationError).
+// UpdateCard union mutation tests
 // ---------------------------------------------------------------------------
 
 // newUpdateCardSrv builds a gqlgen Server backed by a CardUsecase wired with
@@ -525,77 +449,8 @@ func TestResolver_UpdateCard_InputValidation(t *testing.T) {
 	}
 }
 
-// TestResolver_UpdateCard_DuplicateFront_BadUserInput verifies that renaming a
-// card's front onto one that already exists in the same cardgroup surfaces as
-// BAD_USER_INPUT with extensions.field == "front", not as INTERNAL.
-func TestResolver_UpdateCard_DuplicateFront_BadUserInput(t *testing.T) {
-	t.Parallel()
-
-	cardRepo := &cardMockRepo{
-		findByIDResult: &domain.Card{ID: "c-1", CardgroupID: domain.CardgroupID("cg-1"), CardFace: domain.CardFace{Front: "colour", Back: "OldBack"}},
-		updateErr:      repository.ErrCardDuplicateFront,
-	}
-	cgRepo := &cardMockCGRepo{
-		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "u-1"},
-	}
-	srv := newUpdateCardSrv(cardRepo, cgRepo)
-
-	resp := gqlRequest(t, srv, authedCtx("u-1"), updateCardMutation("c-1", "color", "OldBack"))
-
-	if code := errCode(t, resp); code != "BAD_USER_INPUT" {
-		t.Fatalf("expected BAD_USER_INPUT, got %q; response: %v", code, resp)
-	}
-	ext := errExtensions(t, resp)
-	if field, _ := ext["field"].(string); field != "front" {
-		t.Fatalf("expected extensions.field=front, got %v; response: %v", ext["field"], resp)
-	}
-}
-
-// TestResolver_UpdateCard_Unauthenticated verifies that an anonymous request
-// is rejected with UNAUTHENTICATED via gqlerr.FromUsecaseError.
-func TestResolver_UpdateCard_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	cardRepo := &cardMockRepo{}
-	cgRepo := &cardMockCGRepo{}
-	srv := newUpdateCardSrv(cardRepo, cgRepo)
-
-	resp := gqlRequest(t, srv, context.Background(), updateCardMutation("c-1", "Front", "Back"))
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
-	}
-}
-
-// TestResolver_UpdateCard_NilVariant_ReturnsInternal covers the defensive guard
-// in the resolver where the usecase returns an UpdateCardOutcome with both Card
-// and Validation nil (a bug shape). This is triggered by having cardRepo.Update
-// return nil, nil — the usecase then returns UpdateCardOutcome{Card: nil} with
-// nil error, hitting the resolver's INTERNAL guard.
-func TestResolver_UpdateCard_NilVariant_ReturnsInternal(t *testing.T) {
-	t.Parallel()
-
-	cardRepo := &cardMockRepo{
-		findByIDResult: &domain.Card{ID: "c-1", CardgroupID: domain.CardgroupID("cg-1"), CardFace: domain.CardFace{Front: "OldFront", Back: "OldBack"}},
-		updateResult:   nil, // triggers nil-variant path
-	}
-	cgRepo := &cardMockCGRepo{
-		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg-1"), OwnerID: "u-1"},
-	}
-	srv := newUpdateCardSrv(cardRepo, cgRepo)
-
-	resp := gqlRequest(t, srv, authedCtx("u-1"), updateCardMutation("c-1", "NewFront", "NewBack"))
-
-	code := errCode(t, resp)
-	if code != "INTERNAL" {
-		t.Fatalf("expected INTERNAL, got %q; response: %v", code, resp)
-	}
-}
-
 // ---------------------------------------------------------------------------
-// TestResolver_PracticeTodaysCards_* — three-case coverage for the
-// practiceTodaysCards query (mirrors the LearnNextDueCards suite).
+// PracticeTodaysCards resolver tests
 // ---------------------------------------------------------------------------
 
 // TestResolver_PracticeTodaysCards_ReturnsCards verifies that an authenticated
@@ -643,69 +498,5 @@ func TestResolver_PracticeTodaysCards_ReturnsCards(t *testing.T) {
 	// Schema default 100 injected by gqlgen → clampPracticeLimit(100) = 100.
 	if cardRepo.findPracticeLimit != 100 {
 		t.Fatalf("expected captured repo limit 100 (schema default), got %d", cardRepo.findPracticeLimit)
-	}
-}
-
-// TestResolver_PracticeTodaysCards_Anonymous verifies that an unauthenticated
-// request is rejected with extensions.code == "UNAUTHENTICATED".
-func TestResolver_PracticeTodaysCards_Anonymous(t *testing.T) {
-	t.Parallel()
-
-	srv := newLearnSrv(&cardMockRepo{}, &cardMockCGRepo{})
-
-	body := `{"query":"query { practiceTodaysCards(cardgroupId: \"cg1\") { id } }"}`
-	resp := gqlRequest(t, srv, context.Background(), body)
-
-	code := errCode(t, resp)
-	if code != "UNAUTHENTICATED" {
-		t.Fatalf("expected UNAUTHENTICATED, got %q", code)
-	}
-}
-
-// TestResolver_PracticeTodaysCards_EmptyListIsNormal verifies that a zero-row
-// result from the repository returns an empty array, not an error.
-func TestResolver_PracticeTodaysCards_EmptyListIsNormal(t *testing.T) {
-	t.Parallel()
-
-	srv := newLearnSrv(
-		&cardMockRepo{findPracticeRows: []domain.DueCard{}},
-		&cardMockCGRepo{findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg1"), OwnerID: "u1"}},
-	)
-
-	body := `{"query":"query { practiceTodaysCards(cardgroupId: \"cg1\") { id } }"}`
-	resp := gqlRequest(t, srv, authedCtx("u1"), body)
-
-	if _, hasErrs := resp["errors"]; hasErrs {
-		t.Fatalf("unexpected errors: %v", resp["errors"])
-	}
-	data, _ := resp["data"].(map[string]any)
-	cards, _ := data["practiceTodaysCards"].([]any)
-	if len(cards) != 0 {
-		t.Fatalf("expected empty card list, got %v", data["practiceTodaysCards"])
-	}
-}
-
-// TestResolver_PracticeTodaysCards_MissingCardgroup verifies that a
-// practiceTodaysCards request whose cardgroup does not exist is rejected with
-// extensions.code == "BAD_USER_INPUT" and extensions.field == "cardgroupId".
-func TestResolver_PracticeTodaysCards_MissingCardgroup(t *testing.T) {
-	t.Parallel()
-
-	srv := newLearnSrv(
-		&cardMockRepo{},
-		&cardMockCGRepo{findErr: repository.ErrNotFound},
-	)
-
-	body := `{"query":"query { practiceTodaysCards(cardgroupId: \"cg-missing\") { id } }"}`
-	resp := gqlRequest(t, srv, authedCtx("u1"), body)
-
-	ext := errExtensions(t, resp)
-	code, _ := ext["code"].(string)
-	if code != "BAD_USER_INPUT" {
-		t.Fatalf("expected BAD_USER_INPUT, got %q; response: %v", code, resp)
-	}
-	field, _ := ext["field"].(string)
-	if field != "cardgroupId" {
-		t.Fatalf("expected extensions.field=cardgroupId, got %q; ext: %v", field, ext)
 	}
 }

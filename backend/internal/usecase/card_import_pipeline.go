@@ -36,6 +36,7 @@ type cardImportResult struct {
 // public method sees the whole authorization story without following a callback
 // into shared code.
 type cardImportPipeline[R any] struct {
+	now time.Time
 	// wrap is this path's two-segment error prefix. Every eris wrap the
 	// pipeline emits extends it (": parse", ": repo", ": tx").
 	wrap string
@@ -143,7 +144,6 @@ func runCardImport[R any](ctx context.Context, payload string, p cardImportPipel
 		return cardImportResult{Errors: mappedErrs}, nil
 	}
 
-	now := time.Now().UTC()
 	rows := make([]R, 0, len(words))
 	for _, w := range words {
 		// Build from the VOs validateImportRows already parsed for this row
@@ -152,7 +152,7 @@ func runCardImport[R any](ctx context.Context, payload string, p cardImportPipel
 		// it as a typed validation error rather than letting a bad value reach
 		// the repository and the DB CHECK as an opaque constraint violation.
 		vc := voByKey[p.dedupeKey(w.Front)]
-		row, err := p.newRow(vc.front, vc.back, now)
+		row, err := p.newRow(vc.front, vc.back, p.now)
 		if err != nil {
 			return cardImportResult{}, translateCardErr(err)
 		}

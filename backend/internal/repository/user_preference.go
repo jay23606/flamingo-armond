@@ -43,7 +43,6 @@ var ErrCardgroupNotFound = errors.Join(
 // UserPreferenceRepository provides persistence operations for the
 // UserPreference aggregate.
 type UserPreferenceRepository interface {
-	FindByUserID(ctx context.Context, userID string) (*domain.UserPreference, error)
 	FindByUserIDs(ctx context.Context, userIDs []string) ([]*domain.UserPreference, error)
 	// UpsertLastViewedCardgroup records userID's last-viewed cardgroup atomically,
 	// verifying ownership in the same SQL statement. The INSERT fires only when
@@ -79,18 +78,6 @@ func NewUserPreferenceRepository(db *gorm.DB, logger *slog.Logger) UserPreferenc
 		logger = slog.Default()
 	}
 	return &userPreferenceRepo{db: db, logger: logger}
-}
-
-func (r *userPreferenceRepo) FindByUserID(ctx context.Context, userID string) (*domain.UserPreference, error) {
-	var row gormUserPreference
-	err := r.db.WithContext(ctx).Where("user_id = ?", userID).Take(&row).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrNotFound
-		}
-		return nil, eris.Wrap(err, "repository: user preference: find by user_id")
-	}
-	return toDomainUserPreference(ctx, r.logger, row), nil
 }
 
 func (r *userPreferenceRepo) FindByUserIDs(ctx context.Context, userIDs []string) ([]*domain.UserPreference, error) {
