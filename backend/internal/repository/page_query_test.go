@@ -1,0 +1,138 @@
+package repository_test
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"testing"
+
+	"github.com/rotisserie/eris"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"backend/internal/database"
+	"backend/internal/domain"
+	"backend/internal/repository"
+)
+
+func TestPageQuery_Property_WalkReturnsEveryRowOnce(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	rng := rand.New(rand.NewPCG(1670, 1))
+	cards := repository.NewCardRepository(testDB.GORM)
+	groups := repository.NewCardgroupRepository(testDB.GORM)
+	for trial := range 12 {
+		n, first := rng.IntN(21), 1+rng.IntN(6)
+		t.Run(fmt.Sprintf("trial-%d/rows-%d/first-%d", trial, n, first), func(t *testing.T) {
+			owner := insertAuthUser(t, ctx)
+			parent := insertCardgroup(t, ctx, owner)
+			wantCards := sortByID(insertCards(t, ctx, cards, parent.ID, n))
+			var cardAfter *repository.CardCursor
+			for offset := 0; ; offset += first {
+				page, total, err := cards.FindPageByCardgroup(ctx, string(parent.ID), cardAfter, first, nil)
+				require.NoError(t, err)
+				require.Equal(t, int64(n), total)
+				require.NotNil(t, page)
+				require.Len(t, page, min(first, max(0, n-offset)))
+				if len(page) == 0 {
+					break
+				}
+				for i, card := range page {
+					require.Equal(t, wantCards[offset+i].ID, card.ID)
+				}
+				cardAfter = &repository.CardCursor{ID: page[len(page)-1].ID}
+			}
+
+			search := "walk-deck"
+			decks := make([]*domain.Cardgroup, n)
+			// The trigger assigns the same updated_at to every insert in a transaction.
+			for start := 0; start < n; {
+				end := min(n, start+1+rng.IntN(5))
+				require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+					for i := start; i < end; i++ {
+						decks[i] = newCardgroup(owner, fmt.Sprintf("%s-%d", search, i))
+						if err := groups.CreateTx(ctx, tx, decks[i]); err != nil {
+							return err
+						}
+					}
+					return nil
+				}))
+				start = end
+			}
+			wantDecks := sortCardgroupsByUpdatedAt(decks)
+			var deckAfter *repository.CardgroupCursor
+			for offset := 0; ; offset += first {
+				page, total, err := groups.FindPageByOwner(ctx, owner, deckAfter, first, &search)
+				require.NoError(t, err)
+				require.Equal(t, int64(n), total)
+				require.NotNil(t, page)
+				require.Len(t, page, min(first, max(0, n-offset)))
+				if len(page) == 0 {
+					break
+				}
+				for i, deck := range page {
+					require.Equal(t, wantDecks[offset+i].ID, deck.ID)
+				}
+				last := page[len(page)-1]
+				deckAfter = &repository.CardgroupCursor{ID: string(last.ID), UpdatedAt: &last.UpdatedAt}
+			}
+		})
+	}
+}
+
+func pageQueryDB(t *testing.T, callback func(*gorm.DB)) *gorm.DB {
+	t.Helper()
+	db, err := database.Open(t.Context(), database.Config{URL: testDSN, MaxConns: 1})
+	require.NoError(t, err)
+	t.Cleanup(db.Close)
+	require.NoError(t, db.GORM.Callback().Query().Before("gorm:query").Register("test:page_query", callback))
+	return db.GORM
+}
+
+func TestPageQuery_ZeroFirst_CountsWithoutReadingRows(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	owner := insertAuthUser(t, ctx)
+	search := "count-only"
+	insertNamedCardgroups(t, ctx, owner, []string{"count-only-a", "count-only-b", "other"})
+	var counts, reads int
+	db := pageQueryDB(t, func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Dest.(*int64); ok {
+			counts++
+		} else {
+			reads++
+		}
+	})
+	page, total, err := repository.NewCardgroupRepository(db).FindPageByOwner(ctx, owner, nil, 0, &search)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), total)
+	require.NotNil(t, page)
+	require.Empty(t, page)
+	require.Equal(t, 1, counts)
+	require.Zero(t, reads)
+}
+
+func TestPageQuery_WrapMessages(t *testing.T) {
+	t.Parallel()
+	owner := insertAuthUser(t, t.Context())
+	for _, tc := range []struct {
+		stage string
+		after *repository.CardgroupCursor
+		want  string
+	}{
+		{"count", nil, "repository: cardgroup: count by owner: injected failure"},
+		{"cursor", &repository.CardgroupCursor{ID: owner}, "repository: cardgroup: build cursor where: repository: cardgroup: cursor missing updated_at column"},
+		{"find", nil, "repository: cardgroup: find page by owner: injected failure"},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			t.Parallel()
+			db := pageQueryDB(t, func(tx *gorm.DB) {
+				_, count := tx.Statement.Dest.(*int64)
+				if (count && tc.stage == "count") || (!count && tc.stage == "find") {
+					tx.AddError(eris.New("injected failure"))
+				}
+			})
+			_, _, err := repository.NewCardgroupRepository(db).FindPageByOwner(t.Context(), owner, tc.after, 1, nil)
+			require.EqualError(t, err, tc.want)
+		})
+	}
+}

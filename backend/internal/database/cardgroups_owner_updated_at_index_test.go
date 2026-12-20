@@ -110,7 +110,7 @@ func requireCardgroupsIndexDefs(t *testing.T, ctx context.Context, sqlDB *sql.DB
 // requireCardgroupsPageIsIndexOrdered asserts that an owner-scoped, cursorless
 // replica of FindPageByOwner's UPDATED_AT page, in both directions, scans the
 // composite without a Sort node. It does not run FindPageByOwner: keep the SQL
-// in cardgroupsPagePlan in sync with repository.cardgroupOrderClause.
+// in cardgroupsPagePlan in sync with repository.CardgroupPageOrder.
 func requireCardgroupsPageIsIndexOrdered(t *testing.T, ctx context.Context, sqlDB *sql.DB) {
 	t.Helper()
 	for _, dir := range []string{"DESC", "ASC"} {

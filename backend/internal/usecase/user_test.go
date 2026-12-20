@@ -291,6 +291,13 @@ func TestUserUsecase_UpdateUser(t *testing.T) {
 			wantErrField: "displayName",
 		},
 		{
+			name:         "NUL in DisplayName returns BAD_USER_INPUT",
+			ctx:          authedCtx("u1"),
+			input:        UpdateUserInput{DisplayName: "a\x00b"},
+			wantErrCode:  "BAD_USER_INPUT",
+			wantErrField: "displayName",
+		},
+		{
 			name:       "50-rune displayName with emoji passes",
 			ctx:        authedCtx("u1"),
 			input:      UpdateUserInput{DisplayName: strings.Repeat("🦩", 50)},

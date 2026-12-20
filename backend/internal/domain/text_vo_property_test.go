@@ -3,6 +3,8 @@ package domain
 import (
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 	"pgregory.net/rapid"
@@ -11,31 +13,35 @@ import (
 // requiredTextVO describes one trimmed, grapheme-bounded, required text VO:
 // parse returns the stored string or a sentinel.
 type requiredTextVO struct {
-	name              string
-	max               int
-	required, tooLong error
-	parse             func(string) (string, error)
-	extra             func(trimmed string) error // additional rule after the length checks, nil if none
+	name                                string
+	max                                 int
+	required, tooLong, invalidCharacter error
+	parse                               func(string) (string, error)
+	extra                               func(trimmed string) error // additional rule after the length checks, nil if none
 }
 
 var requiredTextVOs = []requiredTextVO{
 	{
 		name: "CardFront", max: CardTextMax, required: ErrCardFrontRequired, tooLong: ErrCardFrontTooLong,
-		parse: func(s string) (string, error) { v, err := ParseCardFront(s); return v.String(), err },
+		invalidCharacter: ErrCardFrontInvalidCharacter,
+		parse:            func(s string) (string, error) { v, err := ParseCardFront(s); return v.String(), err },
 	},
 	{
 		name: "CardBack", max: CardTextMax, required: ErrCardBackRequired, tooLong: ErrCardBackTooLong,
-		parse: func(s string) (string, error) { v, err := ParseCardBack(s); return v.String(), err },
+		invalidCharacter: ErrCardBackInvalidCharacter,
+		parse:            func(s string) (string, error) { v, err := ParseCardBack(s); return v.String(), err },
 	},
 	{
 		name: "CardgroupName", max: CardgroupNameMax, required: ErrCardgroupNameRequired, tooLong: ErrCardgroupNameTooLong,
-		parse: func(s string) (string, error) { v, err := ParseCardgroupName(s); return v.String(), err },
+		invalidCharacter: ErrCardgroupNameInvalidCharacter,
+		parse:            func(s string) (string, error) { v, err := ParseCardgroupName(s); return v.String(), err },
 	},
 	{
 		name: "DisplayName", max: DisplayNameMax, required: ErrDisplayNameRequired, tooLong: ErrDisplayNameTooLong,
-		parse: func(s string) (string, error) { v, err := ParseDisplayName(s); return string(v), err },
+		invalidCharacter: ErrDisplayNameInvalidCharacter,
+		parse:            func(s string) (string, error) { v, err := ParseDisplayName(s); return string(v), err },
 		extra: func(trimmed string) error {
-			if _, ok := reservedDisplayNames[strings.ToLower(trimmed)]; ok {
+			if _, ok := reservedDisplayNames[reservedNameKey(trimmed)]; ok {
 				return ErrDisplayNameReserved
 			}
 			return nil
@@ -43,10 +49,61 @@ var requiredTextVOs = []requiredTextVO{
 	},
 }
 
-// TestRequiredTextVO_Property_TrimAndGraphemeCap: with trimmed = TrimSpace(s) and
-// n = graphemes(trimmed), parse fails with required iff n == 0, with tooLong iff
-// n > max, otherwise (subject to extra) stores exactly trimmed; the stored value
-// is a fixed point of parse.
+// hasVisibleRune checks for a visible rune independently of isInvisibleRune
+// so a bug in the production predicate cannot also change the test oracle.
+func hasVisibleRune(s string) bool {
+	for _, r := range s {
+		if !unicode.In(r, unicode.White_Space, unicode.Cc, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestTextValues_Property_AcceptedTextIsStorable checks that all accepted
+// text is valid UTF-8 and contains no NUL.
+func TestTextValues_Property_AcceptedTextIsStorable(t *testing.T) {
+	t.Parallel()
+	rapid.Check(t, func(t *rapid.T) {
+		s := genText(12, 0).Draw(t, "text") + rapid.SampledFrom([]string{"", "\xff", "\x00"}).Draw(t, "suffix")
+		check := func(field, value string) {
+			require.True(t, utf8.ValidString(value), field)
+			require.NotContains(t, value, "\x00", field)
+		}
+		for _, vo := range requiredTextVOs {
+			if v, err := vo.parse(s); err == nil {
+				check(vo.name, v)
+			}
+		}
+		if bio, err := ParseBio(&s); err == nil {
+			check("bio", *bio.Ptr())
+		}
+		if description, err := ParseDescription(&s); err == nil {
+			check("description", *description.Ptr())
+		}
+	})
+}
+
+// TestRequiredTextVO_Property_AcceptedTextHasVisibleRune checks that every
+// accepted required value contains at least one visible rune.
+func TestRequiredTextVO_Property_AcceptedTextHasVisibleRune(t *testing.T) {
+	t.Parallel()
+	rapid.Check(t, func(t *rapid.T) {
+		s := genText(12, 0).Draw(t, "text")
+		for _, vo := range requiredTextVOs {
+			v, err := vo.parse(s)
+			if err == nil {
+				require.True(t, hasVisibleRune(v), "%s accepted %q", vo.name, s)
+			}
+		}
+	})
+}
+
+// TestRequiredTextVO_Property_TrimAndGraphemeCap checks that parsing trims
+// with strings.TrimSpace, returns invalidCharacter for invalid UTF-8 or NUL,
+// returns required if no rune is visible, then returns tooLong above max
+// graphemes. Subject to any extra rule, the stored value is exactly the
+// trimmed input and is a fixed point of parse.
 func TestRequiredTextVO_Property_TrimAndGraphemeCap(t *testing.T) {
 	t.Parallel()
 	for _, vo := range requiredTextVOs {
@@ -55,12 +112,14 @@ func TestRequiredTextVO_Property_TrimAndGraphemeCap(t *testing.T) {
 			rapid.Check(t, func(t *rapid.T) {
 				s := genText(12, vo.max).Draw(t, "s")
 				trimmed := strings.TrimSpace(s)
-				n := GraphemeCount(trimmed)
+
 				var want error
 				switch {
-				case n == 0:
+				case !utf8.ValidString(trimmed) || strings.ContainsRune(trimmed, 0):
+					want = vo.invalidCharacter
+				case !hasVisibleRune(trimmed):
 					want = vo.required
-				case n > vo.max:
+				case GraphemeCount(trimmed) > vo.max:
 					want = vo.tooLong
 				case vo.extra != nil:
 					want = vo.extra(trimmed)
@@ -98,24 +157,25 @@ func TestCardTextMatchKey_Property_ASCIICaseInvariant(t *testing.T) {
 	})
 }
 
-// TestTrinaryText_Property_BioAndDescription: nil stays unset (Ptr is nil); a non-nil input
-// stores TrimSpace(s) (whitespace-only becomes the explicit empty value) unless
-// it exceeds max graphemes; Ptr is always a fresh copy; FromPtr keeps the value
-// verbatim.
+// TestTrinaryText_Property_BioAndDescription checks that nil stays unset.
+// For non-nil input, parsing trims with strings.TrimSpace, returns invalidCharacter
+// for invalid UTF-8 or NUL, stores an explicit empty string if no rune is visible,
+// then returns tooLong above max graphemes. Otherwise it stores the trimmed input.
+// Ptr returns a fresh copy and FromPtr copies its input verbatim.
 func TestTrinaryText_Property_BioAndDescription(t *testing.T) {
 	t.Parallel()
 	type trinaryVO struct {
-		name    string
-		max     int
-		tooLong error
-		parse   func(*string) (trinaryText, error)
-		fromPtr func(*string) trinaryText
+		name                      string
+		max                       int
+		tooLong, invalidCharacter error
+		parse                     func(*string) (trinaryText, error)
+		fromPtr                   func(*string) trinaryText
 	}
 	vos := []trinaryVO{
-		{"Bio", BioMax, ErrBioTooLong,
+		{"Bio", BioMax, ErrBioTooLong, ErrBioInvalidCharacter,
 			func(p *string) (trinaryText, error) { v, err := ParseBio(p); return v.trinaryText, err },
 			func(p *string) trinaryText { return BioFromPtr(p).trinaryText }},
-		{"Description", DescriptionMax, ErrDescriptionTooLong,
+		{"Description", DescriptionMax, ErrDescriptionTooLong, ErrDescriptionInvalidCharacter,
 			func(p *string) (trinaryText, error) { v, err := ParseDescription(p); return v.trinaryText, err },
 			func(p *string) trinaryText { return DescriptionFromPtr(p).trinaryText }},
 	}
@@ -136,7 +196,13 @@ func TestTrinaryText_Property_BioAndDescription(t *testing.T) {
 					return
 				}
 				trimmed := strings.TrimSpace(*in)
-				if GraphemeCount(trimmed) > vo.max {
+				switch {
+				case !utf8.ValidString(trimmed) || strings.ContainsRune(trimmed, 0):
+					require.ErrorIs(t, err, vo.invalidCharacter)
+					return
+				case !hasVisibleRune(trimmed):
+					trimmed = ""
+				case GraphemeCount(trimmed) > vo.max:
 					require.ErrorIs(t, err, vo.tooLong, "input %q", *in)
 					return
 				}

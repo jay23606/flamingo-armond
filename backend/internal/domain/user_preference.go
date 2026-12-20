@@ -4,7 +4,7 @@ package domain
 // there is no stored row. A zero NewCardRatio or LearnDisplayMode is unset.
 type UserPreference struct {
 	UserID                UserID
-	LastViewedCardgroupID *string
+	LastViewedCardgroupID *CardgroupID
 	LearnDisplayMode      LearnDisplayMode
 	NewCardRatio          NewCardRatio
 }
