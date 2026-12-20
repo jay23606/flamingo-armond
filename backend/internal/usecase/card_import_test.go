@@ -8,7 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"backend/internal/domain"
@@ -291,6 +293,26 @@ func TestCardImportUsecase_ValidateParserFailure(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+func TestCardImportUsecase_StampsClockInstant(t *testing.T) {
+	t.Parallel()
+	repo := &mockDictCardRepo{inserted: 2}
+	tx, _ := dictTxRunner()
+	uc := NewCardImportUsecaseWithTx(ownedCardImportCardgroupRepo("user-1"), repo, tx)
+	now := time.Date(2024, 1, 2, 3, 4, 5, 0, time.FixedZone("UTC+9", 9*60*60))
+	uc.clock = fixedClock{now: now}
+
+	out, err := uc.Import(authedCtx("user-1"), ImportCardsInput{
+		CardgroupID: "cg-target",
+		Payload:     buildPayload(t, [][2]string{{"apple", uniqueBack(1)}, {"banana", uniqueBack(2)}}),
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), out.Inserted)
+	require.Len(t, repo.captured, 2)
+	for _, card := range repo.captured {
+		require.Equal(t, now.UTC(), card.CreatedAt)
+	}
+}
 
 // TestCardImportUsecase_OwnerAllInserts covers the happy path where every row
 // in the payload is brand new for the target cardgroup. Inserted should equal

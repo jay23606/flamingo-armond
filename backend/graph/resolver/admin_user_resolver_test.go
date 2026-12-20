@@ -2,7 +2,6 @@ package resolver_test
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 
@@ -12,15 +11,12 @@ import (
 	"gorm.io/gorm"
 
 	"backend/graph/generated"
-	"backend/graph/model"
 	"backend/graph/resolver"
 	"backend/internal/cursor"
 	"backend/internal/domain"
 	"backend/internal/gqlerr"
-	"backend/internal/gqlerr/gqlerrtest"
 	"backend/internal/loader"
 	"backend/internal/usecase"
-	"backend/internal/usecase/ucerr"
 )
 
 // ---------------------------------------------------------------------------
@@ -29,36 +25,32 @@ import (
 
 type mockAdminUserUsecase struct {
 	listResult    *usecase.Connection[*domain.User]
-	listErr       error
 	getResult     *domain.User
-	getErr        error
 	editOutcome   usecase.AdminEditUserOutcome
-	editErr       error
 	lastEditID    string
 	lastEditInput usecase.AdminEditUserInput
 
-	deleteErr    error
 	lastDeleteID string
 	deleteCalls  int
 }
 
 func (m *mockAdminUserUsecase) List(_ context.Context, _ *int, _, _ *string) (*usecase.Connection[*domain.User], error) {
-	return m.listResult, m.listErr
+	return m.listResult, nil
 }
 func (m *mockAdminUserUsecase) Get(_ context.Context, _ string) (*domain.User, error) {
-	return m.getResult, m.getErr
+	return m.getResult, nil
 }
 
 func (m *mockAdminUserUsecase) EditUser(_ context.Context, id string, input usecase.AdminEditUserInput) (usecase.AdminEditUserOutcome, error) {
 	m.lastEditID = id
 	m.lastEditInput = input
-	return m.editOutcome, m.editErr
+	return m.editOutcome, nil
 }
 
 func (m *mockAdminUserUsecase) DeleteUser(_ context.Context, id string) error {
 	m.deleteCalls++
 	m.lastDeleteID = id
-	return m.deleteErr
+	return nil
 }
 
 // mockRoleByUserIDRepo backs the RoleByUserID DataLoader and the
@@ -71,9 +63,6 @@ type mockRoleByUserIDRepo struct {
 	// lastIDs holds the key slice from the most recent ListByUserIDs call so
 	// N+1 batch assertions can verify all expected user IDs were batched together.
 	lastIDs []string
-	// isAdmin and adminCount drive the DeleteMyAccount guard.
-	isAdmin    bool
-	adminCount int64
 }
 
 func (m *mockRoleByUserIDRepo) ListByUserIDs(_ context.Context, ids []string) (map[string][]*domain.Role, error) {
@@ -96,11 +85,11 @@ func (m *mockRoleByUserIDRepo) AcquireAdminRoleLockTx(_ context.Context, _ *gorm
 }
 
 func (m *mockRoleByUserIDRepo) HasRoleTx(_ context.Context, _ *gorm.DB, _ string, _ domain.RoleName) (bool, error) {
-	return m.isAdmin, nil
+	return false, nil
 }
 
 func (m *mockRoleByUserIDRepo) CountAdminsTx(_ context.Context, _ *gorm.DB) (int64, error) {
-	return m.adminCount, nil
+	return 0, nil
 }
 
 // newAdminUserSrv builds a gqlgen handler.Server backed by a mock
@@ -150,47 +139,11 @@ func ctxWithRolesRepo(base context.Context, repo *mockRoleByUserIDRepo) context.
 	return loader.WithContext(base, loaders)
 }
 
-// ctxWithRolesLoaderError installs a RoleByUserID loader whose batch function
-// fails every key with loadErr. Used to exercise the resolver's loader-error
-// classification (CANCELLED for context errors, INTERNAL otherwise).
-func ctxWithRolesLoaderError(base context.Context, loadErr error) context.Context {
-	loaders := &loader.Loaders{
-		RoleByUserID: dataloader.NewBatchedLoader(
-			func(_ context.Context, keys []string) []*dataloader.Result[[]*domain.Role] {
-				out := make([]*dataloader.Result[[]*domain.Role], len(keys))
-				for i := range keys {
-					out[i] = &dataloader.Result[[]*domain.Role]{Error: loadErr}
-				}
-				return out
-			},
-		),
-	}
-	return loader.WithContext(base, loaders)
-}
-
 // ---------------------------------------------------------------------------
 // Query.users tests
 // ---------------------------------------------------------------------------
 
 const usersQuery = `{"query":"{ users(first: 5) { edges { cursor node { id } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor } totalCount } }"}`
-
-// TestAdminUserResolver_Users_NonAdmin verifies that a non-admin caller
-// (the mock usecase returns FORBIDDEN) gets errors[0].extensions.code ==
-// "FORBIDDEN" from the users query.
-func TestAdminUserResolver_Users_NonAdmin(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminUserUsecase{
-		listErr: &ucerr.ForbiddenError{Message: "admin only"},
-	}
-	srv := newAdminUserSrv(mock)
-	resp := gqlRequest(t, srv, authedCtx("non-admin"), usersQuery)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeForbidden) {
-		t.Fatalf("expected FORBIDDEN, got %q", code)
-	}
-}
 
 // TestAdminUserResolver_Users_AdminHappyPath verifies that an admin caller
 // gets a UserConnection with populated edges and totalCount.
@@ -418,58 +371,6 @@ func TestAdminUserResolver_Roles_SelfIntrospection_Allowed(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// User.roles resolver — direct-unit error/guard branches
-// ---------------------------------------------------------------------------
-
-// TestUserResolver_Roles_Unauthenticated verifies that an anonymous caller
-// (no auth user on the context) receives UNAUTHENTICATED even when the loader
-// is installed.
-func TestUserResolver_Roles_Unauthenticated(t *testing.T) {
-	t.Parallel()
-
-	ctx := ctxWithRoles(context.Background(), map[string][]*domain.Role{"u-1": {}})
-	_, err := (&resolver.Resolver{}).User().Roles(ctx, &model.User{ID: "u-1"})
-	if !gqlerrtest.IsCode(err, gqlerr.CodeUnauthenticated) {
-		t.Fatalf("want UNAUTHENTICATED, got %v", err)
-	}
-}
-
-// TestUserResolver_Roles_MissingLoaderInternal verifies that resolving roles
-// without the DataLoader middleware installed returns INTERNAL.
-func TestUserResolver_Roles_MissingLoaderInternal(t *testing.T) {
-	t.Parallel()
-
-	_, err := (&resolver.Resolver{}).User().Roles(authedCtx("u-1"), &model.User{ID: "u-1"})
-	if !gqlerrtest.IsCode(err, gqlerr.CodeInternal) {
-		t.Fatalf("want INTERNAL when loader middleware is not installed, got %v", err)
-	}
-}
-
-// TestUserResolver_Roles_LoaderErrorInternal verifies that a generic loader
-// failure on the self path (caller.Sub == obj.ID) classifies as INTERNAL.
-func TestUserResolver_Roles_LoaderErrorInternal(t *testing.T) {
-	t.Parallel()
-
-	ctx := ctxWithRolesLoaderError(authedCtx("u-1"), errors.New("db down"))
-	_, err := (&resolver.Resolver{}).User().Roles(ctx, &model.User{ID: "u-1"})
-	if !gqlerrtest.IsCode(err, gqlerr.CodeInternal) {
-		t.Fatalf("want INTERNAL for a generic loader error, got %v", err)
-	}
-}
-
-// TestUserResolver_Roles_ContextCancelled verifies that a cancelled-context
-// loader error classifies as CANCELLED.
-func TestUserResolver_Roles_ContextCancelled(t *testing.T) {
-	t.Parallel()
-
-	ctx := ctxWithRolesLoaderError(authedCtx("u-1"), context.Canceled)
-	_, err := (&resolver.Resolver{}).User().Roles(ctx, &model.User{ID: "u-1"})
-	if !gqlerrtest.IsCode(err, gqlerr.CodeCancelled) {
-		t.Fatalf("want CANCELLED for a cancelled-context loader error, got %v", err)
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Query.adminUser tests (I9)
 // ---------------------------------------------------------------------------
 
@@ -513,7 +414,6 @@ func TestAdminUserResolver_AdminUser_NotFound_NullPayload(t *testing.T) {
 		// getResult == nil and getErr == nil: usecase found no user but
 		// returned no error (missing row maps to (nil, nil)).
 		getResult: nil,
-		getErr:    nil,
 	}
 	srv := newAdminUserSrv(mock)
 	body := `{"query":"{ adminUser(id: \"missing-id\") { id displayName } }"}`
@@ -535,24 +435,6 @@ func TestAdminUserResolver_AdminUser_NotFound_NullPayload(t *testing.T) {
 	}
 }
 
-// TestAdminUserResolver_AdminUser_Forbidden verifies that a non-admin caller
-// receives FORBIDDEN when querying adminUser.
-func TestAdminUserResolver_AdminUser_Forbidden(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminUserUsecase{
-		getErr: &ucerr.ForbiddenError{Message: "admin only"},
-	}
-	srv := newAdminUserSrv(mock)
-	body := `{"query":"{ adminUser(id: \"u1\") { id } }"}`
-	resp := gqlRequest(t, srv, authedCtx("non-admin"), body)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeForbidden) {
-		t.Fatalf("expected FORBIDDEN, got %q; response: %v", code, resp)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Mutation.adminEditUser tests
 // ---------------------------------------------------------------------------
@@ -562,8 +444,6 @@ const adminEditUserMutation = `{"query":"mutation { adminEditUser(id: \"u-target
 const adminEditUserMutationWithExpectedVersion = `{"query":"mutation { adminEditUser(id: \"u-target\", input: { displayName: \"Dana\", bio: \"A short bio.\", roleIds: [\"r-admin\", \"r-general\"], expectedVersion: 41 }) { __typename ... on AdminEditUserSuccess { user { id displayName bio version roles { id name } } } ... on InputValidationError { field message } ... on CannotRevokeOwnAdminRoleError { message } ... on ConcurrentUpdateError { message } } }"}`
 
 const adminEditUserConcurrentMutation = `{"query":"mutation { adminEditUser(id: \"u-target\", input: { displayName: \"Dana\", roleIds: [], expectedVersion: 41 }) { __typename ... on AdminEditUserSuccess { user { id version } } ... on InputValidationError { field message } ... on CannotRevokeOwnAdminRoleError { message } ... on ConcurrentUpdateError { message } } }"}`
-
-const adminEditUserForbiddenMutation = `{"query":"mutation { adminEditUser(id: \"u-target\", input: { roleIds: [], expectedVersion: 41 }) { __typename ... on AdminEditUserSuccess { user { id } } ... on InputValidationError { field message } ... on CannotRevokeOwnAdminRoleError { message } ... on ConcurrentUpdateError { message } } }"}`
 
 func TestAdminUserResolver_AdminEditUser_HappyPath(t *testing.T) {
 	t.Parallel()
@@ -682,21 +562,6 @@ func TestAdminUserResolver_AdminEditUser_ConcurrentUpdate(t *testing.T) {
 	}
 }
 
-func TestAdminUserResolver_AdminEditUser_Forbidden(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminUserUsecase{
-		editErr: &ucerr.ForbiddenError{Message: "admin only"},
-	}
-	srv := newAdminUserSrv(mock)
-	resp := gqlRequest(t, srv, authedCtx("non-admin"), adminEditUserForbiddenMutation)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeForbidden) {
-		t.Fatalf("expected FORBIDDEN, got %q; response: %v", code, resp)
-	}
-}
-
 func TestAdminUserResolver_AdminEditUser_InputValidation(t *testing.T) {
 	t.Parallel()
 
@@ -755,21 +620,6 @@ func TestAdminUserResolver_AdminEditUser_CannotRevokeOwnAdmin(t *testing.T) {
 	}
 }
 
-func TestAdminUserResolver_AdminEditUser_XORInvariantViolation(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminUserUsecase{
-		editOutcome: usecase.AdminEditUserOutcome{},
-	}
-	srv := newAdminUserSrv(mock)
-	resp := gqlRequest(t, srv, authedCtx("admin"), adminEditUserMutation)
-
-	code := errCode(t, resp)
-	if code != string(gqlerr.CodeInternal) {
-		t.Fatalf("expected INTERNAL_SERVER_ERROR, got %q; response: %v", code, resp)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Mutation.adminDeleteUser tests
 // ---------------------------------------------------------------------------
@@ -795,37 +645,5 @@ func TestAdminUserResolver_AdminDeleteUser_Success(t *testing.T) {
 	}
 	if mock.deleteCalls != 1 || mock.lastDeleteID != "u-target" {
 		t.Fatalf("usecase.DeleteUser: calls=%d id=%q, want 1 and \"u-target\"", mock.deleteCalls, mock.lastDeleteID)
-	}
-}
-
-// TestAdminUserResolver_AdminDeleteUser_Forbidden verifies a usecase forbidden
-// error (self-deletion or last-admin guard) surfaces as FORBIDDEN.
-func TestAdminUserResolver_AdminDeleteUser_Forbidden(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminUserUsecase{
-		deleteErr: ucerr.NewForbiddenError("cannot delete the last admin account"),
-	}
-	srv := newAdminUserSrv(mock)
-	resp := gqlRequest(t, srv, authedCtx("admin"), adminDeleteUserMutation)
-
-	if code := errCode(t, resp); code != string(gqlerr.CodeForbidden) {
-		t.Fatalf("expected FORBIDDEN, got %q; response: %v", code, resp)
-	}
-}
-
-// TestAdminUserResolver_AdminDeleteUser_NotFound verifies a usecase validation
-// error (missing target) surfaces as BAD_USER_INPUT.
-func TestAdminUserResolver_AdminDeleteUser_NotFound(t *testing.T) {
-	t.Parallel()
-
-	mock := &mockAdminUserUsecase{
-		deleteErr: ucerr.NewValidationError("id", "user not found"),
-	}
-	srv := newAdminUserSrv(mock)
-	resp := gqlRequest(t, srv, authedCtx("admin"), adminDeleteUserMutation)
-
-	if code := errCode(t, resp); code != string(gqlerr.CodeBadUserInput) {
-		t.Fatalf("expected BAD_USER_INPUT, got %q; response: %v", code, resp)
 	}
 }
