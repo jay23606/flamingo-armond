@@ -10,212 +10,65 @@ import (
 	"backend/internal/domain"
 )
 
-// TestTranslateCardErr pins the nil guard that keeps translateCardErr consistent
-// with its siblings: without it a nil error falls to the default arm and is
-// wrapped as an "unexpected domain error", turning a success into an INTERNAL
-// failure. The sentinel and unexpected-error arms are covered alongside it so
-// the guard cannot be added by short-circuiting the whole switch.
-func TestTranslateCardErr(t *testing.T) {
+func TestTranslateFieldErrors(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name      string
+		translate func(error) error
 		input     error
 		wantField string
 		wantMsg   string
-		wantChain string
 	}{
-		{
-			name:  "nil passes through",
-			input: nil,
-		},
-		{
-			name:      "front required sentinel",
-			input:     domain.ErrCardFrontRequired,
-			wantField: "front",
-			wantMsg:   "front is required",
-		},
-		{
-			name:      "back too-long sentinel",
-			input:     domain.ErrCardBackTooLong,
-			wantField: "back",
-			wantMsg:   fmt.Sprintf("back must be at most %d characters", domain.CardTextMax),
-		},
-		{
-			name:      "unexpected error wraps as internal",
-			input:     errors.New("surprise"),
-			wantChain: "usecase: translate card err: unexpected domain error",
-		},
+		{translateBioErr, domain.ErrBioTooLong, "bio", fmt.Sprintf("bio must be at most %d characters", domain.BioMax)},
+		{translateBioErr, domain.ErrBioInvalidCharacter, "bio", "bio contains a character that cannot be saved"},
+		{translateCardErr, domain.ErrCardFrontRequired, "front", "front is required"},
+		{translateCardErr, domain.ErrCardFrontInvalidCharacter, "front", "front contains a character that cannot be saved"},
+		{translateCardErr, domain.ErrCardFrontTooLong, "front", fmt.Sprintf("front must be at most %d characters", domain.CardTextMax)},
+		{translateCardErr, domain.ErrCardBackRequired, "back", "back is required"},
+		{translateCardErr, domain.ErrCardBackInvalidCharacter, "back", "back contains a character that cannot be saved"},
+		{translateCardErr, domain.ErrCardBackTooLong, "back", fmt.Sprintf("back must be at most %d characters", domain.CardTextMax)},
+		{translateCardgroupNameErr, domain.ErrCardgroupNameRequired, "name", "name is required"},
+		{translateCardgroupNameErr, domain.ErrCardgroupNameInvalidCharacter, "name", "name contains a character that cannot be saved"},
+		{translateCardgroupNameErr, domain.ErrCardgroupNameTooLong, "name", fmt.Sprintf("name must be at most %d characters", domain.CardgroupNameMax)},
+		{translateDescriptionErr, domain.ErrDescriptionTooLong, "description", fmt.Sprintf("description must be at most %d characters", domain.DescriptionMax)},
+		{translateDescriptionErr, domain.ErrDescriptionInvalidCharacter, "description", "description contains a character that cannot be saved"},
+		{translateDisplayNameErr, domain.ErrDisplayNameRequired, "displayName", "displayName is required"},
+		{translateDisplayNameErr, domain.ErrDisplayNameInvalidCharacter, "displayName", "displayName contains a character that cannot be saved"},
+		{translateDisplayNameErr, domain.ErrDisplayNameTooLong, "displayName", fmt.Sprintf("displayName must be at most %d characters", domain.DisplayNameMax)},
+		{translateDisplayNameErr, domain.ErrDisplayNameReserved, "displayName", "displayName is reserved"},
+		{translateRoleNameErr, domain.ErrRoleNameRequired, "name", "name is required"},
+		{translateRoleNameErr, domain.ErrRoleNameTooLong, "name", fmt.Sprintf("name must be at most %d characters", domain.RoleNameMax)},
+		{translateRoleNameErr, domain.ErrRoleNameInvalid, "name", "name must contain only lowercase letters, digits, '_' or '-'"},
 	}
 
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.input.Error(), func(t *testing.T) {
 			t.Parallel()
-
-			err := translateCardErr(tc.input)
-
-			switch {
-			case tc.input == nil:
-				require.NoError(t, err, "a nil error must not be wrapped as an unexpected domain error")
-			case tc.wantChain != "":
-				assertInternalChain(t, err, tc.wantChain)
-			default:
-				require.Error(t, err)
-				assertValidationError(t, err, tc.wantField, tc.wantMsg)
-			}
+			assertValidationError(t, tc.translate(tc.input), tc.wantField, tc.wantMsg)
 		})
 	}
-}
 
-// TestTranslateBioErr and TestTranslateDescriptionErr pin the thin wrappers over
-// the shared translateTrinaryTextErr body: nil passes through, the too-long
-// sentinel maps to a field-scoped ValidationError with the exact message, and any
-// other error wraps into the field-specific internal chain.
-func TestTranslateBioErr(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name      string
-		input     error
-		wantField string
-		wantMsg   string
-		wantChain string
+	translators := []struct {
+		translate func(error) error
+		stage     string
 	}{
-		{
-			name:  "nil passes through",
-			input: nil,
-		},
-		{
-			name:      "too-long sentinel",
-			input:     domain.ErrBioTooLong,
-			wantField: "bio",
-			wantMsg:   fmt.Sprintf("bio must be at most %d characters", domain.BioMax),
-		},
-		{
-			name:      "unexpected error wraps as internal",
-			input:     errors.New("surprise"),
-			wantChain: "usecase: translate bio error",
-		},
+		{translateBioErr, "usecase: translate bio error"},
+		{translateCardErr, "usecase: translate card err: unexpected domain error"},
+		{translateCardgroupNameErr, "usecase: translate cardgroup name error"},
+		{translateDescriptionErr, "usecase: translate description error"},
+		{translateDisplayNameErr, "usecase: translate display name error"},
+		{translateRoleNameErr, "usecase: translate role name error"},
 	}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, tc := range translators {
+		t.Run(tc.stage, func(t *testing.T) {
 			t.Parallel()
+			// Successful domain validation must remain successful at the usecase boundary.
+			require.NoError(t, tc.translate(nil))
 
-			err := translateBioErr(tc.input)
-
-			switch {
-			case tc.input == nil:
-				require.NoError(t, err)
-			case tc.wantChain != "":
-				assertInternalChain(t, err, tc.wantChain)
-			default:
-				require.Error(t, err)
-				assertValidationError(t, err, tc.wantField, tc.wantMsg)
-			}
-		})
-	}
-}
-
-func TestTranslateDescriptionErr(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name      string
-		input     error
-		wantField string
-		wantMsg   string
-		wantChain string
-	}{
-		{
-			name:  "nil passes through",
-			input: nil,
-		},
-		{
-			name:      "too-long sentinel",
-			input:     domain.ErrDescriptionTooLong,
-			wantField: "description",
-			wantMsg:   fmt.Sprintf("description must be at most %d characters", domain.DescriptionMax),
-		},
-		{
-			name:      "unexpected error wraps as internal",
-			input:     errors.New("surprise"),
-			wantChain: "usecase: translate description error",
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := translateDescriptionErr(tc.input)
-
-			switch {
-			case tc.input == nil:
-				require.NoError(t, err)
-			case tc.wantChain != "":
-				assertInternalChain(t, err, tc.wantChain)
-			default:
-				require.Error(t, err)
-				assertValidationError(t, err, tc.wantField, tc.wantMsg)
-			}
-		})
-	}
-}
-
-func TestTranslateDisplayNameErr(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name      string
-		input     error
-		wantField string // non-empty when a ValidationError is expected
-		wantMsg   string // exact message when a ValidationError is expected
-		wantChain string // non-empty when an internal-chain wrap is expected
-	}{
-		{
-			name:  "nil passes through",
-			input: nil,
-		},
-		{
-			name:      "required sentinel",
-			input:     domain.ErrDisplayNameRequired,
-			wantField: "displayName",
-			wantMsg:   "displayName is required",
-		},
-		{
-			name:      "too-long sentinel",
-			input:     domain.ErrDisplayNameTooLong,
-			wantField: "displayName",
-		},
-		{
-			name:      "reserved sentinel",
-			input:     domain.ErrDisplayNameReserved,
-			wantField: "displayName",
-			wantMsg:   "displayName is reserved",
-		},
-		{
-			name:      "unexpected error wraps as internal",
-			input:     errors.New("surprise"),
-			wantChain: "usecase: translate display name error",
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := translateDisplayNameErr(tc.input)
-
-			switch {
-			case tc.input == nil:
-				require.NoError(t, err)
-			case tc.wantChain != "":
-				assertInternalChain(t, err, tc.wantChain)
-			default:
-				require.Error(t, err)
-				assertValidationError(t, err, tc.wantField, tc.wantMsg)
-			}
+			err := tc.translate(errors.New("surprise"))
+			assertInternalChain(t, err, tc.stage)
+			require.EqualError(t, err, tc.stage+": surprise")
 		})
 	}
 }

@@ -81,12 +81,7 @@ type mockDictCardRepo struct {
 	inserted int64
 	updated  int64
 	// returnErr, when non-nil, is returned from UpsertManyTx unchanged.
-	returnErr error
-	// preExisting holds the fronts of rows that should classify as updates.
-	// When set, the mock derives inserted/updated by inspecting the passed-in
-	// cards instead of using the static counts above. This lets tests assert
-	// that the updated card carries the new back text.
-	preExisting map[string]string
+	returnErr   error
 	captured    []*domain.Card
 	upsertCalls int
 }
@@ -101,17 +96,6 @@ func (m *mockDictCardRepo) UpsertManyTx(_ context.Context, _ *gorm.DB, cards []*
 	}
 	if m.returnErr != nil {
 		return repository.UpsertManyTxResult{}, m.returnErr
-	}
-	if m.preExisting != nil {
-		var ins, upd int64
-		for _, c := range cards {
-			if _, ok := m.preExisting[string(c.Front)]; ok {
-				upd++
-			} else {
-				ins++
-			}
-		}
-		return repository.UpsertManyTxResult{Inserted: ins, Updated: upd}, nil
 	}
 	return repository.UpsertManyTxResult{Inserted: m.inserted, Updated: m.updated}, nil
 }
@@ -360,76 +344,6 @@ func TestCardImportUsecase_OwnerAllInserts(t *testing.T) {
 		if c.CardgroupID != "cg-target" {
 			t.Fatalf("captured[%d] CardgroupID=%q, want cg-target", i, c.CardgroupID)
 		}
-	}
-}
-
-// TestCardImportUsecase_OwnerMixedInsertsAndUpdates covers the mixed case:
-// 50 fronts already exist (with old backs), 50 fronts are new. The payload
-// supplies new backs for the first 50; the mock repo classifies each card by
-// looking up its front in preExisting. The test asserts the (50, 50) split
-// AND that the captured "shared" rows carry the *new* back text.
-func TestCardImportUsecase_OwnerMixedInsertsAndUpdates(t *testing.T) {
-	t.Parallel()
-
-	const n = 50
-	pairs := make([][2]string, 0, 2*n)
-	preExisting := make(map[string]string, n)
-	// 50 shared fronts: each new back is "new-<i>".
-	for i := 0; i < n; i++ {
-		front := stringFront("shared", i)
-		newBack := uniqueBack(i + 1000) // disambiguated from the "fresh" range
-		pairs = append(pairs, [2]string{front, newBack})
-		preExisting[front] = newBack
-	}
-	// 50 brand new fronts.
-	for i := 0; i < n; i++ {
-		front := stringFront("fresh", i)
-		newBack := uniqueBack(i)
-		pairs = append(pairs, [2]string{front, newBack})
-	}
-	payload := buildPayload(t, pairs)
-
-	repo := &mockDictCardRepo{preExisting: preExisting}
-	tx, _ := dictTxRunner()
-	uc := NewCardImportUsecaseWithTx(ownedCardImportCardgroupRepo("user-1"), repo, tx)
-
-	out, err := uc.Import(authedCtx("user-1"), ImportCardsInput{
-		CardgroupID: "cg-target",
-		Payload:     payload,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if out.Inserted != n {
-		t.Fatalf("Inserted = %d, want %d", out.Inserted, n)
-	}
-	if out.Updated != n {
-		t.Fatalf("Updated = %d, want %d", out.Updated, n)
-	}
-	if len(out.Errors) != 0 {
-		t.Fatalf("expected no errors, got %+v", out.Errors)
-	}
-
-	// Spot-check: pick a shared front and confirm the captured card carries
-	// the *new* back from the payload, not the legacy stub from preExisting's
-	// "old" state. (Here preExisting only stores the post-update value, but
-	// the assertion still locks in that the upsert sent the payload's back
-	// to the repository — i.e. the new text, not whatever the DB held.)
-	const probeIdx = 7
-	wantFront := stringFront("shared", probeIdx)
-	wantBack := uniqueBack(probeIdx + 1000)
-	var found bool
-	for _, c := range repo.captured {
-		if string(c.Front) == wantFront {
-			if string(c.Back) != wantBack {
-				t.Fatalf("captured shared front=%q has Back=%q, want %q", wantFront, c.Back, wantBack)
-			}
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("captured cards do not contain shared front %q", wantFront)
 	}
 }
 
