@@ -1,8 +1,5 @@
 package repository
 
-// White-box tests for toDomainUserPreference, covering stored preference
-// mapping, defaults and warnings without a live DB.
-
 import (
 	"bytes"
 	"context"
@@ -15,11 +12,6 @@ import (
 	"backend/internal/domain"
 )
 
-// TestToDomainUserPreference_LearnDisplayMode verifies that toDomainUserPreference
-// maps a stored learn_display_mode string to the correct domain constant, and that
-// an empty or unknown column value leaves the mode unset so that
-// EffectiveLearnDisplayMode returns DefaultLearnDisplayMode.
-// No live DB required — only the mapping function is exercised.
 func TestToDomainUserPreference_LearnDisplayMode(t *testing.T) {
 	t.Parallel()
 	discard := slog.New(slog.DiscardHandler)
@@ -35,10 +27,7 @@ func TestToDomainUserPreference_LearnDisplayMode(t *testing.T) {
 	require.Equal(t, domain.DefaultLearnDisplayMode, gotEmpty.EffectiveLearnDisplayMode())
 }
 
-// TestToDomainUserPreference_NewCardRatioAboveCapStaysUnset pins the
-// read-path normalization of ratios above the 80% cap. Such ratios could pass
-// the previous loose CHECK but ParseNewCardRatio rejects them, so the mapper
-// leaves the ratio unset. Accepted stored ratios remain unchanged.
+// Stored ratios can exceed the 80% cap if the database CHECK is too permissive.
 func TestToDomainUserPreference_NewCardRatioAboveCapStaysUnset(t *testing.T) {
 	t.Parallel()
 
@@ -87,11 +76,7 @@ func TestToDomainUserPreference_UnsetDisplayModeLogsNothing(t *testing.T) {
 	require.Equal(t, domain.DefaultLearnDisplayMode, got.EffectiveLearnDisplayMode())
 }
 
-// TestToDomainUserPreference_NewCardRatioNonDivisibleDenominator
-// pins the read-path behavior for the divisibility rule: a legacy row storing 3/7
-// could pass the previous loose column CHECK but is rejected by
-// domain.ParseNewCardRatio, so toDomainUserPreference leaves the ratio unset
-// and EffectiveNewCardRatio returns DefaultNewCardRatio.
+// A permissive database CHECK can admit 3/7 despite the divisibility rule.
 func TestToDomainUserPreference_NewCardRatioNonDivisibleDenominator(t *testing.T) {
 	t.Parallel()
 	got := toDomainUserPreference(context.Background(), slog.New(slog.DiscardHandler), gormUserPreference{UserID: "u1", NewCardRatioNum: 3, NewCardRatioDen: 7})
@@ -99,9 +84,6 @@ func TestToDomainUserPreference_NewCardRatioNonDivisibleDenominator(t *testing.T
 	require.Equal(t, domain.DefaultNewCardRatio, got.EffectiveNewCardRatio())
 }
 
-// TestToDomainUserPreference_RejectedRatioLogsWarn pins the read-path WARN: a
-// stored ratio the value object rejects stays unset and resolves to DefaultNewCardRatio,
-// but the offending pair now appears in the log instead of vanishing silently.
 func TestToDomainUserPreference_RejectedRatioLogsWarn(t *testing.T) {
 	t.Parallel()
 
@@ -133,8 +115,6 @@ func TestToDomainUserPreference_RejectedRatioLogsWarn(t *testing.T) {
 	}
 }
 
-// TestToDomainUserPreference_AcceptedRatioLogsNothing is the negative half: a
-// ratio the value object accepts must not produce a log line at all.
 func TestToDomainUserPreference_AcceptedRatioLogsNothing(t *testing.T) {
 	t.Parallel()
 
@@ -155,8 +135,7 @@ func TestToDomainUserPreference_AcceptedRatioLogsNothing(t *testing.T) {
 	}
 }
 
-// TestToDomainUserPreference_UnsetRatioLogsNothing protects the legacy zero
-// sentinel from generating a WARN on every read of a row without a set ratio.
+// Warning on the zero sentinel would produce noise on every read of an unset ratio.
 func TestToDomainUserPreference_UnsetRatioLogsNothing(t *testing.T) {
 	t.Parallel()
 
