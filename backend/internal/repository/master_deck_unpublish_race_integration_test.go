@@ -73,7 +73,7 @@ func TestMergeMaster_Integration_UnpublishCommitsBeforeTxBody_NoCardsImported(t 
 	}
 	done := make(chan mergeResult, 1)
 	go func() {
-		out, mergeErr := uc.MergeMaster(authedCtx, masterID, string(destID))
+		out, mergeErr := uc.MergeMaster(authedCtx, masterID, destID)
 		done <- mergeResult{out: out, err: mergeErr}
 	}()
 
