@@ -10,8 +10,6 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/rotisserie/eris"
-
 	"backend/internal/auth"
 	"backend/internal/domain"
 	"backend/internal/repository"
@@ -215,7 +213,7 @@ func (u *masterCatalogUsecase) listMasterCatalogCore(
 	}, func(want int) ([]*MasterCatalogItem, int64, error) {
 		rows, t, e := fetch(ctx, after, want, search)
 		if e != nil {
-			return nil, 0, eris.Wrap(e, opPrefix)
+			return nil, 0, wrapInfraErr(e, opPrefix)
 		}
 		out := make([]*MasterCatalogItem, len(rows))
 		for i, r := range rows {

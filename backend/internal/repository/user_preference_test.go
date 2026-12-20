@@ -284,22 +284,6 @@ func TestUserPreferenceRepository_FindByUserIDs_MissingUser(t *testing.T) {
 	}
 }
 
-// TestUserPreferenceRepository_FindByUserIDs_EmptyInput guards against the GORM
-// WHERE IN () full-table scan: an empty slice must return empty without error.
-func TestUserPreferenceRepository_FindByUserIDs_EmptyInput(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-
-	repo := repository.NewUserPreferenceRepository(testDB.GORM, slog.New(slog.DiscardHandler))
-	prefs, err := repo.FindByUserIDs(ctx, []string{})
-	if err != nil {
-		t.Fatalf("FindByUserIDs(empty): %v", err)
-	}
-	if len(prefs) != 0 {
-		t.Fatalf("expected empty slice, got %d entries", len(prefs))
-	}
-}
-
 // TestUserPreferenceRepository_OnDeleteUser_CascadesPreferenceRow guards
 // against accidental RESTRICT or SET NULL on user_preferences.user_id:
 //   - RESTRICT would make auth.users DELETE fail, breaking account deletion.

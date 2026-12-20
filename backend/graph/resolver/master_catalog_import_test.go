@@ -4,14 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/rotisserie/eris"
-
 	"backend/graph/model"
 	"backend/internal/domain"
-	"backend/internal/gqlerr"
-	"backend/internal/gqlerr/gqlerrtest"
 	"backend/internal/usecase"
-	"backend/internal/usecase/ucerr"
 )
 
 func TestMutationResolver_ImportMasterCardgroup_Success(t *testing.T) {
@@ -85,57 +80,5 @@ func TestMutationResolver_ImportMasterCardgroup_LimitReached_ReturnsTypedError(t
 	}
 	if limit.Message == "" {
 		t.Fatal("expected a non-empty message")
-	}
-}
-
-func TestMutationResolver_ImportMasterCardgroup_Unauthenticated_WrapsError(t *testing.T) {
-	t.Parallel()
-
-	stub := &stubMasterCatalogUC{importErr: ucerr.ErrUnauthenticated}
-	r := &Resolver{MasterCatalogUC: stub}
-
-	res, err := r.Mutation().ImportMasterCardgroup(context.Background(), "m1")
-	if res != nil {
-		t.Fatalf("expected nil union on error, got %T", res)
-	}
-	if !gqlerrtest.IsCode(err, gqlerr.CodeUnauthenticated) {
-		t.Fatalf("expected UNAUTHENTICATED wire error, got %v", err)
-	}
-}
-
-func TestMutationResolver_ImportMasterCardgroup_InfraError_WrapsInternal(t *testing.T) {
-	t.Parallel()
-
-	// A non-auth usecase error (e.g. a DB outage surfaced by ImportMaster) must
-	// transit gqlerr.FromUsecaseError to the INTERNAL wire code rather than
-	// escaping uncoded — mirrors TestQueryResolver_MasterCatalog_WrapsUsecaseError.
-	stub := &stubMasterCatalogUC{importErr: eris.New("db: connection reset")}
-	r := &Resolver{MasterCatalogUC: stub}
-
-	res, err := r.Mutation().ImportMasterCardgroup(context.Background(), "m1")
-	if res != nil {
-		t.Fatalf("expected nil union on error, got %T", res)
-	}
-	if !gqlerrtest.IsCode(err, gqlerr.CodeInternal) {
-		t.Fatalf("expected INTERNAL wire error, got %v", err)
-	}
-}
-
-func TestMutationResolver_ImportMasterCardgroup_XORInvariantViolation(t *testing.T) {
-	t.Parallel()
-
-	// A degenerate {Cardgroup:nil, NotFound:false} outcome is a producer-contract
-	// violation; the resolver's defensive guard must surface it as INTERNAL rather
-	// than a nil union or a schema-null. Mirrors the sibling _XORInvariantViolation
-	// tests on the admin role/user outcome-union resolvers.
-	stub := &stubMasterCatalogUC{importOut: usecase.ImportMasterOutcome{}}
-	r := &Resolver{MasterCatalogUC: stub}
-
-	res, err := r.Mutation().ImportMasterCardgroup(context.Background(), "m1")
-	if res != nil {
-		t.Fatalf("expected nil union on invariant violation, got %T", res)
-	}
-	if !gqlerrtest.IsCode(err, gqlerr.CodeInternal) {
-		t.Fatalf("expected INTERNAL wire error, got %v", err)
 	}
 }

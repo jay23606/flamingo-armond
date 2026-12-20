@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { InMemoryCache } from "@apollo/client";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -103,9 +104,10 @@ function renderClient(
     totalCount,
   }) => <h2>Cards ({totalCount})</h2>,
   extraMocks: object[] = [],
+  cache?: InMemoryCache,
 ) {
-  renderWithIntl(
-    <MockedProvider mocks={[seed, ...extraMocks] as never}>
+  return renderWithIntl(
+    <MockedProvider cache={cache} mocks={[seed, ...extraMocks] as never}>
       <UndoDeleteProvider>
         <MasterCardsClient
           masterId={MASTER_ID}
@@ -124,6 +126,26 @@ function renderClient(
 }
 
 describe("<MasterCardsClient>", () => {
+  it("a card added before a remount survives a stale server page", () => {
+    const cache = new InMemoryCache();
+    const first = renderClient(undefined, [], cache);
+    const page = seed.result.data.adminMasterCardsConnection;
+    cache.writeQuery({
+      ...seed.request,
+      data: {
+        adminMasterCardsConnection: {
+          ...page,
+          edges: [...page.edges, edge("c-2", "pear")],
+          totalCount: 2,
+        },
+      },
+    });
+    first.unmount();
+
+    renderClient(undefined, [], cache);
+    expect(screen.getByText("pear")).toBeInTheDocument();
+  });
+
   it("renders the seeded card and passes the live total count to the section header", async () => {
     renderClient(({ totalCount }) => <span data-testid="hdr-count">{totalCount}</span>);
     expect(screen.getByText("apple")).toBeInTheDocument();

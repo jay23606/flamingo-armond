@@ -22,7 +22,7 @@ describe("isUserOnboarded", () => {
     expect(isUserOnboarded({ displayName: "   " })).toBe(false);
   });
 
-  it("returns true when displayName is only U+FEFF, which the backend accepts", () => {
+  it("returns true when displayName is only U+FEFF, which a stored name may hold", () => {
     expect(isUserOnboarded({ displayName: "\uFEFF" })).toBe(true);
   });
 

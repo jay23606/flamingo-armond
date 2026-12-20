@@ -9,6 +9,7 @@ import { type RefObject, useImperativeHandle, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CardContent, type SwipeCardData } from "@/components/learn/swipe-card";
 import type { SwipeCardStackHandle } from "@/components/learn/swipe-card-stack";
+import type { NonEmptyCards } from "@/components/learn/types";
 import { PracticeTodaysCardsDocument } from "@/generated/graphql";
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
@@ -32,43 +33,37 @@ type SwipeCardStackOnCardSwiped = Parameters<
 
 vi.mock("@/components/learn/swipe-card-stack", () => ({
   SwipeCardStack: (props: {
-    cards: SwipeCardData[];
+    cards: NonEmptyCards<SwipeCardData>;
     onCardSwiped: SwipeCardStackOnCardSwiped;
-    completedCount?: number;
     ref?: RefObject<SwipeCardStackHandle | null>;
   }) => {
-    const activeCardRef = useRef(props.cards[0] ?? null);
-    activeCardRef.current = props.cards[0] ?? null;
+    const activeCardRef = useRef(props.cards[0]);
+    activeCardRef.current = props.cards[0];
 
     useImperativeHandle(props.ref, () => ({
       triggerSwipe: (direction: "left" | "right" | "down") => {
-        const card = activeCardRef.current;
-        if (card) props.onCardSwiped(card, direction);
+        props.onCardSwiped(activeCardRef.current, direction);
       },
     }));
 
     const activeCard = props.cards[0];
-    if (!activeCard) return <div>Stack empty</div>;
     return <CardContent card={activeCard} revealed={true} />;
   },
 }));
 
 // ---------------------------------------------------------------------------
-// LearnActionBar mock — exposes onRate + disabled, identical to learn-client.test.tsx.
+// LearnActionBar mock — exposes onRate, identical to learn-client.test.tsx.
 // ---------------------------------------------------------------------------
 vi.mock("@/components/learn/learn-action-bar", () => ({
-  LearnActionBar: (props: {
-    onRate: (d: "left" | "down" | "right") => void;
-    disabled: boolean;
-  }) => (
-    <div data-testid="learn-action-bar" data-disabled={String(props.disabled)}>
-      <button type="button" onClick={() => props.onRate("left")} disabled={props.disabled}>
+  LearnActionBar: (props: { onRate: (d: "left" | "down" | "right") => void }) => (
+    <div data-testid="learn-action-bar">
+      <button type="button" onClick={() => props.onRate("left")}>
         Rate as Again
       </button>
-      <button type="button" onClick={() => props.onRate("down")} disabled={props.disabled}>
+      <button type="button" onClick={() => props.onRate("down")}>
         Rate as Hard
       </button>
-      <button type="button" onClick={() => props.onRate("right")} disabled={props.disabled}>
+      <button type="button" onClick={() => props.onRate("right")}>
         Rate as Easy
       </button>
     </div>

@@ -3,12 +3,10 @@
 import { useTranslations } from "next-intl";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { type AnimatedCardHandle, SwipeCard, type SwipeCardData } from "./swipe-card";
 import { SwipeDirectionOverlay } from "./swipe-direction-overlay";
-import type { LearnCardPhase, LearnDisplayMode, SwipeDirection } from "./types";
+import type { LearnCardPhase, LearnDisplayMode, NonEmptyCards, SwipeDirection } from "./types";
 
 /**
  * Imperative handle exposed by SwipeCardStack so parents can trigger a swipe
@@ -21,10 +19,9 @@ export type SwipeCardStackHandle = {
 };
 
 type Props<TCard extends SwipeCardData> = {
-  cards: TCard[];
+  cards: NonEmptyCards<TCard>;
   displayMode: LearnDisplayMode;
   onCardSwiped: (card: TCard, direction: SwipeDirection) => void;
-  completedCount?: number;
   /**
    * Imperative handle ref. React 19 supports refs as plain props, so we
    * accept it directly instead of going through `forwardRef` — that pattern
@@ -50,20 +47,19 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
   cards,
   displayMode,
   onCardSwiped,
-  completedCount,
   ref,
 }: Props<TCard>) {
   const t = useTranslations("Learn");
   const activeCard = cards[0];
   const [activeCardPhase, setActiveCardPhase] = useState<{
-    cardId: string | null;
+    cardId: string;
     phase: LearnCardPhase;
   }>(() => ({
-    cardId: activeCard?.id ?? null,
+    cardId: activeCard.id,
     phase: initialPhaseForDisplayMode(displayMode),
   }));
   const phase =
-    activeCardPhase.cardId === (activeCard?.id ?? null)
+    activeCardPhase.cardId === activeCard.id
       ? activeCardPhase.phase
       : initialPhaseForDisplayMode(displayMode);
   const activeCardRevealed = phase === "revealed";
@@ -112,7 +108,6 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
 
   const handleReveal = useCallback(() => {
     const card = activeCardRef.current;
-    if (!card) return;
     setActiveCardPhase({ cardId: card.id, phase: "revealed" });
   }, []);
 
@@ -154,7 +149,6 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
   const triggerSwipe = useCallback(
     (direction: SwipeDirection) => {
       const card = activeCardRef.current;
-      if (!card) return;
       // Already flying off this card — ignore repeat triggers.
       if (exitingCardIdRef.current === card.id) return;
 
@@ -193,14 +187,13 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
     setSwipeProgress(0);
     exitingCardIdRef.current = null;
     setActiveCardPhase({
-      cardId: activeCard?.id ?? null,
+      cardId: activeCard.id,
       phase: initialPhaseForDisplayMode(displayMode),
     });
-  }, [activeCard?.id, displayMode]);
+  }, [activeCard.id, displayMode]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!activeCardRef.current) return;
       // Auto-repeat from a held key is not a deliberate rating. Each repeat
       // would advance the stack and commit an irreversible FSRS schedule step,
       // so a resting finger could burn through the whole queue. Discrete
@@ -224,29 +217,6 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [triggerSwipe]); // triggerSwipe is now stable across activeCard changes
-
-  if (!activeCard) {
-    return (
-      <EmptyState
-        className="w-full max-w-xl"
-        headingLevel={1}
-        heading={t("sessionComplete")}
-        body={
-          <>
-            <p>{t("sessionCompleteMessage")}</p>
-            {completedCount != null && completedCount > 0 && (
-              <p className="mt-2">{t("reviewedCount", { count: completedCount })}</p>
-            )}
-          </>
-        }
-        actions={
-          <Button type="button" variant="outline" onClick={() => window.location.reload()}>
-            {t("refreshCards")}
-          </Button>
-        }
-      />
-    );
-  }
 
   return (
     <div className="relative h-full w-full max-w-xl">
