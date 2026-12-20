@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"backend/internal/cursor"
@@ -37,6 +38,7 @@ type mockAdminUserRepository struct {
 	// ListPage
 	listResult     []*domain.User
 	listTotal      int64
+	countFn        func(context.Context, *string) (int64, error)
 	listErr        error
 	listCalls      int
 	lastListAfter  *string
@@ -92,6 +94,9 @@ func (m *mockAdminUserRepository) ListPage(
 }
 
 func (m *mockAdminUserRepository) CountMatching(ctx context.Context, search *string) (int64, error) {
+	if m.countFn != nil {
+		return m.countFn(ctx, search)
+	}
 	return m.listTotal, nil
 }
 
@@ -324,6 +329,39 @@ func TestAdminUser_NonAdminForbidden(t *testing.T) {
 // ---------------------------------------------------------------------------
 // List
 // ---------------------------------------------------------------------------
+
+func TestAdminUser_List_CountError(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("count failed")
+	for _, cause := range []error{failure, context.Canceled, context.DeadlineExceeded} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			calls := 0
+			repo := &mockAdminUserRepository{}
+			repo.countFn = func(ctx context.Context, search *string) (int64, error) {
+				calls++
+				require.Equal(t, t.Context(), ctx)
+				require.Equal(t, repo.lastListSearch, search)
+				return 0, cause
+			}
+			authChk := &adminAuthChecker{admins: map[string]bool{"admin-1": true}}
+			uc, _, _, _ := buildAdminUC(repo, nil, nil, authChk)
+			out, err := uc.List(adminCallerCtx("admin-1"), nil, nil, strPtr("alice"))
+			require.NoError(t, err)
+			require.Equal(t, 1, repo.listCalls)
+			require.Equal(t, strPtr("alice"), repo.lastListSearch)
+			require.Zero(t, calls)
+
+			_, err = out.CountTotal(t.Context())
+			require.Equal(t, 1, calls)
+			if cause == failure {
+				require.ErrorIs(t, err, cause)
+				require.EqualError(t, err, "usecase: admin user: list: count: "+cause.Error())
+			} else {
+				require.Equal(t, cause, err)
+			}
+		})
+	}
+}
 
 // TestAdminUser_List_Page1 covers the default forward page-1 case: no cursor,
 // no overflow, exactly N rows returned with no next page.

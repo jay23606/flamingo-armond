@@ -64,6 +64,7 @@ type mockCardgroupRepository struct {
 	// countResult/countErr back CountByOwnerTx (the quota check on Create).
 	findPageResult []*domain.Cardgroup
 	findPageTotal  int64
+	countFn        func(context.Context, string, *string) (int64, error)
 	findPageErr    error
 	countResult    int64
 	countErr       error
@@ -142,6 +143,9 @@ func (m *mockCardgroupRepository) FindPageByOwner(
 }
 
 func (m *mockCardgroupRepository) CountByOwnerMatching(ctx context.Context, ownerID string, search *string) (int64, error) {
+	if m.countFn != nil {
+		return m.countFn(ctx, ownerID, search)
+	}
 	return m.findPageTotal, nil
 }
 
@@ -935,6 +939,40 @@ func TestCardgroupUC_Connection_FirstPage(t *testing.T) {
 	}
 	if out.EndCur != "cg2" {
 		t.Fatalf("EndCur = %q, want %q", out.EndCur, "cg2")
+	}
+}
+
+func TestCardgroupUC_Connection_CountError(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("count failed")
+	for _, cause := range []error{failure, context.Canceled, context.DeadlineExceeded} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			calls := 0
+			repo := &mockCardgroupRepository{}
+			repo.countFn = func(ctx context.Context, ownerID string, search *string) (int64, error) {
+				calls++
+				require.Equal(t, t.Context(), ctx)
+				require.Equal(t, repo.findPageCalls[0].OwnerID, ownerID)
+				require.Equal(t, repo.findPageCalls[0].Search, search)
+				return 0, cause
+			}
+			uc := NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{})
+			out, err := uc.ListCardgroupsByOwnerConnection(cgAuthedCtx("user-1"), CardgroupConnectionInput{Search: strPtr("apple")})
+			require.NoError(t, err)
+			require.Len(t, repo.findPageCalls, 1)
+			require.Equal(t, "user-1", repo.findPageCalls[0].OwnerID)
+			require.Equal(t, strPtr("apple"), repo.findPageCalls[0].Search)
+			require.Zero(t, calls)
+
+			_, err = out.CountTotal(t.Context())
+			require.Equal(t, 1, calls)
+			if cause == failure {
+				require.ErrorIs(t, err, cause)
+				require.EqualError(t, err, "usecase: cardgroup: count by owner: "+cause.Error())
+			} else {
+				require.Equal(t, cause, err)
+			}
+		})
 	}
 }
 
