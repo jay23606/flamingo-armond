@@ -152,7 +152,7 @@ The backend never grants the `admin` role on its own. The `make sync-env` seed t
 1. Open `backend/.env.local` and set or uncomment `SUPER_USER_EMAILS` with a comma-separated list of addresses.
 2. Sign in at `http://127.0.0.1:3000/login` with each listed account once, so its `auth.users` row exists.
 3. Run `make sync-env`. The seed task prints one line per address; an address that has not signed in yet is skipped, so re-run after its first sign-in. The seed runs only while `backend/.env.local` starts with the ownership marker; for a user-owned file (marker deleted or hand-made file), it is skipped entirely and prints a generic ownership warning, so run `make seed-admin EMAIL=you@example.com` for each address instead.
-4. Sign out and sign back in (or wait for a token refresh) so the JWT carries the new role. The Admin pill appears in the global header and `/admin/*` routes become reachable.
+4. Once onboarding is complete, `/admin/*` opens as soon as the role is granted. The admin navigation links and the new-card ratio setting on `/profile` read the role from the JWT: to see them, sign out and back in, or reload the page after a token refresh.
 
 **After `make db-reset`:** the local database is recreated empty, including `auth.users` and every app table. Restart the backend so its migrations re-create the schema (including `public.roles`), sign in again with each listed account, then run `make sync-env`.
 

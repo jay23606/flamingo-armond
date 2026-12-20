@@ -13,6 +13,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { MyCardgroupsConnectionDocument } from "@/generated/graphql";
+import { PICKER_PAGE_SIZE } from "@/lib/pagination/page-size";
 import { newCardgroupPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -48,7 +49,7 @@ export default function CardgroupPickerSheet({
   createReturnTo,
 }: Props): React.ReactElement {
   const { data, loading, error, refetch } = useQuery(MyCardgroupsConnectionDocument, {
-    variables: { first: 100 },
+    variables: { first: PICKER_PAGE_SIZE },
     skip: !open,
     fetchPolicy: "cache-and-network",
   });

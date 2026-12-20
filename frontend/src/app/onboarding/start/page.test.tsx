@@ -23,7 +23,9 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import OnboardingStartPage from "@/app/onboarding/start/page";
 import { gqlFetch } from "@/lib/apollo/server";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 import { OnboardingStartClient } from "./onboarding-start-client";
+import { OnboardingStartQuery } from "./queries";
 
 type DeckNode = {
   __typename: "MasterCardgroup";
@@ -161,6 +163,10 @@ describe("OnboardingStartPage — render", () => {
     vi.mocked(gqlFetch).mockResolvedValueOnce(data as never);
 
     const result = await OnboardingStartPage();
+    expect(gqlFetch).toHaveBeenCalledWith(OnboardingStartQuery, {
+      variables: { first: LIST_PAGE_SIZE },
+      revalidate: 0,
+    });
 
     expect(redirect).not.toHaveBeenCalled();
     expect(result).toEqual(

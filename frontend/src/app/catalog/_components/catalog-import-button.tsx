@@ -12,12 +12,6 @@ export type CatalogImportButtonProps = {
   /** True once this cardgroup has been imported in the current session. */
   imported: boolean;
   onImport: (id: string) => void;
-  /**
-   * Optional button label overrides. When omitted, the labels default to the
-   * `/catalog` copy (`Catalog` namespace); no production caller overrides them today.
-   * All three keys must be supplied together — partial override is not supported.
-   */
-  labels?: { action: string; inProgress: string; done: string };
   /** Optional `data-testid` prefix on the Import button. Defaults to `"catalog-import"`. */
   testIdPrefix?: string;
   /**
@@ -38,15 +32,11 @@ export function CatalogImportButton({
   importing,
   imported,
   onImport,
-  labels,
   testIdPrefix,
   className,
 }: CatalogImportButtonProps) {
   const t = useTranslations("Catalog");
 
-  const actionLabel = labels?.action ?? t("import");
-  const inProgressLabel = labels?.inProgress ?? t("importing");
-  const doneLabel = labels?.done ?? t("imported");
   const idPrefix = testIdPrefix ?? "catalog-import";
 
   return (
@@ -61,12 +51,12 @@ export function CatalogImportButton({
       {imported ? (
         <>
           <Check aria-hidden="true" className="h-4 w-4" />
-          <span className="break-keep">{doneLabel}</span>
+          <span className="break-keep">{t("imported")}</span>
         </>
       ) : (
         <>
           <Download aria-hidden="true" className="h-4 w-4" />
-          <span className="break-keep">{importing ? inProgressLabel : actionLabel}</span>
+          <span className="break-keep">{importing ? t("importing") : t("import")}</span>
         </>
       )}
     </Button>

@@ -7,10 +7,11 @@ import { GraphQLError } from "graphql";
 import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdminUsersQuery as AdminUsersQueryResult } from "@/generated/graphql";
-import { ADMIN_USERS_PAGE_SIZE, AdminDeleteUserMutation, AdminUsersQuery } from "./queries";
+import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
+import { AdminDeleteUserMutation, AdminUsersQuery } from "./queries";
 import { useAdminUserMutations } from "./use-admin-user-mutations";
 
-const USERS_VARS = { first: ADMIN_USERS_PAGE_SIZE, search: null };
+const USERS_VARS = { first: LIST_PAGE_SIZE, search: null };
 
 // A user edge: the backend emits an opaque "v1:..." cursor (cursor.Encode(id)),
 // never the raw user id. The fixture mirrors the encoder so a reverted

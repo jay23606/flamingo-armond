@@ -60,7 +60,7 @@ make dev-backend     # Go server on http://127.0.0.1:1323
 make dev-frontend    # Next.js dev server on http://127.0.0.1:3000
 ```
 
-Sign in via `http://127.0.0.1:3000/login` (Google) → land on `/profile`. Use **`127.0.0.1`**, not `localhost` — Google OAuth treats them as distinct origins.
+Sign in via `http://127.0.0.1:3000/login` (Google) → land on `/`, which redirects to `/onboarding` on the first sign-in. Use **`127.0.0.1`**, not `localhost` — Google OAuth treats them as distinct origins.
 
 ### 4. Production deployment
 

@@ -28,14 +28,19 @@ var redundantFKIndexes = []struct {
 // FK lookups (FK checks, ON DELETE CASCADE) the dropped indexes used to serve.
 var coveringFKIndexes = []struct {
 	table, fkColumn, name, shape string
+	alternates                   []string
 }{
-	{table: "cards", fkColumn: "cardgroup_id", name: "uq_cards_cardgroup_front", shape: "USING btree (cardgroup_id, front)"},
+	{
+		table: "cards", fkColumn: "cardgroup_id", name: "uq_cards_cardgroup_front", shape: "USING btree (cardgroup_id, front)",
+		alternates: []string{cardsListIndex},
+	},
 	{table: "master_cards", fkColumn: "master_cardgroup_id", name: "uq_master_cards_cg_front", shape: "USING btree (master_cardgroup_id, front)"},
 }
 
 // TestDropRedundantFKIndexes_DownUpRoundtrip pins the rollback shape of the two
 // dropped FK indexes, and that each covering composite leads with its FK column
 // and serves an equality lookup on it, at the drop version and at the latest schema.
+// The lookup may also use a listed alternate index that leads with the FK column.
 //
 // t.Parallel() is intentionally absent: migrations change global suite state.
 func TestDropRedundantFKIndexes_DownUpRoundtrip(t *testing.T) {
@@ -111,6 +116,7 @@ func requireRedundantFKIndexes(t *testing.T, ctx context.Context, sqlDB *sql.DB,
 
 // requireCoveringFKIndexes asserts that every entry of coveringFKIndexes is
 // present, leads with its FK column, and is planned for an equality lookup on it.
+// The lookup may also use a listed alternate index that leads with the FK column.
 func requireCoveringFKIndexes(t *testing.T, ctx context.Context, sqlDB *sql.DB) {
 	t.Helper()
 	for _, idx := range coveringFKIndexes {
@@ -132,8 +138,10 @@ func requireCoveringFKIndexes(t *testing.T, ctx context.Context, sqlDB *sql.DB) 
 			t.Fatalf("covering index %q on public.%s = %q, want shape %q (must lead with %s)",
 				idx.name, idx.table, indexdef, idx.shape, idx.fkColumn)
 		}
-		if got := fkLookupIndexScans(t, ctx, sqlDB, idx.table, idx.fkColumn); !slices.Contains(got, idx.name) {
-			t.Fatalf("public.%s.%s lookup index scans = %q, want one on %q", idx.table, idx.fkColumn, got, idx.name)
+		got := fkLookupIndexScans(t, ctx, sqlDB, idx.table, idx.fkColumn)
+		want := append([]string{idx.name}, idx.alternates...)
+		if !slices.ContainsFunc(got, func(name string) bool { return slices.Contains(want, name) }) {
+			t.Fatalf("public.%s.%s lookup index scans = %q, want one of %q", idx.table, idx.fkColumn, got, want)
 		}
 	}
 }

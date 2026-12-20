@@ -51,7 +51,7 @@ func (r *userResolver) LastViewedCardgroup(ctx context.Context, obj *model.User)
 		return nil, nil
 	}
 
-	cg, err := loaders.Cardgroup.Load(ctx, *pref.LastViewedCardgroupID)()
+	cg, err := loaders.Cardgroup.Load(ctx, string(*pref.LastViewedCardgroupID))()
 	if err != nil {
 		if errors.Is(err, loader.ErrNotFound) {
 			return nil, nil

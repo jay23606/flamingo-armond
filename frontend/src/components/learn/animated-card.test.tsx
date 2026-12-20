@@ -433,6 +433,69 @@ describe("<AnimatedCard> — fly-off spring rejection still commits", () => {
   });
 });
 
+describe("<AnimatedCard> — unmount during fly-off", () => {
+  it.each(["finishes", "rejects"])(
+    "skips the swipe when the pending fly-off %s after unmount",
+    async (outcome) => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const original = Controller.prototype.start;
+      let resolve!: (result: Awaited<ReturnType<typeof original>>) => void;
+      let reject!: (error: Error) => void;
+      const pending = new Promise<Awaited<ReturnType<typeof original>>>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      const startSpy = vi.spyOn(Controller.prototype, "start").mockImplementation(function (
+        this: Controller,
+        ...args: Parameters<typeof original>
+      ) {
+        const [props] = args;
+        if (
+          props &&
+          typeof props === "object" &&
+          !Array.isArray(props) &&
+          "x" in props &&
+          props.x === window.innerWidth
+        ) {
+          return pending;
+        }
+        return original.apply(this, args);
+      });
+
+      const onSwipe = vi.fn();
+      const handleRef = createRef<AnimatedCardHandle | null>();
+      const { unmount } = render(
+        <AnimatedCard
+          card={CARD}
+          isActive
+          onSwipe={onSwipe}
+          handleRef={handleRef}
+          {...revealedProps()}
+        />,
+      );
+
+      act(() => {
+        handleRef.current?.flyOut("right");
+      });
+      expect(startSpy).toHaveBeenCalledWith(expect.objectContaining({ x: window.innerWidth }));
+      expect(onSwipe).not.toHaveBeenCalled();
+
+      unmount();
+
+      await act(async () => {
+        if (outcome === "finishes") {
+          resolve({ value: {}, finished: true, cancelled: false });
+        } else {
+          reject(new Error("frozen SpringValue"));
+        }
+      });
+
+      expect(onSwipe).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledTimes(outcome === "finishes" ? 0 : 1);
+    },
+  );
+});
+
 describe("<AnimatedCard> — reduced motion", () => {
   it("renders the revealed face without a rotateY rotator", () => {
     stubMatchMedia(true);
