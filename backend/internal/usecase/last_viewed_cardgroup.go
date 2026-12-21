@@ -11,20 +11,12 @@ import (
 	"backend/internal/repository"
 )
 
-// SetLastViewedCardgroupOutcome is the result of LastViewedCardgroupUsecase.Set.
-// Exactly one of User or Validation is non-nil on a nil-error return: a
-// successful upsert carries the refreshed User; a cardgroup that is not found
-// or not owned by the caller surfaces via Validation so the resolver maps it
-// to the SetLastViewedCardgroupResult union's InputValidationError variant.
 type SetLastViewedCardgroupOutcome struct {
 	User       *domain.User
 	Validation *InputValidationInfo
 }
 
-// LastViewedCardgroupUsecase records the cardgroup the authenticated caller
-// most recently viewed on /learn. The mutation is idempotent and ownership-
-// checked at the repository layer (single SQL statement, no TOCTOU window the
-// usecase needs to widen).
+// Checking ownership in the same SQL statement as the write avoids a race.
 type LastViewedCardgroupUsecase interface {
 	Set(ctx context.Context, cardgroupID string) (SetLastViewedCardgroupOutcome, error)
 }
@@ -42,7 +34,6 @@ type lastViewedCardgroupUsecase struct {
 	users lastViewedCardgroupUsersRepo
 }
 
-// NewLastViewedCardgroup accepts the repository operations needed for saving the last viewed cardgroup.
 func NewLastViewedCardgroup(
 	prefs lastViewedCardgroupRepo,
 	users lastViewedCardgroupUsersRepo,
@@ -50,19 +41,8 @@ func NewLastViewedCardgroup(
 	return &lastViewedCardgroupUsecase{prefs: prefs, users: users}
 }
 
-// Set records cardgroupID as the caller's most recently viewed cardgroup and
-// returns the refreshed user row via SetLastViewedCardgroupOutcome. Authorization rules:
-//
-//   - Anonymous (no auth context) → UNAUTHENTICATED.
-//   - Cardgroup not owned OR cardgroup does not exist → Validation variant
-//     (cardgroupId). The same variant is returned for both cases so existence
-//     of other users' cardgroups is not leaked through the error shape.
-//   - Owned, existing cardgroup → User variant.
-//
-// Concurrency: a cardgroup deleted between the EXISTS check and the UPDATE
-// surfaces as a 23503 FK violation, which the repository classifies into
-// ErrCardgroupNotFound so the caller receives the Validation variant rather
-// than an error.
+// Distinct errors for missing and unowned cardgroups would reveal other users' cardgroups.
+// A concurrent deletion between EXISTS and UPDATE can cause a 23503 foreign key violation.
 func (u *lastViewedCardgroupUsecase) Set(ctx context.Context, cardgroupID string) (SetLastViewedCardgroupOutcome, error) {
 	caller := auth.UserFrom(ctx)
 	if err := requireCallerSub(caller); err != nil {
@@ -82,11 +62,7 @@ func (u *lastViewedCardgroupUsecase) Set(ctx context.Context, cardgroupID string
 		}
 	}
 
-	// ErrNotFound from the refetch means the user row vanished between the
-	// UPDATE and the read — only possible if the auth.users row was deleted
-	// concurrently. refetchUser treats it as INTERNAL (wrapping the sentinel as
-	// "... : user disappeared") like any other refetch failure, and passes
-	// context cancellation through unchanged.
+	// A concurrent deletion from auth.users can remove the user between the update and refetch.
 	user, err := refetchUser(ctx, u.users, caller.Sub, "usecase: last viewed cardgroup: refetch own user row")
 	if err != nil {
 		return SetLastViewedCardgroupOutcome{}, err
