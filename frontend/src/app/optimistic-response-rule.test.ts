@@ -1,4 +1,3 @@
-// Scan all production sources so new mutations require no additional rule tests.
 // Apollo does not reliably roll back optimistic cache writes on typed errors.
 // See .claude/rules/pagination.md.
 

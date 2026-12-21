@@ -1,10 +1,7 @@
 import { ListSkeleton } from "@/components/layout/list-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for the /admin/masters listing route. Mirrors the
- * resolved layout to prevent CLS during the auth check + initial Apollo query.
- */
+// Match the loaded layout to prevent layout shifts during authentication and fetching.
 export function AdminMastersSkeleton() {
   return (
     <ListSkeleton

@@ -14,10 +14,6 @@ import {
 } from "../../../../../../__tests__/utils/mock-apollo-paginated";
 import { type UseCardsConnectionResult, useCardsConnection } from "./use-cards-connection";
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
 const CG_ID = "cg-1";
 const PAGE_SIZE = 20;
 
@@ -83,11 +79,6 @@ function connection(cards: ReadonlyArray<CardLike>, hasNext = false): CardConnec
 
 const DEFAULT_VARS = { cardgroupId: CG_ID, first: PAGE_SIZE, search: null };
 
-// ---------------------------------------------------------------------------
-// IntersectionObserver stub — capture observer instances so each test can
-// invoke their callbacks and assert observe/disconnect lifecycle.
-// ---------------------------------------------------------------------------
-
 type FakeObserver = {
   cb: IntersectionObserverCallback;
   observed: Element[];
@@ -115,7 +106,6 @@ class FakeIntersectionObserver {
 }
 
 function latestObserver(): FakeObserver | undefined {
-  // Find the most recent observer that is still connected.
   for (let i = observers.length - 1; i >= 0; i -= 1) {
     const o = observers[i];
     if (o && !o.disconnected) return o;
@@ -128,10 +118,6 @@ function fireIntersect() {
   if (!obs) return;
   obs.cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
 }
-
-// ---------------------------------------------------------------------------
-// Lifecycle
-// ---------------------------------------------------------------------------
 
 let leakSpy: ApolloMockLeakSpyResult;
 
@@ -149,13 +135,7 @@ afterEach(() => {
   leakSpy.teardown();
 });
 
-// ---------------------------------------------------------------------------
-// Harness — uses `render` (not `renderHook`) so the hook's sentinelRef can be
-// attached to a real DOM node. The IO observer effect short-circuits on
-// `if (!node) return`, so a bare renderHook leaves the observer un-attached
-// and `fireIntersect` becomes a no-op. The harness publishes the hook's
-// return value to the caller via a mutable holder updated each render.
-// ---------------------------------------------------------------------------
+// With renderHook alone, the observer has no sentinel node to watch.
 
 type HookProps = {
   cardgroupId: string;
@@ -164,9 +144,6 @@ type HookProps = {
   fetchMoreErrorMessage: string;
 };
 
-// Sentinel for the localized fetchMore fallback. The hook now requires the
-// caller to pass this in; the rendered-copy assertion lives in the consumer
-// test (cards-client.test.tsx) under the ja locale.
 const FETCH_MORE_MSG = "Could not load more cards. Please try again.";
 
 type HarnessOptions = {
@@ -183,14 +160,8 @@ type HookHolder = {
 
 function HookProbe({ props, holder }: { props: HookProps; holder: HookHolder }) {
   const value = useCardsConnection(props);
-  // Synchronously expose the latest value so test assertions read the freshest
-  // snapshot (mirrors @testing-library/react's renderHook semantics).
   holder.current = value;
-  // Touch the ref by attaching it to a real div so the IO observer's
-  // useEffect picks up the sentinel node.
-  useEffect(() => {
-    // no-op: the ref is wired below via JSX.
-  }, []);
+  useEffect(() => {}, []);
   return createElement("div", {
     ref: value.sentinelRef,
     "data-testid": "use-cards-connection-sentinel",
@@ -228,8 +199,6 @@ function renderUseCardsConnection(opts: HarnessOptions) {
 
   const utils = render(wrap(initialProps));
 
-  // Provide a `result` accessor with `.current` that always returns the
-  // freshest hook value (mirroring renderHook's API).
   const result = {
     get current(): UseCardsConnectionResult {
       if (!holder.current) {
@@ -246,10 +215,6 @@ function renderUseCardsConnection(opts: HarnessOptions) {
   return { result, rerender };
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("useCardsConnection", () => {
   it("fetchingMore reflects NetworkStatus.fetchMore mid-fetch and clears after", async () => {
     const page1 = connection([CARD_1, CARD_2], true);
@@ -264,8 +229,7 @@ describe("useCardsConnection", () => {
       request: { query: CardsByCardgroupConnectionDocument, variables: DEFAULT_VARS },
       result: { data: { cardsByCardgroupConnection: page1 } },
     };
-    // A long delay keeps the in-flight state observable; the wait-loop below
-    // races the resolution and asserts the intermediate NetworkStatus.fetchMore.
+    // The delay keeps the in-flight state observable.
     const { totalCount: _, ...page2 } = connection([CARD_3]);
     const page2Mock = {
       request: {
@@ -290,15 +254,11 @@ describe("useCardsConnection", () => {
       fireIntersect();
     });
 
-    // Mid-fetch: networkStatus should flip to NetworkStatus.fetchMore once
-    // Apollo announces the in-flight state via notifyOnNetworkStatusChange.
     await waitFor(() => {
       expect(result.current.networkStatus).toBe(NetworkStatus.fetchMore);
     });
     expect(result.current.fetchingMore).toBe(true);
 
-    // After completion: edges grow, networkStatus settles back to ready,
-    // fetchingMore = false.
     await waitFor(() => {
       expect(result.current.edges).toHaveLength(3);
     });
@@ -309,11 +269,6 @@ describe("useCardsConnection", () => {
   });
 
   it("sets fetchingMore=true during cache-and-network re-fetch when edges are already present", async () => {
-    // Primary scenario: hook has cached edges (edges.length > 0) and the user
-    // changes searchQuery, causing Apollo to fire a new request with
-    // networkStatus=setVariables (NOT NetworkStatus.fetchMore). The OR branch
-    // `loading && edges.length > 0` must make fetchingMore=true during that
-    // in-flight window.
     const page1 = connection([CARD_1, CARD_2], false);
     const cache = new InMemoryCache();
     cache.writeQuery({
@@ -322,7 +277,7 @@ describe("useCardsConnection", () => {
       data: { cardsByCardgroupConnection: page1 },
     });
 
-    // Long delay keeps the loading window observable.
+    // The delay keeps the in-flight state observable.
     const searchMock = {
       request: {
         query: CardsByCardgroupConnectionDocument,
@@ -340,13 +295,9 @@ describe("useCardsConnection", () => {
       initialSearchQuery: null,
     });
 
-    // Sanity: initial state has edges; fetchingMore is false.
     expect(result.current.edges).toHaveLength(2);
     expect(result.current.fetchingMore).toBe(false);
 
-    // Change searchQuery — Apollo switches variables (networkStatus=setVariables,
-    // loading=true). No cache entry exists for `search: "hello"`, so
-    // `data=undefined` and `edges` falls back to `initialConnection.edges` (length > 0).
     rerender({
       cardgroupId: CG_ID,
       searchQuery: "hello",
@@ -354,8 +305,6 @@ describe("useCardsConnection", () => {
       fetchMoreErrorMessage: FETCH_MORE_MSG,
     });
 
-    // During the in-flight window: networkStatus is setVariables (not fetchMore),
-    // loading=true, edges.length > 0 → the OR branch fires → fetchingMore=true.
     await waitFor(() => {
       expect(result.current.loading).toBe(true);
     });
@@ -363,7 +312,6 @@ describe("useCardsConnection", () => {
     expect(result.current.edges.length).toBeGreaterThan(0);
     expect(result.current.fetchingMore).toBe(true);
 
-    // After mock resolves: loading clears and fetchingMore returns to false.
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });
@@ -371,8 +319,6 @@ describe("useCardsConnection", () => {
   });
 
   it("fetchingMore stays false during initial load when no edges are cached yet", async () => {
-    // Complementary case: loading=true but edges.length === 0 (cold cache, no
-    // initialConnection.edges). The `loading && edges.length > 0` branch must NOT fire.
     const coldCache = new InMemoryCache();
 
     const initialLoadMock = {
@@ -387,7 +333,6 @@ describe("useCardsConnection", () => {
       seedCards: null,
     });
 
-    // During the initial load: loading=true, edges=[] → fetchingMore=false.
     await waitFor(() => {
       expect(result.current.loading).toBe(true);
     });
@@ -395,7 +340,6 @@ describe("useCardsConnection", () => {
     expect(result.current.edges).toHaveLength(0);
     expect(result.current.fetchingMore).toBe(false);
 
-    // After the mock resolves: loading clears normally.
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });
@@ -403,9 +347,6 @@ describe("useCardsConnection", () => {
   });
 
   it("queryError is non-null when the initial query fails with a network error", async () => {
-    // Use an empty cache (no SSR seed) so the query fires against the mock
-    // rather than resolving from cache. The network-error mock sets the
-    // useQuery `error` field, which the hook surfaces as `queryError`.
     const cache = new InMemoryCache();
 
     const failingMock = {

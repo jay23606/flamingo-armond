@@ -14,9 +14,6 @@ import CatalogDeckClient from "./catalog-deck-client";
 import type { CatalogDeck } from "./catalog-deck-header";
 import { catalogCardsDefaultVars } from "./queries";
 
-// ---------------------------------------------------------------------------
-// Module mocks
-// ---------------------------------------------------------------------------
 vi.mock("sonner", () => ({ toast: vi.fn(), Toaster: () => null }));
 
 import { toast } from "sonner";
@@ -37,9 +34,6 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
 const DECK: CatalogDeck = {
   __typename: "MasterCardgroup",
   id: "deck-1",
@@ -77,9 +71,6 @@ function makeNextPage(cards: Card[]) {
   return page;
 }
 
-// ---------------------------------------------------------------------------
-// IntersectionObserver stub
-// ---------------------------------------------------------------------------
 let ioCallbacks: IntersectionObserverCallback[] = [];
 let ioTargets: Element[] = [];
 
@@ -104,9 +95,6 @@ function fireIntersect() {
   cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
 }
 
-// ---------------------------------------------------------------------------
-// Lifecycle
-// ---------------------------------------------------------------------------
 beforeEach(() => {
   ioCallbacks = [];
   ioTargets = [];
@@ -118,10 +106,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---------------------------------------------------------------------------
-// Render helper — the client seeds the cache synchronously from props, so a
-// fresh cache + no pre-write mirrors the production SSR-seed contract.
-// ---------------------------------------------------------------------------
 function renderClient(
   mocks: unknown[],
   connection: ReturnType<typeof makeConnection>,
@@ -134,8 +118,6 @@ function renderClient(
   );
 }
 
-// Seeds a deck, types a search whose query fails with `code`, and returns the
-// query-error banner. The default seed is a one-card deck with a next page.
 async function renderFailingSearch(
   code: string,
   { connection = makeConnection([C1], true, 2), extraMocks = [] as unknown[] } = {},
@@ -156,9 +138,6 @@ async function renderFailingSearch(
   return { banner: await screen.findByTestId("catalog-deck-query-error"), user };
 }
 
-// ---------------------------------------------------------------------------
-// Scenarios
-// ---------------------------------------------------------------------------
 describe("<CatalogDeckClient>", () => {
   it("renders the read-only card rows from the SSR seed", async () => {
     const cache = new InMemoryCache();
@@ -167,7 +146,6 @@ describe("<CatalogDeckClient>", () => {
     expect(await screen.findByText("hello")).toBeInTheDocument();
     expect(screen.getByText("goodbye")).toBeInTheDocument();
     expect(screen.getByTestId("read-only-card-mc-1")).toBeInTheDocument();
-    // No edit chrome leaks through.
     expect(screen.queryByTestId("card-select-mc-1")).toBeNull();
     expect(screen.queryByTestId("card-delete-mc-1")).toBeNull();
   });
@@ -200,19 +178,15 @@ describe("<CatalogDeckClient>", () => {
     expect(await screen.findByText("hello")).toBeInTheDocument();
     fireIntersect();
 
-    // The footer stays visible while a page loads (only a search without data hides it).
     expect(await screen.findByTestId("catalog-deck-loading-more")).toBeVisible();
     expect(await screen.findByText("goodbye")).toBeInTheDocument();
-    // The first page row stays rendered (appended, not replaced).
     expect(screen.getByText("hello")).toBeInTheDocument();
   });
 
   it("debounces search input and refetches with the search variable", async () => {
     const user = userEvent.setup();
     const cache = new InMemoryCache();
-    // The seeded page (search:null) renders from cache; the search query fires
-    // the network once the 300ms debounce elapses. findByText waits past the
-    // debounce on real timers, avoiding the fake-timer / MockedProvider hazard.
+    // Use real timers to avoid conflicts between fake timers and MockedProvider.
     const searchMock = {
       request: {
         query: CatalogMasterCardsConnectionDocument,
@@ -234,7 +208,6 @@ describe("<CatalogDeckClient>", () => {
   it("keeps the import CTA disabled while the import mutation is in flight", async () => {
     const user = userEvent.setup();
     const cache = new InMemoryCache();
-    // delay: Infinity keeps the mutation pending so the in-flight wire is provable.
     const importPendingMock = {
       request: {
         query: ImportMasterCardgroupDocument,
@@ -324,7 +297,6 @@ describe("<CatalogDeckClient>", () => {
     expect(await screen.findByTestId("catalog-deck-import-error")).toHaveTextContent(
       "This cardgroup is no longer available.",
     );
-    // Not marked imported on a not-found outcome.
     expect(screen.getByTestId("catalog-deck-import-deck-1")).not.toBeDisabled();
   });
 
@@ -352,12 +324,9 @@ describe("<CatalogDeckClient>", () => {
 
     await user.click(await screen.findByTestId("catalog-deck-import-deck-1"));
 
-    // Reuses the create-form copy from the Cardgroups namespace, interpolated
-    // with the backend-supplied counts.
     expect(await screen.findByTestId("catalog-deck-import-error")).toHaveTextContent(
       "You already have 5 card groups (maximum 5).",
     );
-    // Not marked imported on a limit-reached outcome.
     expect(screen.getByTestId("catalog-deck-import-deck-1")).not.toBeDisabled();
   });
 
@@ -475,7 +444,7 @@ describe("<CatalogDeckClient>", () => {
       request: { query: CatalogMasterCardsConnectionDocument, variables: searchVars },
       result: { errors: [new GraphQLError("boom", { extensions: { code: "INTERNAL" } })] },
     };
-    // Same edge count and hasNextPage as the SSR seed, so the observer effect deps stay unchanged.
+    // Match the SSR edge count and hasNextPage to keep the observer dependencies unchanged.
     const recoveredSearchMock = {
       request: { query: CatalogMasterCardsConnectionDocument, variables: searchVars },
       result: { data: { masterCardsConnection: makeConnection([C3], true, 2) } },
@@ -502,7 +471,6 @@ describe("<CatalogDeckClient>", () => {
 
   it("keeps the footer hidden and never paginates the SSR cursor while a Retry is in flight", async () => {
     const searchVars = { ...catalogCardsDefaultVars(DECK.id), search: "zzz" };
-    // delay: Infinity keeps the Retry pending so the in-flight window is observable.
     const pendingRetryMock = {
       request: { query: CatalogMasterCardsConnectionDocument, variables: searchVars },
       result: { data: { masterCardsConnection: makeConnection([C3], true, 2) } },
@@ -525,7 +493,6 @@ describe("<CatalogDeckClient>", () => {
     await user.click(within(banner).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByTestId("catalog-deck-query-error")).toBeNull());
 
-    // The rendered page is still the SSR fallback, so its endCursor must not be paginated.
     expect(screen.getByTestId("catalog-deck-sentinel")).not.toBeVisible();
     fireIntersect();
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -633,12 +600,9 @@ describe("<CatalogDeckClient>", () => {
     expect(await screen.findByText("hello")).toBeInTheDocument();
     fireIntersect();
 
-    // A transport error is mapped by getBackendErrorBanner (the localized
-    // fetchMoreErrorMessage fallback only fires when that mapping returns undefined).
     const banner = await screen.findByTestId("catalog-deck-fetch-more-error");
     expect(banner).toHaveTextContent("Could not reach the server. Please try again.");
 
-    // Retry re-runs fetchMore and succeeds — proves the halt-gate clears.
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("goodbye")).toBeInTheDocument();
   });

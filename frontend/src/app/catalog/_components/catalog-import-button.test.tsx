@@ -62,7 +62,6 @@ describe("<CatalogImportButton>", () => {
     );
 
     expect(screen.getByTestId("onboarding-deck-m-1")).toBeInTheDocument();
-    // The default catalog testId must NOT be present when a prefix override is given.
     expect(screen.queryByTestId("catalog-import-m-1")).toBeNull();
   });
 });

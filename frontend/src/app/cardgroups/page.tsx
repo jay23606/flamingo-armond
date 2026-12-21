@@ -14,9 +14,7 @@ import CardgroupsClient from "./cardgroups-client";
 export const metadata: Metadata = { title: "Cardgroups" };
 
 export default async function CardgroupsPage() {
-  // Auth check runs OUTSIDE the Suspense boundary so an unauthenticated request
-  // redirects to /login before any streaming starts. If the redirect ran from
-  // within the suspended subtree, the skeleton would flash before the navigation.
+  // Redirecting inside Suspense would flash the skeleton before login.
   await requireAuthenticated("/login");
 
   return (
@@ -26,14 +24,7 @@ export default async function CardgroupsPage() {
   );
 }
 
-/**
- * Inner async server component that performs the GraphQL fetch. Extracted from
- * `CardgroupsPage` so the route shell can stream while this query resolves.
- *
- * Exported as a named export (not the default) so the RSC test can invoke it
- * directly without going through React's Suspense renderer; the outer page
- * test verifies the Suspense boundary and skeleton fallback separately.
- */
+// The named export lets RSC tests bypass the Suspense renderer.
 export async function CardgroupsContent() {
   let data: MyCardgroupsConnectionQueryType;
   try {
@@ -42,7 +33,7 @@ export async function CardgroupsContent() {
       revalidate: 0,
     });
   } catch (err) {
-    // Structural parse per .claude/rules/frontend-rsc-error-handling.md.
+    // Structural parsing follows .claude/rules/frontend-rsc-error-handling.md.
     redirectIfAuthError(err, "/login");
     console.error("[cardgroups] gqlFetch failed:", {
       name: err instanceof Error ? err.name : "unknown",

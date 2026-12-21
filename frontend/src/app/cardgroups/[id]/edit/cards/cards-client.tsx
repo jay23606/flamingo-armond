@@ -14,10 +14,6 @@ type Props = {
   cardgroupId: string;
   cardgroupName: string;
   initialConnection: CardsByCardgroupConnectionQuery["cardsByCardgroupConnection"] | null;
-  /**
-   * Renders the section header with the live `totalCount` from the Apollo
-   * cache and the add-card and batch-import sheet openers.
-   */
   sectionHeader: (args: SectionHeaderArgs) => ReactNode;
 };
 
@@ -52,9 +48,7 @@ export function CardsClient({
       bulkDeleteLog={{ scope: "[CardsClient]", ownerKey: "cardgroupId" }}
       sectionHeader={sectionHeader}
       importSheetTitle={
-        // Object-first: header shows only the destination cardgroup (the high-risk
-        // variable); the verb lives in the sr-only accessible name. Intentional
-        // deviation from the verb-first sheets.
+        // Choosing the wrong destination is the main risk when importing cards.
         <span
           className="block overflow-hidden text-ellipsis whitespace-nowrap"
           title={cardgroupName}

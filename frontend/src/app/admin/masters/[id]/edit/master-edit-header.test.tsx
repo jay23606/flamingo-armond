@@ -25,7 +25,6 @@ import {
 import { MasterEditHeader } from "./master-edit-header";
 import type { AdminMasterDeck } from "./queries";
 
-// The input shape the form emits for DECK (name trimmed, empty strings -> null, sortOrder as number)
 const UPDATE_INPUT = {
   name: "Spanish A1",
   description: null,
@@ -75,14 +74,11 @@ describe("MasterEditHeader", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Spanish A1" })).toBeInTheDocument();
     const badge = screen.getByTestId("master-edit-status-badge");
     expect(badge).toHaveTextContent("Draft");
-    // Card count renders in both the mobile and desktop meta rows.
     expect(screen.getAllByText("5 cards").length).toBeGreaterThan(0);
   });
 
   it("renders the publish-status indicator below the deck title, not in the app-bar meta", () => {
     const { container } = renderHeader({ status: "PUBLISHED" });
-    // The desktop status badge follows the deck title in document order, so it
-    // sits one tier below the title rather than beside the card count.
     const ordered = Array.from(
       container.querySelectorAll('h1, [data-testid="master-edit-status-badge"]'),
     );
@@ -92,8 +88,6 @@ describe("MasterEditHeader", () => {
 
   it("renders the card count once now that status moved out of the meta cluster", () => {
     renderHeader();
-    // The count is breakpoint-agnostic, so it renders a single time (previously
-    // it was duplicated across the mobile and desktop meta rows).
     expect(screen.getAllByText("5 cards")).toHaveLength(1);
   });
 
@@ -106,11 +100,9 @@ describe("MasterEditHeader", () => {
   it("opens the deck-settings dialog with the metadata form (no publish/delete sections)", async () => {
     const user = userEvent.setup();
     renderHeader();
-    // Deck settings now lives in the desktop split-button dropdown.
     await user.click(screen.getByTestId("master-edit-more-options"));
     await user.click(screen.getByTestId("master-edit-deck-settings"));
     expect(await screen.findByTestId("master-field-name")).toBeInTheDocument();
-    // Metadata-only: the form's in-dialog publish/delete sections are absent.
     expect(screen.queryByTestId("master-publish-section")).not.toBeInTheDocument();
     expect(screen.queryByTestId("master-row-delete-trigger")).not.toBeInTheDocument();
   });
@@ -161,7 +153,6 @@ describe("MasterEditHeader", () => {
       },
     ];
     renderHeader({}, mocks);
-    // Delete now lives in the desktop split-button dropdown.
     await user.click(screen.getByTestId("master-edit-more-options"));
     await user.click(screen.getByTestId("master-edit-delete"));
     const confirm = await screen.findByTestId("master-delete-dialog-confirm");
@@ -188,13 +179,10 @@ describe("MasterEditHeader", () => {
       },
     ];
     renderHeader({}, mocks);
-    // Open the deck-settings dialog from the desktop split-button dropdown.
     await user.click(screen.getByTestId("master-edit-more-options"));
     await user.click(screen.getByTestId("master-edit-deck-settings"));
     expect(await screen.findByTestId("master-field-name")).toBeInTheDocument();
-    // Submit the form without changing values (form submits prefilled values).
     await user.click(screen.getByTestId("master-form-submit"));
-    // On success the sheet closes and the route is refreshed.
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(toast.success).toHaveBeenCalled();
   });
@@ -223,9 +211,7 @@ describe("MasterEditHeader", () => {
     await user.click(screen.getByTestId("master-edit-deck-settings"));
     expect(await screen.findByTestId("master-field-name")).toBeInTheDocument();
     await user.click(screen.getByTestId("master-form-submit"));
-    // The backend validation message renders under the name field.
     await waitFor(() => expect(screen.getByText("Name is required")).toBeInTheDocument());
-    // The sheet stays open and route is NOT refreshed.
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -239,7 +225,6 @@ describe("MasterEditHeader", () => {
         },
       },
     ];
-    // DRAFT deck with cards so the publish button is enabled.
     renderHeader({}, mocks);
     await user.click(screen.getByTestId("master-edit-publish"));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
@@ -251,7 +236,6 @@ describe("MasterEditHeader", () => {
     renderHeader();
     const overflow = screen.getByTestId("master-edit-overflow");
     await user.click(overflow);
-    // Deck settings entry triggers the settings sheet.
     const settingsItem = await screen.findByTestId("master-edit-deck-settings-mobile");
     await user.click(settingsItem);
     expect(await screen.findByTestId("master-field-name")).toBeInTheDocument();
@@ -306,9 +290,6 @@ describe("MasterEditHeader", () => {
   });
 
   it("displays the cardCount prop (live count), not master.cardCount", () => {
-    // master.cardCount is 0 but the live cardCount prop is 5 — publish must be enabled.
-    // renderHeader spreads overrides onto DECK; here we explicitly pass cardCount=5 while
-    // the base DECK.cardCount would be 0 if we change it. To isolate, render directly.
     const { container } = render(
       <MockedProvider mocks={[]}>
         <NextIntlClientProvider locale="en" messages={enMessages} timeZone="UTC">
@@ -316,7 +297,6 @@ describe("MasterEditHeader", () => {
         </NextIntlClientProvider>
       </MockedProvider>,
     );
-    // Publish is enabled because the LIVE count is 5, even though master.cardCount is 0.
     const publishBtn = container.querySelector('[data-testid="master-edit-publish"]');
     expect(publishBtn).not.toBeDisabled();
   });

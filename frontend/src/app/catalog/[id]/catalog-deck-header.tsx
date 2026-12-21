@@ -5,31 +5,17 @@ import { CatalogImportButton } from "@/app/catalog/_components/catalog-import-bu
 import { DetailPageHeader } from "@/components/nav/detail-page-header";
 import type { CatalogMasterDeckQuery } from "@/generated/graphql";
 
-/** The published master deck the header renders. Non-null projection of `masterCardgroup`. */
 export type CatalogDeck = NonNullable<CatalogMasterDeckQuery["masterCardgroup"]>;
 
 type CatalogDeckHeaderProps = {
   deck: CatalogDeck;
-  /** Live card count, sourced from the connection's `totalCount`. */
   cardCount: number;
-  /** True while this deck's import mutation is in flight. */
   importing: boolean;
-  /** True once this deck has been imported in the current session. */
   imported: boolean;
   onImport: (id: string) => void;
 };
 
-/**
- * Detail-page header for the public catalog deck view. Composes the shared
- * {@link DetailPageHeader} (inline back to `/catalog`, centered card count) with
- * the deck's description paragraph and a full-width "Import this deck" CTA, all
- * rendered in the title-row slot below the app bar. The CTA sits below the
- * description rather than in the app-bar action cluster so it reads as the page's
- * primary call to action.
- *
- * Import state (`importing` / `imported` / `onImport`) is owned by the client and
- * threaded in via props; this component holds no mutation state of its own.
- */
+// Placing Import below the description makes it the primary action.
 export function CatalogDeckHeader({
   deck,
   cardCount,

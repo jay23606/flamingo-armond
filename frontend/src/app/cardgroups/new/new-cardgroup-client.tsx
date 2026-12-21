@@ -12,7 +12,6 @@ import { cardgroupEditPath, withCardgroupParam } from "@/lib/routes";
 
 interface NewCardgroupClientProps {
   showWelcome?: boolean;
-  /** Sanitized internal path to return to after creation, or null for the default redirect. */
   returnTo: string | null;
 }
 
@@ -21,19 +20,12 @@ export function NewCardgroupClient({ showWelcome = false, returnTo }: NewCardgro
   const t = useTranslations("Cardgroups");
   const tCommon = useTranslations("Common");
 
-  // The hook owns the create mutation, outcome routing, and the structured
-  // error state (validation / auth / limit / unexpected). Auth failures are
-  // surfaced as a degraded banner with a <Link href="/login"> rather than a
-  // redirect — see .claude/rules/frontend-rsc-error-handling.md.
+  // See .claude/rules/frontend-rsc-error-handling.md for the auth error policy.
   const { submit, loading, validationError, authError, limitError, unexpectedError } =
     useCreateCardgroupForm();
 
-  // Server-enforced cardgroup limit reached. Rendered as a banner so the user
-  // knows creation is blocked without a field-level error indicator.
   const formattedLimitError = limitError ? formatCardgroupLimit(t, limitError) : null;
 
-  // Anything the server did not explain: an unknown or empty payload
-  // ("unexpected") or a transport failure ("rejected").
   const unexpectedMessage = unexpectedError ? tCommon("somethingWentWrong") : null;
 
   async function handleSubmit(values: { name: string }) {

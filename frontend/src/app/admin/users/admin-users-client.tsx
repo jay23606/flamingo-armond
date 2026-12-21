@@ -52,8 +52,6 @@ function UserRowFromEdge({ edge, onEdit }: { edge: Edge; onEdit: (id: string) =>
   return <AdminUserRow user={{ ...user, roles }} onEdit={onEdit} />;
 }
 
-// Flatten the three-branch `classifyQueryError` result into a single banner
-// string for the edit sheet. Returns null when there is no error.
 function formatEditUserBannerError(
   kind: QueryErrorKind | null,
   editUserForbidden: string,
@@ -117,9 +115,7 @@ export function AdminUsersClient() {
 
   const { deleteUser } = useAdminUserMutations();
 
-  // Deletes a user (mutation + cache eviction live in the hook), then toasts and
-  // closes the sheet. Re-throws on failure so AdminUserProfileSheet's danger zone
-  // can render the reason.
+  // The danger zone needs the rejection to show why deletion failed.
   const handleDeleteUser = useCallback(
     async (id: string) => {
       await deleteUser(id);
@@ -161,7 +157,6 @@ export function AdminUsersClient() {
         </ErrorBanner>
       )}
 
-      {/* User list */}
       {edges.length > 0 && (
         <ul className="space-y-3" data-testid="admin-users-list">
           {edges.map((edge) => (

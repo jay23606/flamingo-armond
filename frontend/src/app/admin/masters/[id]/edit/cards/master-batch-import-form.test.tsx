@@ -99,7 +99,7 @@ describe("<MasterBatchImportForm> wiring", () => {
 
   it("disables the step 2 controls while the import mutation is in flight", async () => {
     const user = userEvent.setup();
-    // delay: Infinity keeps the mutation pending so the in-flight state stays observable.
+    // An infinite delay keeps the in-flight state observable.
     const delayedImportMock: MockedResponse = { ...importMock, delay: Infinity };
     renderWithIntl(
       <MockedProvider mocks={[validateMock, delayedImportMock]}>

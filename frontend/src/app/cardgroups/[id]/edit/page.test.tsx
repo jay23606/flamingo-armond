@@ -16,7 +16,7 @@ vi.mock("@/lib/apollo/server", () => ({
   gqlFetch: vi.fn(),
 }));
 
-// Stub the client component so the RSC page test does not need Apollo context
+// The client component requires Apollo context.
 vi.mock("./cardgroup-management-client", () => ({
   CardgroupManagementClient: ({
     cardgroup,

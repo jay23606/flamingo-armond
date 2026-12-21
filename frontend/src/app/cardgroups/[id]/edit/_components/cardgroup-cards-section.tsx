@@ -17,12 +17,6 @@ type Props = {
   cardgroupId: string;
   cardgroupName: string;
   initialConnection: CardsByCardgroupConnectionQuery["cardsByCardgroupConnection"] | null;
-  /**
-   * Renders the parent page-level header above the toolbar row with the live
-   * totalCount sourced from the Apollo cache. Batch import and Merge are
-   * handled on mobile via the global "+" Add menu and on desktop via the
-   * split-button menu in this section.
-   */
   renderPageHeader: (args: { totalCount: number }) => ReactNode;
 };
 
@@ -44,9 +38,7 @@ export function CardgroupCardsSection({
     });
   }, [cardgroupId]);
 
-  // The render-prop form lets CardsClient pass its live totalCount (read from
-  // Apollo cache, kept in sync with delete/bulk-delete/fetchMore) into the
-  // heading and any parent-level header without running a duplicate useQuery.
+  // The render prop avoids a duplicate query for the live count.
   const renderHeader = ({
     totalCount,
     onAddCard,
@@ -56,25 +48,16 @@ export function CardgroupCardsSection({
     onAddCard: () => void;
     onBatchImport: () => void;
   }) => (
-    // The page-level header (title + count subtitle) renders first; the action
-    // cluster sits on its own row below it, right-aligned on desktop. On mobile
-    // the two also stack — header on top, full-width Start learning hero below.
     <div>
       {renderPageHeader({ totalCount })}
       <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-end md:gap-2">
-        {/* Primary CTA: full-width brand hero on mobile (h-11 = 44px tap target),
-            compact on desktop. On mobile, Add card, Batch import, and Merge all
-            live in the global "+" header Add menu; the page-header overflow is
-            lifecycle-only (Rename + Delete). No duplicate add/import buttons
-            are rendered here on small screens. */}
         <Button asChild variant="brand" className="h-11 w-full px-8 md:h-9 md:w-auto md:px-4">
           <Link href={learnHref}>
             <Play aria-hidden="true" className="h-4 w-4" />
             {t("startLearning")}
           </Link>
         </Button>
-        {/* Desktop split button: secondary Add card + dropdown with Batch import.
-            Demoted to outline so Start learning is the single brand primary CTA. */}
+        {/* The outline keeps Start learning as the only primary action. */}
         <div className="hidden md:inline-flex">
           <Button
             type="button"
