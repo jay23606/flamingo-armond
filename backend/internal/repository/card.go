@@ -14,19 +14,11 @@ import (
 	"backend/internal/domain"
 )
 
-// cardsFrontIndex is the unique (cardgroup_id, front) index on public.cards.
 const cardsFrontIndex = "uq_cards_cardgroup_front"
 
-// ErrCardDuplicateFront is returned by Create, Update and FoldFrontCaseToTx when the
-// write collides with the (cardgroup_id, front) unique index. Standalone — do NOT join with
-// ErrNotFound; the row was found, which is precisely the failure.
+// A duplicate proves the row exists, so ErrNotFound would mislead callers.
 var ErrCardDuplicateFront = errors.New("repository: card with same front exists in cardgroup")
 
-// classifyCardDuplicateFront maps a Postgres unique violation on the
-// (cardgroup_id, front) index to ErrCardDuplicateFront, and returns nil for any
-// other error. Every write path that can collide — INSERT (Create), UPDATE (Update)
-// and the merge case fold (FoldFrontCaseToTx) — can hit the same constraint, so they
-// share this classifier rather than each spelling out the code/constraint pair.
 func classifyCardDuplicateFront(err error) error {
 	if pgConstraintViolation(err, "23505", cardsFrontIndex) {
 		return ErrCardDuplicateFront
@@ -34,20 +26,12 @@ func classifyCardDuplicateFront(err error) error {
 	return nil
 }
 
-// ErrCardCardgroupNotFound is returned by Create / UpsertManyTx when the
-// target cardgroup_id does not exist — a Postgres FK violation (23503) on
-// cards_cardgroup_id_fkey. Joined with ErrNotFound so callers matching the
-// general sentinel keep working. Named with the Card aggregate prefix because
-// ErrCardgroupNotFound is owned by the user-preference aggregate.
+// The user-preference aggregate already owns ErrCardgroupNotFound.
 var ErrCardCardgroupNotFound = errors.Join(
 	errors.New("repository: card: cardgroup not found"),
 	ErrNotFound,
 )
 
-// classifyCardFKError maps a Postgres FK violation (code 23503) on the
-// cards.cardgroup_id foreign key to ErrCardCardgroupNotFound. Returns nil for
-// any other error so callers can use it as a pre-filter before falling through
-// to eris.Wrap (mirrors classifyMasterCardFKError).
 func classifyCardFKError(err error) error {
 	if pgConstraintViolation(err, "23503", "cardgroup_id") {
 		return ErrCardCardgroupNotFound
@@ -72,7 +56,6 @@ type CardUpdate struct {
 	Back  *string
 }
 
-// SwipeTarget identifies a locked card by its stored ids.
 type SwipeTarget struct {
 	CardID      string
 	CardgroupID domain.CardgroupID
@@ -80,41 +63,19 @@ type SwipeTarget struct {
 
 type CardReadRepository interface {
 	FindByID(ctx context.Context, id string) (*domain.Card, error)
-	// LockSwipeTargetTx locks the card when it belongs to cardgroupID and ownerID owns that
-	// cardgroup. Any other case is ErrNotFound and locks nothing.
 	LockSwipeTargetTx(ctx context.Context, tx Tx, cardID string, cardgroupID domain.CardgroupID, ownerID domain.UserID) (SwipeTarget, error)
 	FindByIDs(ctx context.Context, ids []string) (map[string]*domain.Card, error)
-	// FindByCardgroupAndFront returns the card identified by the (cardgroup_id,
-	// front) unique key, or ErrNotFound when no such row exists. The front value
-	// is matched exactly; trimming is the caller's responsibility.
 	FindByCardgroupAndFront(ctx context.Context, cardgroupID, front string) (*domain.Card, error)
-	// CountMatchingFrontsFold returns the number of distinct case-folded fronts
-	// in the cardgroup that match the caller-supplied lowercase fronts. It counts
-	// multiple stored case variants once. Empty fronts returns 0 without a query.
-	// Inputs above bulkStatementChunkRows distinct fronts run as several pooled
-	// statements, each on its own snapshot.
 	CountMatchingFrontsFold(ctx context.Context, cardgroupID string, loweredFronts []string) (int64, error)
 }
 
 type CardPageRepository interface {
-	// FindPageByCardgroup returns at most first cards in id ASC order.
-	// A non-blank search filters both the page and totalCount by front/back.
 	FindPageByCardgroup(ctx context.Context, cardgroupID string, after *CardCursor, first int, search *string) ([]*domain.Card, error)
 	CountByCardgroup(ctx context.Context, cardgroupID string, search *string) (int64, error)
 }
 
-// CardSessionRepository reads a learn/practice session's card pool. Unlike
-// CardPageRepository these are non-paginated, limit-capped session fetches:
-// no cursor, no orderBy, no totalCount.
 type CardSessionRepository interface {
-	// FindDueCardsForUser returns review cards due before window.DueBefore,
-	// highest FSRS retrievability first, then never-seen cards newest-added first.
 	FindDueCardsForUser(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID, window domain.LearnWindow, limit int) ([]domain.DueCard, error)
-	// FindPracticeCardsForUser returns the FSRS-safe practice pool: cards whose
-	// last_review is at or after reviewedAfter. Callers pass
-	// LearnWindow.PracticeReviewedAfter(), so practice is the exact complement of
-	// FindDueCardsForUser's last_review guards (due is not consulted); it never
-	// advances FSRS scheduling.
 	FindPracticeCardsForUser(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID, reviewedAfter time.Time, limit int) ([]domain.DueCard, error)
 }
 
@@ -122,26 +83,8 @@ type CardWriteRepository interface {
 	Create(ctx context.Context, card *domain.Card) error
 	Update(ctx context.Context, id string, patch CardUpdate) (*domain.Card, error)
 	Delete(ctx context.Context, id string) error
-	// DeleteByIDs hard-deletes the cards whose ids are in the list AND whose
-	// cardgroup is owned by ownerID. Returns the number of rows actually deleted
-	// (cards owned by other users are silently skipped at SQL level so a single
-	// foreign id in the list does not abort the batch).
-	//
-	// Empty ids short-circuits to (0, nil) without touching the DB. With an empty
-	// slice GORM v2 omits the `WHERE id IN (?)` clause altogether, which would
-	// convert this `Delete` into an unbounded mass delete — far worse than a slow scan.
 	DeleteByIDs(ctx context.Context, ownerID string, ids []string) (int64, error)
-	// UpsertManyTx upserts cards by (cardgroup_id, front), overwriting `back` and `position`;
-	// the database trigger advances updated_at. Returns the per-row split between Inserted
-	// and Updated. Empty input is a no-op. Inputs above bulkStatementChunkRows run as several
-	// statements; tx must be a transaction so a later-chunk failure rolls back the earlier chunks.
 	UpsertManyTx(ctx context.Context, tx Tx, cards []*domain.Card) (UpsertManyTxResult, error)
-	// FoldFrontCaseToTx renames one case-insensitive match per incoming front to
-	// the incoming casing so a following UpsertManyTx updates it. Empty fronts
-	// returns 0 without touching the database. Inputs above bulkStatementChunkRows
-	// run as several statements; tx must be a transaction so a later-chunk failure
-	// rolls back the earlier chunks. A concurrent insert of the exact front returns
-	// ErrCardDuplicateFront.
 	FoldFrontCaseToTx(ctx context.Context, tx Tx, cardgroupID string, fronts []string) (int64, error)
 }
 
@@ -154,7 +97,6 @@ type CardRepository interface {
 
 type cardRepo struct{ db *gorm.DB }
 
-// *cardRepo implements each narrow interface CardRepository embeds.
 var (
 	_ CardReadRepository    = (*cardRepo)(nil)
 	_ CardPageRepository    = (*cardRepo)(nil)
@@ -192,7 +134,7 @@ func findCardByID(ctx context.Context, db *gorm.DB, id string) (*domain.Card, er
 	var row gormCard
 	err := db.WithContext(ctx).Where("id = ?", id).Take(&row).Error
 	if err != nil {
-		// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.
+		// SQLSTATE 22P02 identifies an invalid ID only if no other client-controlled parameter can cause it.
 		if errors.Is(err, gorm.ErrRecordNotFound) || pgInvalidTextRepresentation(err) {
 			return nil, ErrNotFound
 		}
@@ -259,7 +201,7 @@ func (r *cardRepo) CountMatchingFrontsFold(ctx context.Context, cardgroupID stri
 		return 0, nil
 	}
 	var total int64
-	// Not chunked on the raw input: a front repeated in two chunks would be counted twice.
+	// A front repeated across chunks would be counted twice.
 	distinct := slices.Compact(slices.Sorted(slices.Values(loweredFronts)))
 	for chunk := range slices.Chunk(distinct, bulkStatementChunkRows) {
 		var count int64
@@ -316,14 +258,11 @@ func (r *cardRepo) Delete(ctx context.Context, id string) error {
 }
 
 func (r *cardRepo) DeleteByIDs(ctx context.Context, ownerID string, ids []string) (int64, error) {
+	// GORM can omit an empty IN clause, risking a mass delete.
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	// Owner check at SQL: cards.cardgroup_id must reference a cardgroup the
-	// user owns. The subselect is the SOLE ownership gate — the usecase does
-	// no read-side owner check, so foreign-owned ids in the list are silently
-	// filtered out here. Do not remove the cardgroup_id IN (...) clause
-	// without adding an equivalent guard upstream.
+	// The subquery is the only ownership check for this deletion.
 	res := r.db.WithContext(ctx).
 		Where("id IN ? AND cardgroup_id IN (?)", ids,
 			r.db.Model(&gormCardgroup{}).Select("id").Where("owner_id = ?", ownerID),

@@ -6,8 +6,6 @@ import (
 	"github.com/rotisserie/eris"
 )
 
-// CardReview is the outcome of one review attempt.
-// Schedule and Record are non-nil exactly when Admission is ReviewAccepted.
 type CardReview struct {
 	Admission ReviewAdmission
 	Schedule  *UserCardFSRS
@@ -22,7 +20,6 @@ type ReviewInput struct {
 	Now         time.Time
 }
 
-// ReviewCard applies a validated rating without modifying the stored schedule.
 func ReviewCard(scheduler FSRSScheduler, existing *UserCardFSRS, in ReviewInput) (CardReview, error) {
 	// A new schedule starts with LastReview set to Now, so its first review bypasses admission.
 	if existing != nil {

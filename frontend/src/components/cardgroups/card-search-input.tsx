@@ -12,7 +12,6 @@ export function CardSearchInput({
 }) {
   const t = useTranslations("Cards");
   return (
-    // Desktop only: on mobile the search moves into the header-takeover bar.
     <div className="mb-3 hidden md:block">
       <SearchInput
         icon

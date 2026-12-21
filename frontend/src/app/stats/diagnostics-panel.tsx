@@ -17,29 +17,10 @@ const WINDOW_OPTIONS: ReadonlyArray<{ key: WindowKey; days: number }> = [
   { key: "days7", days: 7 },
 ];
 
-// Shared by the three rate tiles (retention / success / lapse) below — all three
-// format a 0..1 fraction as a whole-percent string.
 const PERCENT_FORMAT = { style: "percent", maximumFractionDigits: 0 } as const;
 
-// Stands in for the retention / lapse percentage when the window carries no
-// reviews of already-learned cards.
 const NO_RATE_VALUE = "—";
 
-/**
- * Diagnostics KPI row for `/stats`: six `StatTile`s over a locally selected
- * trailing window, each carrying a `StatHint` help popover. Rate
- * metrics (`retentionRate` / `successRate` / `lapseRate`) are fractions 0..1
- * rendered as whole-percent via `useFormatter`. `avgDifficulty` is normalized by
- * the backend to 0..1 (see `service.normalizedDifficulty`), so it is rescaled ×10
- * for display on the familiar 0–10 FSRS difficulty scale, shown to one decimal.
- * `studyStreak` uses the pluralized `diagnosticsStreakValue` message; `reviewCount`
- * is a grouped integer. Switching windows is synchronous because all snapshots
- * arrive in one query. When the selected window has no reviews, only the tile
- * area becomes an empty state so the window control remains available. When it
- * has reviews but none of already-learned cards (no `knownReviewCount`), the
- * retention and lapse tiles alone fall back to an explanatory empty state,
- * because the backend reports both rates as 0 for an absent population.
- */
 export function DiagnosticsPanel({
   performanceWindows,
 }: {
@@ -50,11 +31,8 @@ export function DiagnosticsPanel({
   const [selectedWindow, setSelectedWindow] = useState<WindowKey>("days365");
   const performance = performanceWindows[selectedWindow];
   const selectedDays = WINDOW_OPTIONS.find(({ key }) => key === selectedWindow)?.days ?? 365;
-  // The window has activity, but nothing that qualifies for the two gated rates.
-  // Test `!(knownReviewCount > 0)` (not `=== 0`) so that an unexpectedly-undefined
-  // value (a query / codegen / mock desync tsc cannot catch, since the field is
-  // typed non-null) falls through to the empty state below rather than back into a
-  // literal "0%" — the exact misdirection this gate removes.
+  // The backend reports zero retention and lapse rates when no known cards were reviewed.
+  // A stale query or mock can omit the non-null count, making 0% misleading.
   const noKnownReviews = !(performance.knownReviewCount > 0) && performance.reviewCount > 0;
 
   const tiles = [
@@ -98,7 +76,7 @@ export function DiagnosticsPanel({
     {
       key: "avgDifficulty",
       label: t("diagnosticsAvgDifficulty"),
-      // Backend serves this normalized to 0..1; rescale ×10 to the 0–10 FSRS scale.
+      // The backend normalizes FSRS difficulty from 0–10 to 0–1.
       value: format.number(performance.avgDifficulty * 10, { maximumFractionDigits: 1 }),
       caption: t("diagnosticsAvgDifficultyCaption"),
       hint: t("diagnosticsAvgDifficultyHint"),
@@ -136,9 +114,7 @@ export function DiagnosticsPanel({
         </fieldset>
       </div>
       {performance.reviewCount === 0 ? (
-        // Dormant learner: no reviews in the window. The backend returns
-        // placeholder rate values for an empty window, so show an empty state
-        // rather than render fabricated data as if it were real.
+        // Rates for an empty window are placeholders.
         <EmptyState
           className="p-6"
           body={t("diagnosticsNoActivityInWindow", { days: selectedDays })}

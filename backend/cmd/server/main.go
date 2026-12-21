@@ -47,27 +47,14 @@ const queryTimeout = 30 * time.Second
 const httpWriteTimeout = 35 * time.Second
 const defaultShutdownTimeout = 25 * time.Second
 
-// queryBodyLimitBytes caps the request body at ~2 MiB. It is the single source
-// of truth for the BodyLimit installed in newRouter; main_test.go references it
-// directly so the test and the production limit can never drift.
 const queryBodyLimitBytes int64 = 2 * 1024 * 1024
 
 type serverConfig struct {
-	shutdownTimeout time.Duration
-	// introspectionEnabled is the single source of truth for whether GraphQL
-	// introspection (and the Playground UI that depends on it) is served.
-	// Resolved from one predicate so the schema-introspection gate and the
-	// Playground route gate can never disagree.
+	shutdownTimeout      time.Duration
 	introspectionEnabled bool
 }
 
-// serverConfigFromEnv builds a serverConfig from environment variables.
-// SHUTDOWN_TIMEOUT accepts any value accepted by time.ParseDuration; invalid
-// or non-positive values fall back to defaultShutdownTimeout with a WARN log.
-//
-// Introspection is fail-safe: enabled only when GRAPHQL_INTROSPECTION is exactly
-// "on". Unset or any other value (including "true") keeps the schema hidden so a
-// new deploy target cannot leak it by forgetting to set the variable.
+// An unset environment variable must never expose the schema on a new deployment.
 func serverConfigFromEnv(logger *slog.Logger) serverConfig {
 	shutdownDur := defaultShutdownTimeout
 	if v := os.Getenv("SHUTDOWN_TIMEOUT"); v != "" {
@@ -88,7 +75,6 @@ func serverConfigFromEnv(logger *slog.Logger) serverConfig {
 	}
 }
 
-// appRepos shares one transaction runner and one set of repositories across usecases.
 type appRepos struct {
 	tx              repository.TxRunner
 	user            repository.UserRepository
@@ -121,7 +107,6 @@ func newAppRepos(db *database.DB, logger *slog.Logger) *appRepos {
 	}
 }
 
-// loaderDeps is the subset of repositories the GraphQL loader middleware needs.
 type loaderDeps struct {
 	user           repository.UserRepository
 	userRole       repository.UserRoleRepository
@@ -142,10 +127,6 @@ func (r *appRepos) loaderDeps() loaderDeps {
 	}
 }
 
-// buildResolver wires every usecase, the ping/notion handlers, and the GraphQL
-// resolver from the repository bundle. Extracted from run() so the wiring is
-// independently testable, mirroring warnIfNoAdmin. notionSyncHandler is nil
-// when notion sync is disabled.
 func buildResolver(
 	repos *appRepos,
 	adminGate *usecase.AdminGate,
@@ -157,9 +138,7 @@ func buildResolver(
 	masterDeckUC := usecase.NewMasterDeckUsecase(repos.masterCardgroup, repos.masterCard, repos.card, repos.cardgroup, repos.userRole, repos.tx, logger)
 	userUC := usecase.NewUserUsecase(repos.tx, repos.user, repos.userRole, logger)
 	cardgroupUC := usecase.NewCardgroupUsecase(repos.tx, repos.cardgroup, repos.userRole)
-	// Use the usecase port here, as with the CEFR word list below. Passing
-	// loader.UserPreferenceSource{} directly to NewLearnUsecase makes
-	// go-arch-lint infer a disallowed loader -> usecase dependency.
+	// Passing loader.UserPreferenceSource directly makes go-arch-lint infer a forbidden loader -> usecase dependency.
 	var learnPrefs usecase.UserPrefsForLearn = loader.UserPreferenceSource{}
 	learnUC := usecase.NewLearnUsecase(repos.card, repos.cardgroup, learnPrefs, service.NewOrderingPolicy(), 0, 0, nil)
 	swipeUC := usecase.NewSwipeUsecase(repos.tx, repos.card, repos.cardgroup, repos.swipeRecord, service.NewFSRSScheduler(), repos.userCardFSRS, logger)
@@ -180,10 +159,7 @@ func buildResolver(
 		}
 	}
 	cardUC := usecase.NewCardUsecase(repos.card, repos.cardgroup, logger)
-	// Type the word list as the domain.CEFRWordList port so the dependency
-	// edge the constructor creates is domain_service -> domain (allowed),
-	// rather than attributing the concrete *cefr.WordList type to a
-	// cefr -> domain_service edge (which the layer model forbids).
+	// Passing *cefr.WordList directly makes go-arch-lint infer a forbidden cefr -> domain_service dependency.
 	var cefrWords domain.CEFRWordList = cefr.NewWordList()
 	cefrClassifier := service.NewCEFRClassifier(cefrWords)
 	cefrUC := usecase.NewCEFRUsecase(cefrClassifier)
@@ -195,11 +171,6 @@ func buildResolver(
 	return resolvers, pingHandler, notionSyncHandler, nil
 }
 
-// buildNotionIntegration constructs the optional Notion sync infrastructure (the
-// fetcher and the master sync usecase) plus the sync handler, reading retry
-// tuning from the environment. The caller gates this on notionSyncDisabled to
-// preserve the disabled-path nil semantics; the only error path is
-// notion.RetryConfigFromEnv failing on a malformed env var.
 func buildNotionIntegration(
 	repos *appRepos,
 	notionEnv notionsync.EnvConfig,
@@ -229,10 +200,6 @@ func newGraphQLServer(r *resolver.Resolver, introspectionEnabled bool) *handler.
 
 	srv.Use(extension.FixedComplexityLimit(100))
 
-	// Introspection is fail-safe: opt-in only. The introspectionEnabled flag is
-	// resolved once in serverConfigFromEnv from a single predicate
-	// (GRAPHQL_INTROSPECTION == "on"), so this schema gate and the Playground
-	// route gate in newRouter can never disagree.
 	if introspectionEnabled {
 		srv.Use(extension.Introspection{})
 	}
@@ -255,31 +222,18 @@ func newRouter(
 	e.Use(internalmw.RequestID())
 	e.Use(middleware.Recover())
 	e.Use(middleware.RequestLogger())
-	// Cap the request body at ~2 MiB. gqlgen's transport.POST buffers the entire
-	// /query body into memory before parsing, so without this limit an
-	// unauthenticated oversized POST is a remote memory-exhaustion vector. The
-	// cap leaves headroom over the 1 MiB card-import payload plus JSON overhead.
-	// A request with an honest Content-Length header is rejected with 413 before
-	// the body is read; a chunked / no-Content-Length request is instead capped
-	// during the read by BodyLimit's wrapped limitedReader once the bytes read
-	// exceed the cap.
+	// gqlgen buffers the entire POST body, so oversized anonymous requests could exhaust memory.
+	// The limit leaves room for JSON overhead on a 1 MiB card import.
 	e.Use(middleware.BodyLimit(queryBodyLimitBytes))
 
-	// Register HEAD explicitly, as for /health below: a HEAD probe of the root
-	// otherwise returns 405 and is logged as an ERROR.
+	// Echo does not route HEAD to GET, so root probes would trigger 405 error logs.
 	e.Match([]string{http.MethodGet, http.MethodHead}, "/", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{
 			"service": "flamingo-armond-backend",
 		})
 	})
 
-	// /health answers both GET and HEAD. GET serves Render's deploy/liveness
-	// health checks; HEAD serves free-tier keep-warm pings from external uptime
-	// monitors that only issue HEAD requests. Echo does not auto-serve HEAD for
-	// a GET route (the router resolves HEAD to its own slot with no GET
-	// fallback), so a HEAD-only registration gap returns 405; register both
-	// methods explicitly. The HEAD response body is dropped by net/http, so the
-	// shared handler returns the same 200 payload for both.
+	// Render probes with GET, while some uptime monitors send only HEAD.
 	healthz := func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{
 			"status": "ok",
@@ -293,16 +247,7 @@ func newRouter(
 	}
 
 	gqlSrv := newGraphQLServer(resolvers, introspectionEnabled)
-	// Wrap only the GraphQL POST handler with otelhttp so the HTTP layer
-	// extracts an incoming traceparent and creates the root HTTP span.
-	// /health and /playground are intentionally excluded to reduce noise.
-	//
-	// WithPropagators: otelhttp.newConfig captures otel.GetTextMapPropagator()
-	// eagerly at construction time (config.go:57 in otelhttp@v0.61.0). The
-	// default behavior (omitting WithPropagators) does the same eager capture.
-	// Therefore newRouter MUST be called after telemetry.Init so that the global
-	// propagator is already set when this handler is constructed; otherwise
-	// traceparent extraction silently falls back to the no-op propagator.
+	// Tracing /health and /playground would add noise.
 	otelGQLHandler := otelhttp.NewHandler(
 		gqlSrv,
 		"graphql.http",
@@ -314,10 +259,7 @@ func newRouter(
 	q := e.Group("/query", internalmw.RequestTimeout(queryTimeout), authMW, loader.Middleware(ld.user, ld.userRole, ld.cardgroup, ld.card, ld.userPreference, ld.userCardFSRS))
 	q.POST("", echo.WrapHandler(otelGQLHandler))
 
-	// Gate the Playground UI on the same single introspectionEnabled flag as the
-	// schema introspection gate in newGraphQLServer: the UI is useless without
-	// introspection, so a deployment with introspection disabled does not serve
-	// it at all rather than serving a non-functional page.
+	// Playground requires schema introspection.
 	if introspectionEnabled {
 		e.GET("/playground", echo.WrapHandler(playground.Handler("GraphQL", "/query")))
 	}
@@ -325,14 +267,11 @@ func newRouter(
 	return e
 }
 
-// adminCounter is the narrow port warnIfNoAdmin needs from the user-role repository.
 type adminCounter interface {
 	CountAdmins(ctx context.Context) (int64, error)
 }
 
-// warnIfNoAdmin logs a WARN when no user holds the admin role, so a deployment
-// whose admin seed task never ran is visible at boot. A failed count is
-// non-fatal: the eris chain is logged and startup continues.
+// A missing admin seed task should be visible at startup.
 func warnIfNoAdmin(ctx context.Context, logger *slog.Logger, counter adminCounter) {
 	adminCount, err := counter.CountAdmins(ctx)
 	if err != nil {
@@ -346,11 +285,7 @@ func warnIfNoAdmin(ctx context.Context, logger *slog.Logger, counter adminCounte
 }
 
 func run(ctx context.Context, logger *slog.Logger) error {
-	// telemetry.Init must run first: it registers the global TracerProvider and
-	// TextMapPropagator via otel.SetTextMapPropagator. newRouter (called below)
-	// constructs the otelhttp handler, which captures otel.GetTextMapPropagator()
-	// eagerly at construction time. Reversing this order would silently drop
-	// traceparent extraction for every incoming request.
+	// newRouter captures the global propagator at construction, so initializing telemetry later would silently drop traceparent.
 	tracerShutdown, err := telemetry.Init(ctx, logger)
 	if err != nil {
 		return eris.Wrap(err, "run: telemetry init")
@@ -409,10 +344,6 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	// newRouter must be called after telemetry.Init: the otelhttp handler it
-	// constructs reads otel.GetTextMapPropagator() eagerly (it is newRouter, not
-	// the buildResolver call just above, that constructs that handler). See comment
-	// above telemetry.Init for the full ordering invariant.
 	e := newRouter(resolvers, authMW, repos.loaderDeps(), pingHandler, notionSyncHandler, srvCfg.introspectionEnabled)
 	e.Logger = logger
 
@@ -445,9 +376,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		logger.Info("shutdown signal received", "timeout", timeout.String())
 		sctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		// Shutdown HTTP first so in-flight requests release DB conns before we
-		// close the pool. db.Close is called unconditionally afterwards so the
-		// pool is released even if Shutdown times out.
+		// In-flight requests need time to release their connections before the pool closes.
 		shutdownErr := srv.Shutdown(sctx)
 		db.Close()
 		if tracerErr := tracerShutdown(sctx); tracerErr != nil {
@@ -470,12 +399,7 @@ func main() {
 	logger := slog.New(logging.NewContextHandler(slog.NewJSONHandler(os.Stderr, nil), internalmw.RequestIDFromContext))
 	slog.SetDefault(logger)
 
-	// Load .env.local for local dev. Overload (not Load) so .env.local wins
-	// over inherited shell env: mise auto-exports the root .env (production
-	// template, with empty placeholders for keys like NOTION_MASTER_CARDGROUP_NAME),
-	// which would otherwise mask the local-dev values written by
-	// `make notion-local-setup`. Production (Render) is unaffected because
-	// .env.local is gitignored and never deployed.
+	// Empty placeholders exported by mise from the root .env would otherwise mask .env.local values.
 	_ = godotenv.Overload(".env.local")
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)

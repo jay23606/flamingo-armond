@@ -16,13 +16,7 @@ const (
 )
 
 type CardRepoForLearn interface {
-	// FindDueCardsForUser fetches one learn-queue batch bounded by window; see
-	// domain.LearnWindow for the field-to-SQL-comparator mapping.
 	FindDueCardsForUser(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID, window domain.LearnWindow, limit int) ([]domain.DueCard, error)
-	// FindPracticeCardsForUser returns cards FindDueCardsForUser withholds because of
-	// their last_review (reviewed in today's JST learn day or on the current UTC date):
-	// last_review at or after reviewedAfter. The server randomizes row order; the
-	// usecase preserves it verbatim.
 	FindPracticeCardsForUser(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID, reviewedAfter time.Time, limit int) ([]domain.DueCard, error)
 }
 
@@ -30,20 +24,12 @@ type CardgroupRepoForLearn interface {
 	FindByID(ctx context.Context, id string) (*domain.Cardgroup, error)
 }
 
-// UserPrefsForLearn reads the caller's preference through loader.UserPreferenceSource.
 type UserPrefsForLearn interface {
-	// Load returns nil, nil when the user has no stored preference.
 	Load(ctx context.Context, userID string) (*domain.UserPreference, error)
 }
 
-// LearnUsecase surfaces due-card retrieval for a learning session.
 type LearnUsecase interface {
 	NextDueCards(ctx context.Context, cardgroupID string, limit *int) ([]domain.DueCard, error)
-	// PracticeTodaysCards returns the cards NextDueCards withholds because of their
-	// last_review: reviewed in today's JST learn day or on the current UTC date (the exact
-	// complement of the review window's last_review guards). Read-only: no FSRS ordering,
-	// no writes. Returns Unauthenticated when the caller does not own the cardgroup,
-	// BadUserInput when the cardgroup is missing.
 	PracticeTodaysCards(ctx context.Context, cardgroupID string, limit *int) ([]domain.DueCard, error)
 }
 
@@ -100,11 +86,6 @@ func NewLearnUsecase(
 	}
 }
 
-// authorizeCardgroupForLearn resolves the cardgroup and verifies the caller owns
-// it. It is shared by NextDueCards and PracticeTodaysCards so the two windows
-// cannot drift in how they translate auth and cardgroup-lookup failures.
-// Returns the authenticated user on success; the cardgroup itself is discarded
-// (callers only need the ownership decision and the user's Sub).
 func (u *learnUsecase) authorizeCardgroupForLearn(ctx context.Context, cardgroupID string) (*auth.AuthUser, error) {
 	user := auth.UserFrom(ctx)
 	if err := requireCallerSub(user); err != nil {
@@ -116,8 +97,6 @@ func (u *learnUsecase) authorizeCardgroupForLearn(ctx context.Context, cardgroup
 	return user, nil
 }
 
-// NextDueCards returns up to limit due cards (clamped to [1, maxLimit]; a nil or non-positive limit falls back to defaultLimit).
-// Returns Unauthenticated when the caller does not own the cardgroup, BadUserInput when the cardgroup is missing.
 func (u *learnUsecase) NextDueCards(ctx context.Context, cardgroupID string, limit *int) ([]domain.DueCard, error) {
 	user, err := u.authorizeCardgroupForLearn(ctx, cardgroupID)
 	if err != nil {
@@ -129,9 +108,7 @@ func (u *learnUsecase) NextDueCards(ctx context.Context, cardgroupID string, lim
 	}
 	n = u.clampLimit(n)
 	now := u.clock.Now().UTC()
-	// LearnWindow.CreditReviewedBefore is the UTC-date credit bound for the
-	// review window: a card repeated on the same UTC calendar date
-	// earns zero FSRS scheduling credit, so it must not be served.
+	// FSRS gives no scheduling credit for repeat reviews on the same UTC date.
 	due, err := u.cardRepo.FindDueCardsForUser(ctx, domain.UserID(user.Sub), domain.CardgroupID(cardgroupID), domain.NewLearnWindow(now), n)
 	if err != nil {
 		return nil, wrapInfraErr(err, "usecase: learn: find due cards")
@@ -147,11 +124,6 @@ func (u *learnUsecase) NextDueCards(ctx context.Context, cardgroupID string, lim
 	return ordered, nil
 }
 
-// PracticeTodaysCards returns the cards NextDueCards withholds because of their
-// last_review: reviewed in today's JST learn day or on the current UTC date (the exact
-// complement of the review window's last_review guards). Strictly read-only: it never
-// invokes OrderingPolicy and never writes; the repository's server-side random row
-// order is preserved verbatim.
 func (u *learnUsecase) PracticeTodaysCards(ctx context.Context, cardgroupID string, limit *int) ([]domain.DueCard, error) {
 	user, err := u.authorizeCardgroupForLearn(ctx, cardgroupID)
 	if err != nil {
@@ -168,8 +140,7 @@ func (u *learnUsecase) PracticeTodaysCards(ctx context.Context, cardgroupID stri
 	if err != nil {
 		return nil, wrapInfraErr(err, "usecase: learn: find practice cards")
 	}
-	// Preserve repository order (already randomized server-side); do not apply
-	// OrderingPolicy and do not truncate beyond the clamp. Empty stays non-nil.
+	// The server already randomizes practice cards.
 	if rows == nil {
 		return []domain.DueCard{}, nil
 	}
@@ -186,11 +157,7 @@ func (u *learnUsecase) clampLimit(limit int) int {
 	return limit
 }
 
-// clampPracticeLimit clamps the practice-mode limit. Unlike clampLimit, the default
-// IS the cap: a missing or non-positive limit yields the cap (u.maxLimit), because
-// the unit of practice is the whole practice pool (every card NextDueCards withholds
-// by last_review), not a paged subset. The deliberate asymmetry with clampLimit's
-// default-20 is why this is a separate named method.
+// Practice targets the whole pool, so a page-sized default would cut the session short.
 func (u *learnUsecase) clampPracticeLimit(limit int) int {
 	if limit <= 0 {
 		return u.maxLimit

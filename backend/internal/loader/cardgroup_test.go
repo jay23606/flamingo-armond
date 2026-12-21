@@ -13,8 +13,6 @@ import (
 	"backend/internal/loader"
 )
 
-// loadAllCardgroups concurrently loads all ids through l.Cardgroup and returns
-// aligned results/errors.
 func loadAllCardgroups(ctx context.Context, l *loader.Loaders, ids []string) ([]*domain.Cardgroup, []error) {
 	results := make([]*domain.Cardgroup, len(ids))
 	errs := make([]error, len(ids))
@@ -49,7 +47,6 @@ func TestCardgroupLoader_BatchesNCallsIntoOne(t *testing.T) {
 			},
 		}
 
-		// Build 100 distinct keys to exercise a single large batch.
 		ids := make([]string, 100)
 		for i := range ids {
 			ids[i] = fmt.Sprintf("cg-%03d", i)

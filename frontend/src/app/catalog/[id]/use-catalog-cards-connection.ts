@@ -36,10 +36,6 @@ const CATALOG_CARDS_CONNECTION_CONFIG = defineEntityCardsConnectionConfig({
   logScope: "[catalog-deck]",
 });
 
-// Catalog deck-detail card pagination — a thin wrapper over the shared
-// useEntityCardsConnection factory, mirroring `useCardsConnection`. The list is
-// CARDS (not the /catalog cardgroups gallery), so the client passes a cards
-// fetchMore fallback message; see `.claude/rules/pagination.md`.
 export function useCatalogCardsConnection(
   input: UseCatalogCardsConnectionInput,
 ): UseCatalogCardsConnectionResult {

@@ -18,15 +18,7 @@ import {
 } from "../../../../__tests__/utils/mock-apollo-paginated";
 import { PracticeClient } from "./practice-client";
 
-// ---------------------------------------------------------------------------
-// SwipeCardStack mock — same shape as learn-client.test.tsx.
-//
-// React 19 passes refs as plain props, so the mock accepts a `ref` prop and
-// wires it to useImperativeHandle. triggerSwipe calls onCardSwiped with the
-// first card in the `cards` array. The real CardContent is rendered so the
-// active card's front text is queryable without the next/dynamic AnimatedCard
-// chunk.
-// ---------------------------------------------------------------------------
+// Rendering CardContent directly makes the front text queryable without loading AnimatedCard.
 type SwipeCardStackOnCardSwiped = Parameters<
   typeof import("@/components/learn/swipe-card-stack")["SwipeCardStack"]
 >[0]["onCardSwiped"];
@@ -51,9 +43,6 @@ vi.mock("@/components/learn/swipe-card-stack", () => ({
   },
 }));
 
-// ---------------------------------------------------------------------------
-// LearnActionBar mock — exposes onRate, identical to learn-client.test.tsx.
-// ---------------------------------------------------------------------------
 vi.mock("@/components/learn/learn-action-bar", () => ({
   LearnActionBar: (props: { onRate: (d: "left" | "down" | "right") => void }) => (
     <div data-testid="learn-action-bar">
@@ -70,14 +59,7 @@ vi.mock("@/components/learn/learn-action-bar", () => ({
   ),
 }));
 
-// ---------------------------------------------------------------------------
-// File-wide MockedProvider leak spy. The PracticeClient must never fire any
-// mutation. `operationNames` lists three names: the query "PracticeTodaysCards"
-// plus the two swipe-path mutations "HandleSwipe" and "SetLastViewedCardgroup".
-// The two mutation names are INCLUDED deliberately — with NO mutation mocks
-// provided, any stray mutation fired by the practice path surfaces as an
-// unmatched request that `assertNoLeaks` catches as a leak.
-// ---------------------------------------------------------------------------
+// Leave mutations unmocked so the leak spy catches any write during practice.
 let leakSpy: ApolloMockLeakSpyResult;
 
 beforeEach(() => {
@@ -113,7 +95,6 @@ function makeCard(id: string, front: string, back: string): SwipeCardData & { __
   };
 }
 
-/** Build a PracticeTodaysCards mock returning `cards`, tracking call count. */
 function makePracticeMock(cards: ReturnType<typeof makeCard>[], opts?: { delay?: number }) {
   let calls = 0;
   const mock = {
@@ -130,7 +111,6 @@ function makePracticeMock(cards: ReturnType<typeof makeCard>[], opts?: { delay?:
   return { mock, callCount: () => calls };
 }
 
-/** Build a PracticeTodaysCards mock that fails with a network error. */
 function makePracticeErrorMock() {
   return {
     request: {
@@ -141,13 +121,6 @@ function makePracticeErrorMock() {
   };
 }
 
-/**
- * Build a PracticeTodaysCards mock that fails with a FIELD-level BAD_USER_INPUT
- * GraphQL error (e.g. opening practice for a deleted cardgroup, so the backend
- * rejects with `extensions.field == "cardgroupId"`). For this shape
- * `getBackendErrorBanner` returns `undefined`, so the component must render its
- * own fallback copy instead of an empty banner.
- */
 function makePracticeFieldErrorMock() {
   return {
     request: {
@@ -172,12 +145,7 @@ function renderPractice(mocks: unknown[]) {
   );
 }
 
-/**
- * Assert the structured `[PracticeClient] query failed` log fired and that its
- * payload omits a `message` key (PII rule — backend messages may echo
- * user-authored card content). Returns the payload so a caller can make
- * additional shape assertions (e.g. `cardgroupId`).
- */
+// Backend messages may echo user-authored card content.
 function expectMessageFreeFailureLog(
   consoleErrorSpy: ReturnType<typeof vi.spyOn>,
 ): Record<string, unknown> {
@@ -215,7 +183,6 @@ describe("<PracticeClient>", () => {
       ).toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: "Study again" })).not.toBeInTheDocument();
-    // No practice swipes can be recorded, so no mutation must have fired.
     leakSpy.assertNoLeaks();
   });
 
@@ -231,7 +198,6 @@ describe("<PracticeClient>", () => {
       expect(screen.getByText("Hello")).toBeInTheDocument();
     });
 
-    // Swipe Easy retires the active card. Repeat until the queue is empty.
     await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
     await waitFor(() => {
       expect(screen.getByText("Bye")).toBeInTheDocument();
@@ -243,7 +209,6 @@ describe("<PracticeClient>", () => {
     });
     expect(screen.getByRole("button", { name: "Study again" })).toBeInTheDocument();
 
-    // The whole flow must not have fired any mutation (leak spy clean).
     leakSpy.assertNoLeaks();
   });
 
@@ -267,7 +232,6 @@ describe("<PracticeClient>", () => {
         expect(screen.getByText("Bye")).toBeInTheDocument();
       });
 
-      // Retire the next card so the re-queued card becomes active again.
       await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
       await waitFor(() => {
         expect(screen.getByText("Hello")).toBeInTheDocument();
@@ -282,21 +246,17 @@ describe("<PracticeClient>", () => {
     const user = userEvent.setup();
     const first = makePracticeMock([makeCard("c-1", "Hello", "Hola")]);
     const second = makePracticeMock([makeCard("c-9", "Restart", "Reinicio")]);
-    // Two mocks for the same request: the first satisfies the initial mount,
-    // the second satisfies the refetch triggered by Study again.
     renderPractice([first.mock, second.mock]);
 
     await waitFor(() => {
       expect(screen.getByText("Hello")).toBeInTheDocument();
     });
 
-    // Retire the only card → round complete.
     await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Practice complete" })).toBeInTheDocument();
     });
 
-    // Study again triggers a second fetch and re-seeds the round.
     await user.click(screen.getByRole("button", { name: "Study again" }));
 
     await waitFor(() => {
@@ -309,16 +269,12 @@ describe("<PracticeClient>", () => {
   });
 
   it("renders the skeleton while the initial fetch is in flight, before data resolves", async () => {
-    // A delayed mock keeps the first request pending so the skeleton branch is
-    // observable before the card stack renders.
     const { mock } = makePracticeMock([makeCard("c-1", "Hello", "Hola")], { delay: 30 });
     renderPractice([mock]);
 
-    // While loading with an empty local queue, the LearnSkeleton is shown.
     expect(screen.getByLabelText("Loading flashcards")).toBeInTheDocument();
     expect(screen.queryByText("Hello")).not.toBeInTheDocument();
 
-    // Once the fetch settles, the stack replaces the skeleton.
     await waitFor(() => {
       expect(screen.getByText("Hello")).toBeInTheDocument();
     });
@@ -329,7 +285,6 @@ describe("<PracticeClient>", () => {
   it("shows an error banner with a Retry button on initial-load failure, and Retry recovers", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const success = makePracticeMock([makeCard("c-1", "Hello", "Hola")]);
-    // First request errors (initial load); the second satisfies the Retry.
     renderPractice([makePracticeErrorMock(), success.mock]);
 
     await waitFor(() => {
@@ -338,11 +293,8 @@ describe("<PracticeClient>", () => {
     const retry = screen.getByRole("button", { name: "Retry" });
     expect(retry).toBeInTheDocument();
 
-    // Structured log fired once, keyed on the error, WITHOUT a `message` key
-    // (PII rule — backend messages may echo user-authored content).
     expect(expectMessageFreeFailureLog(consoleErrorSpy)).toMatchObject({ cardgroupId: CG_ID });
 
-    // Retry re-runs the query; the second (successful) mock recovers the stack.
     const user = userEvent.setup();
     await user.click(retry);
 
@@ -358,24 +310,19 @@ describe("<PracticeClient>", () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const user = userEvent.setup();
     const first = makePracticeMock([makeCard("c-1", "Hello", "Hola")]);
-    // First mount succeeds; the Study-again refetch errors.
     renderPractice([first.mock, makePracticeErrorMock()]);
 
     await waitFor(() => {
       expect(screen.getByText("Hello")).toBeInTheDocument();
     });
 
-    // Retire the only card → round complete.
     await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Practice complete" })).toBeInTheDocument();
     });
 
-    // Study again triggers the failing refetch.
     await user.click(screen.getByRole("button", { name: "Study again" }));
 
-    // The failure surfaces as the error banner + Retry, NOT a silent fall-back
-    // to the completion screen.
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
     });
@@ -390,22 +337,17 @@ describe("<PracticeClient>", () => {
 
   it("renders fallback banner copy (not an empty box) on a field-level BAD_USER_INPUT error", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    // A field-level BAD_USER_INPUT (e.g. deleted cardgroup) makes
-    // `getBackendErrorBanner` return undefined; the component must fall back to
-    // its own copy so the alert is never an empty red box.
     renderPractice([makePracticeFieldErrorMock()]);
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
     });
 
-    // The banner shows the non-empty fallback string, and a Retry is offered.
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Could not load today's practice cards. Please try again.");
     expect(alert.textContent?.trim().length ?? 0).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
 
-    // The structured failure log still fires, keyed on the error, message-free.
     expectMessageFreeFailureLog(consoleErrorSpy);
 
     leakSpy.assertNoLeaks();
@@ -415,7 +357,6 @@ describe("<PracticeClient>", () => {
   it("shows the skeleton (not the completion screen) while a Study-again restart is in flight", async () => {
     const user = userEvent.setup();
     const first = makePracticeMock([makeCard("c-1", "Hello", "Hola")]);
-    // The Study-again refetch is delayed so its in-flight window is observable.
     const second = makePracticeMock([makeCard("c-9", "Restart", "Reinicio")], { delay: 40 });
     renderPractice([first.mock, second.mock]);
 
@@ -423,16 +364,12 @@ describe("<PracticeClient>", () => {
       expect(screen.getByText("Hello")).toBeInTheDocument();
     });
 
-    // Retire the only card → round complete.
     await user.click(screen.getByRole("button", { name: "Rate as Easy" }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Practice complete" })).toBeInTheDocument();
     });
 
-    // Study again clears the queue and refetches. While the (delayed) refetch is
-    // in flight, the skeleton is shown — the stale completion screen must NOT
-    // reappear (that would make the button look like a no-op and invite a
-    // double-click).
+    // A stale completion screen makes Study again look unresponsive and invites a double-click.
     await user.click(screen.getByRole("button", { name: "Study again" }));
 
     await waitFor(() => {
@@ -440,7 +377,6 @@ describe("<PracticeClient>", () => {
     });
     expect(screen.queryByRole("heading", { name: "Practice complete" })).not.toBeInTheDocument();
 
-    // The new round eventually renders once the refetch settles.
     await waitFor(() => {
       expect(screen.getByText("Restart")).toBeInTheDocument();
     });
@@ -448,13 +384,7 @@ describe("<PracticeClient>", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Static source guards — practice mode is FSRS-safe by construction.
-//
-// The imports in practice-client.tsx are module-scoped, so `.toString()` on the
-// component cannot see them. Read the source file directly and assert the
-// swipe-mutation surface never appears.
-// ---------------------------------------------------------------------------
+// Function.toString() cannot expose module-level imports.
 describe("PracticeClient FSRS-safe source guards", () => {
   const source = readFileSync(
     join(process.cwd(), "src/app/learn/[cardgroupId]/practice-client.tsx"),

@@ -23,8 +23,6 @@ func TestNewTxRunner_NilDB_ReturnsNil(t *testing.T) {
 func TestNewTxRunner_NonNilDB_ReturnsRunner(t *testing.T) {
 	t.Parallel()
 
-	// A zero-value *gorm.DB is enough to assert the returned func is non-nil.
-	// The runner is never invoked here, so no live connection is dereferenced.
 	if got := repository.NewTxRunner(&gorm.DB{}); got == nil {
 		t.Fatalf("repository.NewTxRunner(&gorm.DB{}) = nil runner, want non-nil")
 	}

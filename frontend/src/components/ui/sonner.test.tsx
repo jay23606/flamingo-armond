@@ -6,9 +6,7 @@ import { toast } from "sonner";
 import { describe, expect, it } from "vitest";
 import { Toaster } from "./sonner";
 
-// Regression guard for the brand-accent decision: the default toast surface is the
-// brand coral, driven through sonner's --normal-* CSS custom properties (utility
-// classes lose to sonner's own selectors, so the colour MUST flow through the vars).
+// Sonner's selectors override utility classes, so the toast color needs CSS variables.
 describe("Toaster (sonner.tsx) brand accent regression guard", () => {
   it("drives the default toast surface off the brand palette (source guard)", () => {
     const source = readFileSync(resolve(__dirname, "./sonner.tsx"), "utf-8");

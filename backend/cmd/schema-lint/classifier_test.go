@@ -9,10 +9,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// helper returns a zero-value ClassifierConfig (no interface-to-impl mappings).
 func noIfaceConfig() ClassifierConfig { return ClassifierConfig{} }
 
-// makeAllowlist constructs an Allowlist from a slice of mutation names.
 func makeAllowlist(names ...string) Allowlist {
 	al := make(Allowlist, len(names))
 	for _, n := range names {
@@ -20,8 +18,6 @@ func makeAllowlist(names ...string) Allowlist {
 	}
 	return al
 }
-
-// --- Classify tests ----------------------------------------------------------
 
 func TestClassify_SingleBareEmit_NoAllowlist_OneViolation(t *testing.T) {
 	t.Parallel()
@@ -172,7 +168,7 @@ func TestClassify_SchemaSideDrift_NoResolverMethod(t *testing.T) {
 		{Field: "updateRole", ReturnType: "Role!", IsBare: true},
 	}
 	resolver := ResolverWalkResult{
-		Mappings: []ResolverMapping{}, // no matching resolver
+		Mappings: []ResolverMapping{},
 	}
 	usecase := []UsecaseMethod{}
 	fieldMap := map[string]string{}
@@ -197,7 +193,7 @@ func TestClassify_SchemaSideDrift_NoResolverMethod(t *testing.T) {
 func TestClassify_ResolverSideDrift_NoMutationField(t *testing.T) {
 	t.Parallel()
 
-	schema := []MutationReturn{} // no mutation declared
+	schema := []MutationReturn{}
 	resolver := ResolverWalkResult{
 		Mappings: []ResolverMapping{
 			{
@@ -232,7 +228,6 @@ func TestClassify_ResolverSideDrift_NoMutationField(t *testing.T) {
 func TestClassify_MultiCallResolver_EmissionORAggregation(t *testing.T) {
 	t.Parallel()
 
-	// First call does NOT emit; second call DOES emit.
 	schema := []MutationReturn{
 		{Field: "handleSwipe", ReturnType: "Card!", IsBare: true},
 	}
@@ -271,9 +266,6 @@ func TestClassify_MultiCallResolver_EmissionORAggregation(t *testing.T) {
 	}
 }
 
-// TestClassify_MultiCallResolver_EmissionORAggregation_ReverseDirection asserts
-// the symmetric case: first call DOES emit, second call does NOT. The result
-// must still be a single violation, proving OR semantics are not order-dependent.
 func TestClassify_MultiCallResolver_EmissionORAggregation_ReverseDirection(t *testing.T) {
 	t.Parallel()
 
@@ -286,8 +278,8 @@ func TestClassify_MultiCallResolver_EmissionORAggregation_ReverseDirection(t *te
 				MutationField:  "handleSwipe",
 				ResolverMethod: "HandleSwipe",
 				UsecaseCalls: []UsecaseCall{
-					{Selector: "CardUC", Method: "Create"},   // emits
-					{Selector: "CardgroupUC", Method: "Get"}, // does not emit
+					{Selector: "CardUC", Method: "Create"},
+					{Selector: "CardgroupUC", Method: "Get"},
 				},
 			},
 		},
@@ -318,8 +310,6 @@ func TestClassify_MultiCallResolver_EmissionORAggregation_ReverseDirection(t *te
 func TestClassify_InterfaceToImplResolution(t *testing.T) {
 	t.Parallel()
 
-	// AdminRoleUC is declared as interface type AdminRoleUsecase in the resolver
-	// struct. The impl is adminRoleUsecase.
 	schema := []MutationReturn{
 		{Field: "updateRole", ReturnType: "Role!", IsBare: true},
 	}
@@ -334,12 +324,10 @@ func TestClassify_InterfaceToImplResolution(t *testing.T) {
 			},
 		},
 	}
-	// LoadResolverFieldMap returns the interface name; impl differs.
 	fieldMap := map[string]string{
-		"AdminRoleUC": "AdminRoleUsecase", // interface name from resolver.go
+		"AdminRoleUC": "AdminRoleUsecase",
 	}
 	usecase := []UsecaseMethod{
-		// The method is on the *impl*, not the interface.
 		{ReceiverType: "*adminRoleUsecase", Method: "Update", EmitsTypedError: true},
 	}
 	allowlist := makeAllowlist()
@@ -362,11 +350,6 @@ func TestClassify_InterfaceToImplResolution(t *testing.T) {
 	}
 }
 
-// TestClassify_UnresolvableSelector_EmitsDrift asserts that a resolver method
-// whose usecase selector cannot be resolved via the field map (and is also
-// not present in InterfaceToImpl) produces a classifier drift. This prevents
-// the silent failure mode where a new interface-typed Resolver field is
-// added but the hardcoded interfaceToImpl map is not extended.
 func TestClassify_UnresolvableSelector_EmitsDrift(t *testing.T) {
 	t.Parallel()
 
@@ -385,7 +368,6 @@ func TestClassify_UnresolvableSelector_EmitsDrift(t *testing.T) {
 		},
 	}
 	usecase := []UsecaseMethod{}
-	// Field map deliberately omits MysteryUC.
 	fieldMap := map[string]string{}
 	allowlist := makeAllowlist()
 
@@ -406,12 +388,6 @@ func TestClassify_UnresolvableSelector_EmitsDrift(t *testing.T) {
 	}
 }
 
-// TestClassify_ResolvableSelectorButMissingMethod_NoDrift asserts that when
-// the selector resolves but the method does not match any UsecaseMethod entry
-// (e.g. the method does not exist on that receiver), the classifier does NOT
-// emit a drift for that case — that is a separate "method not in usecase scope"
-// concern, not the silent-disable failure the unresolvable-selector drift
-// guards against.
 func TestClassify_ResolvableSelectorButMissingMethod_NoDrift(t *testing.T) {
 	t.Parallel()
 
@@ -430,7 +406,6 @@ func TestClassify_ResolvableSelectorButMissingMethod_NoDrift(t *testing.T) {
 		},
 	}
 	usecase := []UsecaseMethod{
-		// Different method name; the call's method is not represented.
 		{ReceiverType: "*adminRoleUsecase", Method: "Update", EmitsTypedError: true},
 	}
 	fieldMap := map[string]string{"AdminRoleUC": "adminRoleUsecase"}
@@ -482,13 +457,10 @@ func TestClassify_SortedOutput_Deterministic(t *testing.T) {
 	if len(violations) != 2 {
 		t.Fatalf("expected 2 violations, got %d", len(violations))
 	}
-	// Must be sorted: createRole < updateRole.
 	if violations[0].Mutation != "createRole" || violations[1].Mutation != "updateRole" {
 		t.Errorf("violations not sorted: got [%s, %s]", violations[0].Mutation, violations[1].Mutation)
 	}
 }
-
-// --- LoadAllowlist tests -----------------------------------------------------
 
 func TestLoadAllowlist_BlankLinesAndComments(t *testing.T) {
 	t.Parallel()
@@ -587,12 +559,9 @@ func TestLoadAllowlist_NonExistentFile(t *testing.T) {
 	}
 }
 
-// --- LoadResolverFieldMap tests ----------------------------------------------
-
 func TestLoadResolverFieldMap(t *testing.T) {
 	t.Parallel()
 
-	// Write a minimal resolver.go fixture to a temp file.
 	dir := t.TempDir()
 	resolverSrc := `package resolver
 
@@ -614,20 +583,17 @@ type Resolver struct {
 	}
 
 	want := map[string]string{
-		"CardUC":      "CardUsecase",      // *usecase.CardUsecase -> "CardUsecase"
-		"AdminRoleUC": "AdminRoleUsecase", // usecase.AdminRoleUsecase -> "AdminRoleUsecase"
+		"CardUC":      "CardUsecase",
+		"AdminRoleUC": "AdminRoleUsecase",
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("field map mismatch (-want +got):\n%s", diff)
 	}
 }
 
-// --- AllowlistRotEntries tests -----------------------------------------------
-
 func TestAllowlistRotEntries_PromotedMutation_IsRotten(t *testing.T) {
 	t.Parallel()
 
-	// The mutation now returns a union (IsBare=false) but is still in allowlist.
 	schema := []MutationReturn{
 		{Field: "updateRole", ReturnType: "UpdateRoleResult!", IsBare: false},
 	}
@@ -658,7 +624,6 @@ func TestAllowlistRotEntries_PromotedMutation_IsRotten(t *testing.T) {
 func TestAllowlistRotEntries_StillViolating_NotRotten(t *testing.T) {
 	t.Parallel()
 
-	// The mutation is still bare and still emits — it should NOT appear as rotten.
 	schema := []MutationReturn{
 		{Field: "updateRole", ReturnType: "Role!", IsBare: true},
 	}
@@ -686,15 +651,10 @@ func TestAllowlistRotEntries_StillViolating_NotRotten(t *testing.T) {
 	}
 }
 
-// Test 2: AllowlistRotEntries branch coverage for missing-mutation branch.
-// The allowlist has "oldMutation" but the schema slice does NOT contain it.
-// AllowlistRotEntries must report "oldMutation" as a rot entry with no further
-// context required — the mutation has been removed from the schema entirely.
 func TestAllowlistRotEntries_MutationRemovedFromSchema_IsRotten(t *testing.T) {
 	t.Parallel()
 
 	schema := []MutationReturn{
-		// "oldMutation" is absent; only an unrelated mutation is present.
 		{Field: "keepMe", ReturnType: "Thing!", IsBare: true},
 	}
 	resolver := ResolverWalkResult{
@@ -720,17 +680,12 @@ func TestAllowlistRotEntries_MutationRemovedFromSchema_IsRotten(t *testing.T) {
 	}
 }
 
-// Test 2: AllowlistRotEntries branch coverage for missing-resolver branch.
-// The allowlist has "mut"; schema has "mut" as a bare return; but the resolver
-// mapping slice contains no method whose camelCase name matches "mut".
-// AllowlistRotEntries must report "mut" as a rot entry.
 func TestAllowlistRotEntries_ResolverMethodRemoved_IsRotten(t *testing.T) {
 	t.Parallel()
 
 	schema := []MutationReturn{
 		{Field: "orphanedMut", ReturnType: "Role!", IsBare: true},
 	}
-	// Resolver has no mapping for "orphanedMut".
 	resolver := ResolverWalkResult{
 		Mappings: []ResolverMapping{},
 	}
@@ -750,10 +705,6 @@ func TestAllowlistRotEntries_ResolverMethodRemoved_IsRotten(t *testing.T) {
 	}
 }
 
-// Test 2: AllowlistRotEntries branch coverage for no-longer-emits branch.
-// The allowlist has "silentMut"; schema has "silentMut" as a bare return;
-// resolver matches; but the usecase method now has EmitsTypedError = false.
-// AllowlistRotEntries must report "silentMut" as a rot entry.
 func TestAllowlistRotEntries_UsecaseNoLongerEmits_IsRotten(t *testing.T) {
 	t.Parallel()
 
@@ -771,7 +722,6 @@ func TestAllowlistRotEntries_UsecaseNoLongerEmits_IsRotten(t *testing.T) {
 			},
 		},
 	}
-	// Usecase method now has EmitsTypedError = false.
 	usecase := []UsecaseMethod{
 		{ReceiverType: "*adminRoleUsecase", Method: "Update", EmitsTypedError: false},
 	}

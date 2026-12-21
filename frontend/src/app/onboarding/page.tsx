@@ -23,8 +23,7 @@ export default async function OnboardingPage() {
 
   if (isUserOnboarded(data.me)) redirect("/");
 
-  // This page bypasses AppShell, so it renders its own <main> landmark. The
-  // OnboardingShell owns the centered hero layout, so <main> carries no padding.
+  // AppShell normally supplies <main>, but this route bypasses it.
   return (
     <main>
       <OnboardingForm />

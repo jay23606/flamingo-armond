@@ -12,10 +12,6 @@ import { trimLikeGo } from "@/schemas/go-text";
 import { masterDescriptionSchema, masterNameSchema, masterSortOrderSchema } from "@/schemas/master";
 import type { AdminMasterListItem } from "./admin-master-row";
 
-/**
- * Values emitted by the form. Empty optional strings collapse to null, except a
- * cleared stored description, which is "" because null leaves it unchanged.
- */
 export type MasterFormValues = {
   name: string;
   description: string | null;
@@ -32,7 +28,7 @@ type Props = {
   onDirtyChange?: (dirty: boolean) => void;
 };
 
-// null means "unchanged" on update, so a cleared stored description must send "".
+// On update, null leaves the stored description unchanged.
 function descriptionInput(s: string, stored: string | null | undefined): string | null {
   const trimmed = trimLikeGo(s);
   if (trimmed.length > 0) return trimmed;
@@ -67,8 +63,7 @@ export function AdminMasterForm({
         name: trimLikeGo(value.name),
         description: descriptionInput(value.description, master?.description),
         isDefaultStarter: value.isDefaultStarter,
-        // The sortOrder field validator blocks submit on a non-integer; guard the
-        // conversion too so NaN / Infinity can never reach the mutation.
+        // Guard against NaN and Infinity even after field validation.
         sortOrder:
           sortOrderRaw !== "" && Number.isInteger(parsedSortOrder) ? parsedSortOrder : null,
       };

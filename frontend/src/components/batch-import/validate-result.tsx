@@ -13,32 +13,14 @@ import { cn } from "@/lib/utils";
 
 export type ValidationResult = ValidateCardImportQueryData["validateCardImport"];
 
-/**
- * `DUPLICATE` is non-fatal: the row still persisted via last-write-wins, so it
- * reads as a warning. Every other kind dropped a row and reads as an error.
- */
+// Last-write-wins preserves one row for each duplicate front.
 export function isWarningKind(kind: CardImportErrorKind | undefined): boolean {
   return kind === "DUPLICATE";
 }
 
-/**
- * Maximum number of preview / error rows rendered at once. The backend accepts
- * up to 5000 import rows, so an uncapped preview mounts thousands of DOM nodes
- * and re-reconciles them on every textarea keystroke. Rows beyond the cap are
- * summarised by an "…and N more" line — the full result still imports; only the
- * on-screen preview is truncated.
- */
+// The backend accepts up to 5000 rows, so an uncapped preview makes keystrokes reconcile thousands of DOM nodes.
 const PREVIEW_ROW_CAP = 200;
 
-/**
- * Renders a list of line-level import/validation messages. A `DUPLICATE`-kind
- * row reads as a non-fatal warning (amber — the row still persisted via
- * last-write-wins); every other kind, and any row without a kind (validation
- * step), reads as a blocking error (red).
- *
- * The list is capped at `PREVIEW_ROW_CAP` rows and memoized so a referentially
- * stable `errors` prop bails out of the wizard's per-keystroke re-renders.
- */
 export const ErrorList = memo(function ErrorList(props: {
   errors: Array<{ line: number; message: string; kind?: CardImportErrorKind }>;
   className?: string;
@@ -72,14 +54,6 @@ export const ErrorList = memo(function ErrorList(props: {
   );
 });
 
-/**
- * Unified collapsible for the validate result: a preview table when valid, an
- * error list when invalid. Collapsed when valid, open when invalid.
- *
- * The preview table is capped at `PREVIEW_ROW_CAP` rows and the component is
- * memoized so a referentially stable `result` prop bails out of the wizard's
- * per-keystroke re-renders.
- */
 export const ValidateResult = memo(function ValidateResult(props: {
   result: ValidationResult;
 }): JSX.Element {

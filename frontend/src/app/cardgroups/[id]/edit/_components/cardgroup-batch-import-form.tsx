@@ -9,10 +9,6 @@ import {
 import { CardsByCardgroupConnectionDocument } from "@/generated/graphql";
 import { ImportCardsMutation } from "../cards/queries";
 
-/**
- * Cardgroup-flavored batch import: supplies the cardgroup import mutation and the
- * cards-by-cardgroup refetch document to the shared two-step {@link BatchImportWizard}.
- */
 export function CardgroupBatchImportForm(props: {
   cardgroupId: string;
   cardgroupName: string;

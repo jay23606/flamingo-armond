@@ -66,10 +66,6 @@ const seed = {
   },
 };
 
-// IntersectionObserver stub — capture the latest observer callback so a test
-// can drive the sentinel into view and trigger the hook's fetchMore. The hook
-// only constructs an observer when `hasNextPage` is true, so the two seeded
-// tests below (hasNextPage: false) never touch it.
 let ioCallbacks: IntersectionObserverCallback[] = [];
 
 class FakeIntersectionObserver {
@@ -169,7 +165,6 @@ describe("<MasterCardsClient>", () => {
         new CustomEvent("flamingo:add-master-card", { detail: { masterId: "other-master" } }),
       );
     });
-    // The card list is present, but the add-card sheet's front field never opens.
     expect(screen.getByText("apple")).toBeInTheDocument();
     expect(screen.queryByLabelText(/front/i)).not.toBeInTheDocument();
   });
@@ -191,7 +186,6 @@ describe("<MasterCardsClient>", () => {
       </button>
     ));
     await userEvent.click(screen.getByTestId("hdr-import"));
-    // The shared batch-import wizard renders its paste textarea inside the sheet.
     expect(await screen.findByTestId("batch-import-payload")).toBeInTheDocument();
   });
 
@@ -252,7 +246,6 @@ describe("<MasterCardsClient>", () => {
     await user.type(within(sheet).getByLabelText(/back/i), "world");
     await user.click(within(sheet).getByRole("button", { name: /^add$/i }));
 
-    // Sheet stays open; counter shows 1; fields cleared for the next card.
     expect(await within(sheet).findByText(/1 added/i)).toBeInTheDocument();
     expect(within(sheet).getByLabelText(/front/i)).toHaveValue("");
   });
@@ -281,11 +274,7 @@ describe("<MasterCardsClient>", () => {
         },
       },
     };
-    // The next page fails with ONLY a field-level BAD_USER_INPUT error, the one
-    // shape getBackendErrorBanner returns undefined for — so the hook falls back
-    // to the caller-supplied localized message (the path issue #535 fixes).
-    // A plain network error would instead hit getBackendErrorBanner's own
-    // NETWORK_ERROR banner and never reach the fallback.
+    // A network error would bypass the localized fallback (#535).
     const { CombinedGraphQLErrors } = await import("@apollo/client/errors");
     const fieldOnlyError = new CombinedGraphQLErrors({
       data: null,
@@ -323,13 +312,10 @@ describe("<MasterCardsClient>", () => {
       { locale: "ja", messages: jaMessages },
     );
 
-    // Drive the sentinel into view → the hook fires fetchMore, which fails.
     fireIntersect();
 
     const banner = await screen.findByTestId("cards-fetch-more-error");
-    // The localized ja copy now flows through next-intl rather than a hardcoded
-    // English literal. Reference the catalog string to keep CJK out of source
-    // (language-policy), and assert the old English literal is absent.
+    // The language policy keeps CJK literals out of source.
     expect(banner).toHaveTextContent(jaMessages.Cards.fetchMoreFailed);
     expect(banner).not.toHaveTextContent("Could not load more cards");
   });

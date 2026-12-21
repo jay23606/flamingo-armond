@@ -9,17 +9,12 @@ import (
 	"testing"
 )
 
-// liveArgsForRun builds the explicit flag slice that points run() at the live
-// working-tree paths. It mirrors liveInputs() from schema_lint_integration_test.go
-// but returns the run() args slice directly.
 func liveArgsForRun(t *testing.T, extraArgs ...string) []string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
-	// file is .../backend/cmd/schema-lint/main_test.go
-	// Up three levels: schema-lint/ -> cmd/ -> backend/ -> repo root.
 	root := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", ".."))
 	backend := filepath.Join(root, "backend")
 
@@ -33,20 +28,9 @@ func liveArgsForRun(t *testing.T, extraArgs ...string) []string {
 	return append(args, extraArgs...)
 }
 
-// syntheticFixtures writes the minimal set of files needed for one violation
-// into dir and returns the paths expected by run().
-//
-// Schema: bareRole mutation returns Role! (bare object → IsBare=true).
-// Resolver: calls r.RoleUC.Manage(...).
-// Resolver struct: RoleUC field typed as *roleUsecase.
-// Usecase: Manage method emits ucerr.NewValidationError → EmitsTypedError=true.
-// Allowlist: empty.
-//
-// This combination produces exactly one violation in -mode=error.
 func syntheticFixtures(t *testing.T, dir string) (schemaPath, resolverPath, resolverStructPath, usecaseDir, allowlistPath string) {
 	t.Helper()
 
-	// schema.graphql — bare return type
 	schemaContent := `type Query { health: String! }
 type Role { id: ID! name: String! }
 type Mutation { bareRole(id: ID!): Role! }
@@ -56,7 +40,6 @@ type Mutation { bareRole(id: ID!): Role! }
 		t.Fatalf("write schema: %v", err)
 	}
 
-	// schema.resolvers.go — three-segment usecase call r.RoleUC.Manage(...)
 	resolverContent := `package resolver
 import "context"
 type mutationResolver struct { RoleUC roleUsecaseIface }
@@ -70,7 +53,6 @@ func (r *mutationResolver) BareRole(ctx context.Context, id string) (interface{}
 		t.Fatalf("write resolver: %v", err)
 	}
 
-	// resolver.go — Resolver struct with RoleUC field
 	resolverStructContent := `package resolver
 type Resolver struct { RoleUC *roleUsecase }
 `
@@ -79,7 +61,6 @@ type Resolver struct { RoleUC *roleUsecase }
 		t.Fatalf("write resolver struct: %v", err)
 	}
 
-	// usecase dir with one .go file
 	usecaseDir = filepath.Join(dir, "usecase")
 	if err := os.MkdirAll(usecaseDir, 0o755); err != nil {
 		t.Fatalf("mkdir usecase: %v", err)
@@ -99,7 +80,6 @@ func (u *roleUsecase) Manage(ctx context.Context, id string) (interface{}, error
 		t.Fatalf("write usecase: %v", err)
 	}
 
-	// empty allowlist
 	allowlistPath = filepath.Join(dir, "allowlist.txt")
 	if err := os.WriteFile(allowlistPath, []byte(""), 0o644); err != nil {
 		t.Fatalf("write allowlist: %v", err)
@@ -108,7 +88,6 @@ func (u *roleUsecase) Manage(ctx context.Context, id string) (interface{}, error
 	return
 }
 
-// buildSyntheticArgs assembles the -flag=value slice for run() from synthetic fixture paths.
 func buildSyntheticArgs(mode, schemaPath, resolverPath, resolverStructPath, usecaseDir, allowlistPath string) []string {
 	return []string{
 		"-mode=" + mode,
@@ -120,16 +99,8 @@ func buildSyntheticArgs(mode, schemaPath, resolverPath, resolverStructPath, usec
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Test 1: run() orchestrator tests
-// ---------------------------------------------------------------------------
-
-// TestRun_DefaultFlags_LiveTree_ExitsZero calls run with explicit live-tree
-// paths (mirroring the defaults but resolved to absolute paths so the test
-// binary's working directory does not matter). The live tree is lint-clean, so
-// the exit code must be 0 and stdout must contain "0 violations, 0 drifts".
+// Absolute paths keep the test independent of the working directory.
 func TestRun_DefaultFlags_LiveTree_ExitsZero(t *testing.T) {
-	// Not parallel: reads the live working tree; no mutation.
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 
@@ -144,9 +115,6 @@ func TestRun_DefaultFlags_LiveTree_ExitsZero(t *testing.T) {
 	}
 }
 
-// TestRun_WarnMode_SyntheticViolation_ExitsZero verifies that -mode=warn
-// exits 0 even when there is one violation, and that the violation is printed
-// to stderr with the "violation:" prefix.
 func TestRun_WarnMode_SyntheticViolation_ExitsZero(t *testing.T) {
 	t.Parallel()
 
@@ -168,8 +136,6 @@ func TestRun_WarnMode_SyntheticViolation_ExitsZero(t *testing.T) {
 	}
 }
 
-// TestRun_ErrorMode_SyntheticViolation_ExitsOne verifies that -mode=error
-// exits 1 when there is at least one violation.
 func TestRun_ErrorMode_SyntheticViolation_ExitsOne(t *testing.T) {
 	t.Parallel()
 
@@ -194,8 +160,6 @@ func TestRun_GlobInputs_SyntheticViolation_ExitsOne(t *testing.T) {
 	dir := t.TempDir()
 	schemaPath, resolverPath, resolverStructPath, usecaseDir, allowlistPath := syntheticFixtures(t, dir)
 
-	// Add a second file for each input kind so the glob path exercises
-	// multi-file expansion rather than a single matched path.
 	if err := os.WriteFile(filepath.Join(dir, "base.graphql"), []byte("extend type Query { noop: String }\n"), 0o644); err != nil {
 		t.Fatalf("write extra schema: %v", err)
 	}
@@ -231,7 +195,6 @@ func TestRun_GlobInputs_SyntheticViolation_ExitsOne(t *testing.T) {
 	}
 }
 
-// TestRun_BadFlag_ExitsTwo verifies that an unknown flag produces exit code 2.
 func TestRun_BadFlag_ExitsTwo(t *testing.T) {
 	t.Parallel()
 
@@ -244,8 +207,6 @@ func TestRun_BadFlag_ExitsTwo(t *testing.T) {
 	}
 }
 
-// TestRun_MissingSchemaFile_ExitsTwo verifies that pointing -schema= at a
-// non-existent path produces exit code 2 and an error message on stderr.
 func TestRun_MissingSchemaFile_ExitsTwo(t *testing.T) {
 	t.Parallel()
 
@@ -264,16 +225,11 @@ func TestRun_MissingSchemaFile_ExitsTwo(t *testing.T) {
 	}
 }
 
-// TestRun_DriftOnly_ErrorMode_ExitsOne verifies that a mutation present in the
-// schema but with no corresponding resolver method (drift only, no violation)
-// still produces exit code 1 in -mode=error. This confirms that drift alone is
-// sufficient to fail CI.
 func TestRun_DriftOnly_ErrorMode_ExitsOne(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 
-	// Schema declares "ghostMutation"; resolver has no such method.
 	schemaContent := `type Query { health: String! }
 type Ghost { id: ID! }
 type Mutation { ghostMutation(id: ID!): Ghost! }
@@ -283,7 +239,6 @@ type Mutation { ghostMutation(id: ID!): Ghost! }
 		t.Fatalf("write schema: %v", err)
 	}
 
-	// Resolver file that declares a mutationResolver with no methods at all.
 	resolverContent := `package resolver
 type mutationResolver struct{}
 `

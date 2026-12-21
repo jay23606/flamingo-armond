@@ -13,12 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// stubAdminGateChecker is a per-test stub for AdminChecker whose behaviour is
-// configured via a plain function field. It is intentionally separate from
-// adminAuthChecker (in admin_user_test.go) because adminAuthChecker keys on a
-// map of user IDs and does not support returning arbitrary errors — the cases
-// below need fine-grained error injection (context.Canceled, ucerr.ErrUnauthenticated,
-// *ucerr.ForbiddenError, and arbitrary eris-wrapped errors).
+// The map-based adminAuthChecker cannot inject arbitrary errors.
 type stubAdminGateChecker struct {
 	fn func(ctx context.Context, userID string) (bool, error)
 }
@@ -51,9 +46,6 @@ func TestAdminGateRequire(t *testing.T) {
 
 	const callerPfx = "usecase: test gate: require"
 
-	// downstreamForbidden is the *ucerr.ForbiddenError that the stub returns for
-	// the pass-through case. We keep a pointer so the same instance can be
-	// identity-checked after the gate returns it.
 	downstreamForbidden := ucerr.NewForbiddenError("downstream")
 
 	cases := []struct {
@@ -65,26 +57,23 @@ func TestAdminGateRequire(t *testing.T) {
 		wantCallerID string
 	}{
 		{
-			// 1. No AuthUser at all on the context.
 			name:         "nil_caller",
 			ctx:          func(t *testing.T) context.Context { t.Helper(); return anonCtx() },
-			stubFn:       nil, // IsAdmin must never be reached
+			stubFn:       nil,
 			callerPrefix: callerPfx,
 			wantErrKind:  wantUnauthenticated,
 		},
 		{
-			// 2. AuthUser present but Sub is empty.
 			name: "empty_sub",
 			ctx: func(t *testing.T) context.Context {
 				t.Helper()
 				return authedCtx("")
 			},
-			stubFn:       nil, // IsAdmin must never be reached
+			stubFn:       nil,
 			callerPrefix: callerPfx,
 			wantErrKind:  wantUnauthenticated,
 		},
 		{
-			// 3. IsAdmin returns (false, nil) — not an admin.
 			name:         "not_admin",
 			ctx:          func(t *testing.T) context.Context { t.Helper(); return authedCtx("user-1") },
 			stubFn:       func(_ context.Context, _ string) (bool, error) { return false, nil },
@@ -92,7 +81,6 @@ func TestAdminGateRequire(t *testing.T) {
 			wantErrKind:  wantForbidden,
 		},
 		{
-			// 4. IsAdmin returns (true, nil) — success path.
 			name:         "success",
 			ctx:          func(t *testing.T) context.Context { t.Helper(); return authedCtx("user-1") },
 			stubFn:       func(_ context.Context, _ string) (bool, error) { return true, nil },
@@ -101,7 +89,6 @@ func TestAdminGateRequire(t *testing.T) {
 			wantCallerID: "user-1",
 		},
 		{
-			// 5. IsAdmin propagates context.Canceled — must be returned unwrapped.
 			name:         "context_canceled",
 			ctx:          func(t *testing.T) context.Context { t.Helper(); return authedCtx("user-1") },
 			stubFn:       func(_ context.Context, _ string) (bool, error) { return false, context.Canceled },
@@ -109,7 +96,6 @@ func TestAdminGateRequire(t *testing.T) {
 			wantErrKind:  wantContextCanceled,
 		},
 		{
-			// 6. IsAdmin propagates context.DeadlineExceeded — must be returned unwrapped.
 			name:         "context_deadline",
 			ctx:          func(t *testing.T) context.Context { t.Helper(); return authedCtx("user-1") },
 			stubFn:       func(_ context.Context, _ string) (bool, error) { return false, context.DeadlineExceeded },
@@ -117,7 +103,6 @@ func TestAdminGateRequire(t *testing.T) {
 			wantErrKind:  wantContextDeadline,
 		},
 		{
-			// 7. IsAdmin returns ucerr.ErrUnauthenticated — pass-through, no wrap.
 			name:         "isadmin_returns_unauthenticated",
 			ctx:          func(t *testing.T) context.Context { t.Helper(); return authedCtx("user-1") },
 			stubFn:       func(_ context.Context, _ string) (bool, error) { return false, ucerr.ErrUnauthenticated },
@@ -125,7 +110,6 @@ func TestAdminGateRequire(t *testing.T) {
 			wantErrKind:  wantUnauthenticated,
 		},
 		{
-			// 8. IsAdmin returns *ucerr.ForbiddenError — pass-through, same instance.
 			name:         "isadmin_returns_forbidden",
 			ctx:          func(t *testing.T) context.Context { t.Helper(); return authedCtx("user-1") },
 			stubFn:       func(_ context.Context, _ string) (bool, error) { return false, downstreamForbidden },
@@ -133,7 +117,6 @@ func TestAdminGateRequire(t *testing.T) {
 			wantErrKind:  wantForbidden,
 		},
 		{
-			// 9. IsAdmin returns an arbitrary infra error — must be wrapped with callerPrefix.
 			name:         "isadmin_returns_infra_error",
 			ctx:          func(t *testing.T) context.Context { t.Helper(); return authedCtx("user-1") },
 			stubFn:       func(_ context.Context, _ string) (bool, error) { return false, errors.New("db: timeout") },
@@ -176,7 +159,6 @@ func TestAdminGateRequire(t *testing.T) {
 
 			case wantWrapped:
 				assertInternalChain(t, err, tc.callerPrefix)
-				// The original infra error must survive in the chain.
 				unpacked := eris.Unpack(err)
 				require.NotNil(t, unpacked.ErrExternal, "expected an external (non-eris) root in chain")
 				require.Empty(t, callerID)
@@ -184,8 +166,6 @@ func TestAdminGateRequire(t *testing.T) {
 		})
 	}
 
-	// Extra identity assertion for the pass-through *ForbiddenError case: the
-	// exact pointer returned by the stub must escape without an additional wrap.
 	t.Run("isadmin_returns_forbidden_same_instance", func(t *testing.T) {
 		t.Parallel()
 		stub := &stubAdminGateChecker{

@@ -6,15 +6,6 @@ import { CardForm } from "@/components/cardgroups/card-form";
 import { useFormSheetClose } from "@/components/ui/form-sheet";
 import type { ValidationError } from "@/lib/apollo/mutation-outcome";
 
-/**
- * Shared "add card" drawer body used by the cards screen
- * (`/cardgroups/[id]/edit`) and the learn screen's in-context add sheet.
- *
- * `idPrefix` namespaces the form field ids per call site. When `addedCount`
- * is provided and greater than zero, a success row surfaces the running
- * continuous-add tally; the learn screen omits `addedCount` so the row never
- * renders there.
- */
 export function AddCardSheetContent({
   idPrefix,
   submit,

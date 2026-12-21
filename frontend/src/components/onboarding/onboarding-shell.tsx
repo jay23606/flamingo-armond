@@ -2,26 +2,12 @@ import type { ReactNode } from "react";
 import { FlamingoMark } from "@/components/brand/flamingo-mark";
 
 interface OnboardingShellProps {
-  /** First-run heading rendered as the page's single `<h1>`. */
   heading: string;
-  /** Optional supporting line under the heading. */
   subline?: string;
-  /** Step-specific content rendered below the hero block. */
   children: ReactNode;
 }
 
-/**
- * Centered first-run hero shell shared by the bare onboarding routes
- * (`/onboarding`, `/onboarding/start`). It is the single source of truth for the
- * onboarding rhythm — FlamingoMark size, heading scale, and vertical spacing —
- * so the two consecutive wizard steps stay visually identical instead of each
- * re-spelling the layout. Presentational only (no I/O, no client hooks), so it
- * renders safely in either a server or client subtree.
- *
- * The shell centers its content (`text-center`); step content that must read
- * left-aligned (form fields, banners) opts back in with `text-left` on its own
- * container.
- */
+// Keep the shell presentational so it can render in either a server or client subtree.
 export function OnboardingShell({ heading, subline, children }: OnboardingShellProps) {
   return (
     <div className="mx-auto max-w-2xl px-6 py-12 text-center sm:py-16">

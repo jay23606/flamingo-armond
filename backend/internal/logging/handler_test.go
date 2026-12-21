@@ -81,16 +81,11 @@ func TestContextHandler_WithAttrsAndWithGroupPreserveRequestID(t *testing.T) {
 		buf := &bytes.Buffer{}
 		inner := slog.NewJSONHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})
 		base := logging.NewContextHandler(inner, fixedLookup(wantID))
-		// WithGroup wraps the inner handler's subsequent attributes under "grp".
-		// request_id is added via r.AddAttrs inside Handle, so it is emitted
-		// under the group key in the JSON output.
 		grouped := base.WithGroup("grp")
 		logger := slog.New(grouped)
 		logger.InfoContext(context.Background(), "via with-group", slog.String("k", "v"))
 
 		rec := decodeJSON(t, buf)
-		// After WithGroup("grp"), the JSON handler nests attrs under "grp".
-		// request_id appears inside that object because AddAttrs runs after grouping.
 		grpObj, ok := rec["grp"].(map[string]any)
 		if !ok {
 			t.Fatalf("WithGroup: expected 'grp' key to be a JSON object, got %T (%v)", rec["grp"], rec)

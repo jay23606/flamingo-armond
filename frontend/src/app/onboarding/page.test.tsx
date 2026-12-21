@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-// next/navigation mock — redirect throws so the RSC aborts the same way
-// Next.js's server runtime does.
+// Next.js redirects throw to abort server rendering.
 const REDIRECT_PREFIX = "REDIRECT:";
 
 vi.mock("next/navigation", () => ({
@@ -18,9 +17,7 @@ vi.mock("@/lib/apollo/server", () => ({
   gqlFetch: vi.fn(),
 }));
 
-// Stub OnboardingForm — it is a "use client" component that requires an Apollo
-// Provider. The RSC page test only needs to verify the render branch; the
-// client component has its own dedicated test file.
+// OnboardingForm requires an Apollo provider.
 vi.mock("./onboarding-form", () => ({
   OnboardingForm: () => <div data-testid="onboarding-form">OnboardingForm</div>,
 }));
@@ -29,10 +26,6 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import OnboardingPage from "@/app/onboarding/page";
 import { gqlFetch } from "@/lib/apollo/server";
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function makeOnboardingData(opts: { displayName?: string | null } = {}) {
   return {
@@ -43,23 +36,14 @@ function makeOnboardingData(opts: { displayName?: string | null } = {}) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Setup / teardown
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   vi.clearAllMocks();
-  // Default: authenticated
   vi.mocked(headers).mockResolvedValue(new Headers({ "x-auth-status": "authenticated" }));
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-// ---------------------------------------------------------------------------
-// Auth guard branches
-// ---------------------------------------------------------------------------
 
 describe("OnboardingPage — auth branches", () => {
   test("anonymous status → redirect /login, gqlFetch not called", async () => {
@@ -90,10 +74,6 @@ describe("OnboardingPage — auth branches", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// gqlFetch error branches
-// ---------------------------------------------------------------------------
-
 describe("OnboardingPage — gqlFetch error branches", () => {
   let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
 
@@ -119,16 +99,12 @@ describe("OnboardingPage — gqlFetch error branches", () => {
     await expect(OnboardingPage()).rejects.toBe(otherErr);
 
     expect(redirect).not.toHaveBeenCalled();
-    // PII redaction: only the error name is logged, never the message.
+    // Error messages may contain PII.
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("[onboarding]"), {
       name: otherErr.name,
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Happy path / onboarding gate branches
-// ---------------------------------------------------------------------------
 
 describe("OnboardingPage — onboarding gate", () => {
   test("already-onboarded user (displayName: 'Alice') → redirect /", async () => {
@@ -147,10 +123,8 @@ describe("OnboardingPage — onboarding gate", () => {
     const result = await OnboardingPage();
 
     expect(redirect).not.toHaveBeenCalled();
-    // The page must render a <main> landmark (this page bypasses AppShell).
     const mainEl = findElementByType(result, "main");
     expect(mainEl).not.toBeNull();
-    // The OnboardingForm stub should appear inside the page output.
     const formEl = findElementByDisplayName(result, "OnboardingForm");
     expect(formEl).not.toBeNull();
   });
@@ -166,11 +140,6 @@ describe("OnboardingPage — onboarding gate", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// JSX tree helpers
-// ---------------------------------------------------------------------------
-
-/** Recursively walk a React element tree and return the first node that satisfies `predicate`. */
 function findElement(
   node: unknown,
   predicate: (el: Record<string, unknown>) => boolean,

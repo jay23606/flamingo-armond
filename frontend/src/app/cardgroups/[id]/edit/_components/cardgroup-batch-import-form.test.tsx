@@ -102,7 +102,6 @@ describe("<CardgroupBatchImportForm> wiring", () => {
 
   it("step 2 back button is disabled while the import mutation is in flight", async () => {
     const user = userEvent.setup();
-    // delay: Infinity keeps the mutation in flight so we can observe the disabled state.
     const delayedImportMock: MockedResponse = {
       ...importMock,
       delay: Infinity,
@@ -116,9 +115,7 @@ describe("<CardgroupBatchImportForm> wiring", () => {
       </MockedProvider>,
     );
     await advanceToStep2(user);
-    // Back button is enabled before the import starts.
     expect(screen.getByRole("button", { name: /paste & review/i })).not.toBeDisabled();
-    // Fire the import confirm and immediately check that the back button becomes disabled.
     void user.click(await screen.findByTestId("batch-import-confirm-btn"));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /paste & review/i })).toBeDisabled();
@@ -132,7 +129,7 @@ describe("<CardgroupBatchImportForm> wiring", () => {
       if (operation.operationName === "ImportCards") importRequests();
       return forward(operation);
     });
-    // delay: Infinity keeps the first mutation pending, so only `loading` can stop a second one.
+    // Only the loading guard should prevent a second request.
     const link = ApolloLink.from([
       countingLink,
       new MockLink([validateMock, { ...importMock, delay: Infinity }]),

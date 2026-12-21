@@ -12,9 +12,6 @@ import (
 	"backend/internal/textdic"
 )
 
-// lineAtoms are single-line fragments: ASCII headwords, the whitespace the
-// lexer skips (including U+3000), Japanese definition openers, brackets, an
-// unrecognized character and invalid UTF-8.
 var lineAtoms = []string{
 	"cat", "Dog", "a(b", " ", "\t", "\u3000", "\u732b", "\u3044\u306c", "\u30ab", "(x)", "[v]",
 	"(", "[", ")", "-", ";", "1", "\u00e9", "!", "@", "\U0001F600", "\uff71", "\xff",
@@ -25,10 +22,7 @@ func genLine() *rapid.Generator[string] {
 	return rapid.Map(rapid.SliceOfN(rapid.SampledFrom(lineAtoms), 0, 6), func(a []string) string { return strings.Join(a, "") })
 }
 
-// genFront draws an ASCII headword starting with a letter. Its tokens exercise
-// front-word runes including digits, '-', ';', ':', '\', and "(s)" as in "take(s)".
-// Spaces occur only in " b", so each precedes a letter. The front cannot end in
-// whitespace or contain whitespace followed by '(' or '[', which would start a definition.
+// Whitespace followed by '(' or '[' would start a definition.
 func genFront() *rapid.Generator[string] {
 	first := rapid.StringMatching("[A-Za-z]")
 	tokens := rapid.SampledFrom([]string{"a", "Z", "0", "-", ";", ":", "\\", "(s)", " b"})
@@ -38,11 +32,7 @@ func genFront() *rapid.Generator[string] {
 	})
 }
 
-// genBack draws a back starting with Han, Hiragana, Katakana, '(', '[', U+3007,
-// or a fullwidth digit. Anything can follow up to the end of the line. Trailing
-// spaces are trimmed because the lexer trims them. U+3007 and fullwidth digits
-// used to stall the lexer. It now classifies them as Japanese definition openers,
-// so the generator pins them as ordinary backs.
+// Include U+3007 and fullwidth digits to guard against lexer stalls.
 func genBack() *rapid.Generator[string] {
 	first := rapid.SampledFrom([]string{"\u732b", "\u3044", "\u30ab", "(", "[", "\u3007", "\uff11", "\uff10"})
 	tokens := rapid.SampledFrom([]string{
@@ -54,10 +44,6 @@ func genBack() *rapid.Generator[string] {
 	})
 }
 
-// TestProcess_Property_SerializeParseRoundTrip: serialize 1-6 (front, back) pairs
-// as front + separator (space, tab, double space, or U+3000) + back + LF, CRLF, or CR.
-// The final terminator is optional. Process returns exactly the pairs in order
-// with Line == index+1, no error, and no diagnostics.
 func TestProcess_Property_SerializeParseRoundTrip(t *testing.T) {
 	t.Parallel()
 	front, back := genFront(), genBack()
@@ -85,11 +71,6 @@ func TestProcess_Property_SerializeParseRoundTrip(t *testing.T) {
 	})
 }
 
-// TestProcess_Property_LinesInRange: for a document of n lines joined by any mix
-// of "\n", "\r\n", and "\r" (optionally terminated), Process never returns a fatal
-// error, every word and every diagnostic points at a line in [1, n], every
-// word has a non-empty trimmed front and back, and no diagnostic has the
-// Unknown kind.
 func TestProcess_Property_LinesInRange(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -120,11 +101,8 @@ func TestProcess_Property_LinesInRange(t *testing.T) {
 	})
 }
 
-// skips drops HARD diagnostics and orders the rest by line. HARD errors are
-// not line-local: a whitespace-only payload yields an empty-payload diagnostic
-// that the same line inside a larger document does not. Process appends lexer
-// and grammar diagnostics to separate lists, so
-// only the per-line order is a contract.
+// HARD diagnostics can be document-wide, such as the empty-payload diagnostic for whitespace-only input.
+// Process appends lexer and grammar diagnostics separately, so only per-line ordering is guaranteed.
 func skips(es []textdic.ValidationError) []textdic.ValidationError {
 	out := []textdic.ValidationError{}
 	for _, e := range es {
@@ -136,9 +114,6 @@ func skips(es []textdic.ValidationError) []textdic.ValidationError {
 	return out
 }
 
-// TestProcess_Property_LineLocality: parsing a document equals parsing each
-// line on its own with Line shifted to the line's position, for words and for
-// skip diagnostics, whichever terminator separates the lines.
 func TestProcess_Property_LineLocality(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -146,7 +121,7 @@ func TestProcess_Property_LineLocality(t *testing.T) {
 		eol := rapid.SampledFrom([]string{"\n", "\r\n", "\r"}).Draw(t, "eol")
 		doc := strings.Join(lines, eol)
 		if strings.TrimSpace(doc) == "" {
-			return // the empty payload has its own pinned diagnostic
+			return
 		}
 		words, errs, err := textdic.Process(doc)
 		require.NoError(t, err)
@@ -173,8 +148,6 @@ func TestProcess_Property_LineLocality(t *testing.T) {
 	})
 }
 
-// FuzzProcess: arbitrary bytes never produce a fatal error, an Unknown-kind
-// diagnostic, or a syntax error, and every word carries both sides.
 func FuzzProcess(f *testing.F) {
 	for _, s := range []string{"", "apple \u308a\u3093\u3054", "a \u732b\r\n\r\nb \u72ac", "a \u732b\rb \u72ac", "@x\ry \u72ac", "@broken\n", "orphan", "\r\n[", "\xff\xfe", "one \uff11\u3064\n", "\u3007"} {
 		f.Add(s)

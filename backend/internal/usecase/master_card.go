@@ -14,57 +14,25 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// MasterCardUsecase owns master-card CRUD and listing. Master cards carry no
-// per-viewer / FSRS state, so no method takes a user-card argument. Admin
-// methods require AdminGate; the public listing requires authentication and a
-// catalog-visible deck.
 type MasterCardUsecase interface {
-	// ListMasterCards paginates a master deck's cards with Relay-style
-	// forward-only (first/after) cursors. Admin-only.
 	ListMasterCards(ctx context.Context, in MasterCardConnectionInput) (*Connection[*domain.MasterCard], error)
-	// ListPublicMasterCards paginates a PUBLISHED master deck's cards for any
-	// authenticated caller (no admin gate). The deck must be catalog-visible
-	// (published AND non-empty) — a DRAFT, card-less or unknown id is rejected as a
-	// validation error on "masterCardgroupId" (non-disclosure gate). Anonymous
-	// callers receive UNAUTHENTICATED.
 	ListPublicMasterCards(ctx context.Context, in MasterCardConnectionInput) (*Connection[*domain.MasterCard], error)
-	// CreateMasterCard persists a new master card. Admin-only. A duplicate
-	// (case-insensitive) front is returned as data via the outcome's Duplicate
-	// field, not as an error.
 	CreateMasterCard(ctx context.Context, in CreateMasterCardInput) (CreateMasterCardOutcome, error)
-	// UpdateMasterCard patches a master card's front/back. Admin-only. A field
-	// that fails validation is returned as data via the outcome's Validation
-	// field.
 	UpdateMasterCard(ctx context.Context, id string, in UpdateMasterCardInput) (UpdateMasterCardOutcome, error)
-	// DeleteMasterCard hard-deletes a master card by id. Admin-only.
 	DeleteMasterCard(ctx context.Context, id string) error
-	// DeleteMasterCards bulk hard-deletes master cards by id, returning the
-	// number of rows deleted. Admin-only.
 	DeleteMasterCards(ctx context.Context, ids []string) (int64, error)
-	// ImportMasterCards parses a base64 text payload and upserts the parsed cards
-	// into a master deck by (master_cardgroup_id, front). Admin-only. Per-line
-	// parse diagnostics are returned in the output's Errors slice.
 	ImportMasterCards(ctx context.Context, in ImportMasterCardsInput) (ImportMasterCardsOutput, error)
 }
 
 var masterCardOrdering = cursorOrderingOf(repository.MasterCardPageOrder)
 
-// MasterCardConnectionInput captures the GraphQL pagination arguments for
-// adminMasterCardsConnection. Pointer fields preserve "absent" semantics from
-// the schema so the usecase can default unset values explicitly.
 type MasterCardConnectionInput struct {
 	MasterCardgroupID string
 	First             *int
-	After             *string // raw GraphQL ID string (cursor = master card UUID)
-	// Search is optional; nil disables the filter. The usecase normalizes
-	// whitespace-only strings to nil before reaching the repository.
-	Search *string
+	After             *string
+	Search            *string
 }
 
-// masterCardRepoForMasterCard is the narrow consumer interface for master-card
-// persistence used by masterCardUsecase — only the methods this usecase calls,
-// not the full repository.MasterCardRepository surface. Satisfied implicitly by
-// repository.MasterCardRepository.
 type masterCardRepoForMasterCard interface {
 	Create(ctx context.Context, c *domain.MasterCard) error
 	FindByMasterCardgroupAndFront(ctx context.Context, masterCardgroupID, front string) (*domain.MasterCard, error)
@@ -83,7 +51,6 @@ type masterCardRepoForMasterCard interface {
 	FindByID(ctx context.Context, id string) (*domain.MasterCard, error)
 }
 
-// masterCardgroupRepoForMasterCard supplies the catalog lookup for public card lists.
 type masterCardgroupRepoForMasterCard = publishedMasterFinder
 
 type masterCardUsecase struct {
@@ -96,11 +63,7 @@ type masterCardUsecase struct {
 	logger            *slog.Logger
 }
 
-// NewMasterCardUsecase uses tx for ImportMasterCards. Production must pass a
-// non-nil runner. Otherwise, runInTx passes a nil handle to the import closure,
-// causing a panic inside GORM. adminGate gates every method. The constructor
-// panics if any required dependency other than tx is nil so that wiring bugs
-// fail at startup.
+// A nil transaction runner in production would make GORM panic during import.
 func NewMasterCardUsecase(
 	tx repository.TxRunner,
 	masterCard masterCardRepoForMasterCard,
@@ -131,72 +94,43 @@ func NewMasterCardUsecase(
 	}
 }
 
-// CreateMasterCardInput is the wire-shape consumed by CreateMasterCard.
 type CreateMasterCardInput struct {
 	MasterCardgroupID string
 	Front             string
 	Back              string
 }
 
-// CreateMasterCardOutcome is the result of CreateMasterCard. Exactly one of Card
-// or Duplicate is non-nil on a nil-error return: the happy path carries the new
-// Card; a (master_cardgroup_id, front) unique collision surfaces the existing
-// card's identity via Duplicate so the resolver maps it to the
-// MasterCardDuplicateFrontError union variant. DuplicateCardInfo is shared with
-// the user-card create path (card.go).
 type CreateMasterCardOutcome struct {
-	// Card is the newly persisted master card on the happy path. Non-nil iff Duplicate is nil.
-	Card *domain.MasterCard
-	// Duplicate carries the existing card's identity when the (master_cardgroup_id,
-	// front) unique index is violated. Non-nil iff Card is nil.
+	Card      *domain.MasterCard
 	Duplicate *DuplicateCardInfo
 }
 
-// UpdateMasterCardInput is the wire-shape consumed by UpdateMasterCard. A nil
-// pointer means "leave unchanged".
 type UpdateMasterCardInput struct {
 	Front *string
 	Back  *string
 }
 
-// UpdateMasterCardOutcome is the result of UpdateMasterCard. Exactly one of Card
-// or Validation is non-nil on a nil-error return: a successful patch carries the
-// updated Card; a front/back that fails validation surfaces via Validation so
-// the resolver maps it to the UpdateMasterCardResult union's InputValidationError
-// variant.
 type UpdateMasterCardOutcome struct {
 	Card       *domain.MasterCard
 	Validation *InputValidationInfo
 }
 
-// ImportMasterCardsInput is the wire-shape consumed by ImportMasterCards. Payload
-// reuses the base64-encoded text format of the `validateCardImport` GraphQL query.
 type ImportMasterCardsInput struct {
 	MasterCardgroupID string
-	Payload           string // standard base64-encoded plain-text card import payload
+	Payload           string
 }
 
-// ImportMasterCardsOutput mirrors ImportCardsOutput: Inserted + Updated equals the
-// number of cards persisted; Errors carries the per-line parser diagnostics that
-// did not block the import. CardImportError is shared with the user-card import
-// path (card_import.go).
 type ImportMasterCardsOutput struct {
 	Inserted int64
 	Updated  int64
 	Errors   []CardImportError
 }
 
-// CreateMasterCard persists a new master card and returns the duplicate-front
-// case as data (outcome.Duplicate) rather than as an error. master_cards.front is
-// citext, so the duplicate check is case-insensitive at the DB. Admin-only.
+// PostgreSQL compares master_cards.front case-insensitively because it uses citext.
 func (u *masterCardUsecase) CreateMasterCard(ctx context.Context, in CreateMasterCardInput) (CreateMasterCardOutcome, error) {
 	if _, err := u.adminGate.Require(ctx, "usecase: master card: create"); err != nil {
 		return CreateMasterCardOutcome{}, err
 	}
-	// Gate the FK column at the boundary: an empty masterCardgroupId is rejected
-	// here as a fast-path (no DB round-trip) with a clear "required" message. A
-	// non-empty but nonexistent id is caught later by classifyMasterCardFKError
-	// (Postgres FK violation 23503) and mapped to the same BAD_USER_INPUT field.
 	if in.MasterCardgroupID == "" {
 		return CreateMasterCardOutcome{}, ucerr.NewValidationError("masterCardgroupId", "masterCardgroupId is required")
 	}
@@ -230,15 +164,12 @@ func (u *masterCardUsecase) CreateMasterCard(ctx context.Context, in CreateMaste
 	return CreateMasterCardOutcome{Card: card}, nil
 }
 
-// UpdateMasterCard patches a master card's front/back. A field that fails
-// validation is returned as data (outcome.Validation); a missing id is a
-// validation error on "id". Admin-only.
 func (u *masterCardUsecase) UpdateMasterCard(ctx context.Context, id string, in UpdateMasterCardInput) (UpdateMasterCardOutcome, error) {
 	if _, err := u.adminGate.Require(ctx, "usecase: master card: update"); err != nil {
 		return UpdateMasterCardOutcome{}, err
 	}
 
-	// Stage edits on a transient master card to avoid a repository read.
+	// A temporary card avoids an extra repository read.
 	frontPatch, backPatch, info, err := stageCardFacePatch(&domain.MasterCard{}, in.Front, in.Back, "usecase: master card")
 	if err != nil {
 		return UpdateMasterCardOutcome{}, err
@@ -257,8 +188,6 @@ func (u *masterCardUsecase) UpdateMasterCard(ctx context.Context, id string, in 
 	return UpdateMasterCardOutcome{Card: updated}, nil
 }
 
-// DeleteMasterCard hard-deletes a master card by id. A missing id is a validation
-// error on "id". Admin-only.
 func (u *masterCardUsecase) DeleteMasterCard(ctx context.Context, id string) error {
 	if _, err := u.adminGate.Require(ctx, "usecase: master card: delete"); err != nil {
 		return err
@@ -272,10 +201,6 @@ func (u *masterCardUsecase) DeleteMasterCard(ctx context.Context, id string) err
 	return nil
 }
 
-// DeleteMasterCards bulk hard-deletes master cards by id and returns the number of
-// rows deleted. At most maxBulkDelete ids may be supplied; exceeding the cap is a
-// validation error on "ids". Malformed (non-UUID) ids cannot exist and are silently
-// dropped before the SQL runs. Admin-only.
 func (u *masterCardUsecase) DeleteMasterCards(ctx context.Context, ids []string) (int64, error) {
 	if _, err := u.adminGate.Require(ctx, "usecase: master card: bulk delete"); err != nil {
 		return 0, err
@@ -303,10 +228,6 @@ func (u *masterCardUsecase) DeleteMasterCards(ctx context.Context, ids []string)
 	return n, nil
 }
 
-// ImportMasterCards parses a base64-encoded card import payload and upserts the
-// parsed cards into the target master deck by (master_cardgroup_id, front). Admin-
-// only. Mirrors cardImportUsecase.Import: an empty (well-formed) parse persists
-// nothing and surfaces the parser diagnostics via Output.Errors.
 func (u *masterCardUsecase) ImportMasterCards(ctx context.Context, in ImportMasterCardsInput) (ImportMasterCardsOutput, error) {
 	if _, err := u.adminGate.Require(ctx, "usecase: master card: import"); err != nil {
 		return ImportMasterCardsOutput{}, err
@@ -315,15 +236,13 @@ func (u *masterCardUsecase) ImportMasterCards(ctx context.Context, in ImportMast
 	if in.MasterCardgroupID == "" {
 		return ImportMasterCardsOutput{}, ucerr.NewValidationError("masterCardgroupId", "masterCardgroupId is required")
 	}
-	// No ownership check: master decks are owner-less and the admin gate above
-	// already authorizes the write against every one of them.
+	// Master decks have no owner, so admin authorization suffices for every deck.
 
 	res, err := runCardImport(ctx, in.Payload, cardImportPipeline[*domain.MasterCard]{
 		now:     u.clock.Now().UTC(),
 		wrap:    "usecase: master card: import",
 		process: u.processCardImport,
-		// CardText.MatchKey collapses case variants for the citext conflict key.
-		// Sending both "Apple" and "apple" in one upsert would raise Postgres error 21000.
+		// PostgreSQL raises 21000 if one upsert targets the same citext key twice.
 		dedupeKey: func(s string) string { return domain.CardText(s).MatchKey() },
 		newRow: func(front, back domain.CardText, now time.Time) (*domain.MasterCard, error) {
 			return domain.NewMasterCardFromValidated(in.MasterCardgroupID, front, back, 0, now)
@@ -340,10 +259,6 @@ func (u *masterCardUsecase) ImportMasterCards(ctx context.Context, in ImportMast
 	return ImportMasterCardsOutput(res), nil
 }
 
-// ListMasterCards paginates a master deck's cards using Relay-style
-// forward-only (first/after) cursors. Admin-only. An `after` without a positive
-// `first` is rejected with BAD_USER_INPUT before any repository
-// access. CountTotal counts matching cards on demand, even for an empty page.
 func (u *masterCardUsecase) ListMasterCards(
 	ctx context.Context, in MasterCardConnectionInput,
 ) (*Connection[*domain.MasterCard], error) {
@@ -353,11 +268,6 @@ func (u *masterCardUsecase) ListMasterCards(
 	})
 }
 
-// ListPublicMasterCards paginates a PUBLISHED master deck's cards for any
-// authenticated caller (no admin gate). The body from the page assembly onward
-// mirrors ListMasterCards; only the gate differs — the admin gate is replaced by
-// an authentication check plus the catalog-visibility gate (published AND
-// non-empty). The same gate protects the deferred count.
 func (u *masterCardUsecase) ListPublicMasterCards(
 	ctx context.Context, in MasterCardConnectionInput,
 ) (*Connection[*domain.MasterCard], error) {
@@ -366,7 +276,7 @@ func (u *masterCardUsecase) ListPublicMasterCards(
 			return err
 		}
 		_, missing, err := u.gate.verify(ctx, in.MasterCardgroupID, "usecase: master card: public list: find published by id")
-		// The published-master gate maps unknown, draft, and empty decks to the same ValidationError here.
+		// Public callers must not be able to distinguish draft or empty decks from unknown decks.
 		if missing {
 			return ucerr.NewValidationError("masterCardgroupId", "master deck not found")
 		}
@@ -374,13 +284,6 @@ func (u *masterCardUsecase) ListPublicMasterCards(
 	})
 }
 
-// listMasterCardsCore holds the shared page-assembly body for ListMasterCards
-// and ListPublicMasterCards. The authorize callback runs first and supplies the
-// per-caller authorization / visibility check (admin gate vs. authentication +
-// catalog-visibility gate); everything from cursor resolution onward is identical.
-// opPrefix is the caller's two-segment module prefix, supplied so the shared
-// find-page eris wrap carries the correct attribution (error-wrapping rule:
-// shared helpers take the caller prefix as an argument, never hardcode it).
 func (u *masterCardUsecase) listMasterCardsCore(
 	ctx context.Context, in MasterCardConnectionInput, opPrefix string, authorize func(context.Context) error,
 ) (*Connection[*domain.MasterCard], error) {
@@ -398,9 +301,7 @@ func (u *masterCardUsecase) listMasterCardsCore(
 		return nil, err
 	}
 
-	// Normalize: nil and whitespace-only both mean "no filter". After this call
-	// a non-nil search pointer holds a non-empty, trimmed string — the repository
-	// relies on this invariant.
+	// The repository assumes any non-nil search term is trimmed and nonempty.
 	search := normalizeSearch(in.Search)
 
 	return buildConnection(first, after != nil, connectionSpec[*domain.MasterCard]{
@@ -429,15 +330,10 @@ func (u *masterCardUsecase) listMasterCardsCore(
 	})
 }
 
-// masterCardOrderKey serializes one master card's position for embedding in a
-// v2 cursor.
 func masterCardOrderKey(card *domain.MasterCard) string {
 	return strconv.Itoa(card.Position)
 }
 
-// applyMasterCardOrderKey populates the repository cursor's Position from the
-// value a v2 cursor carried. A key that does not parse returns
-// errCursorKeyMalformed so the caller maps it to BAD_USER_INPUT.
 func applyMasterCardOrderKey(c *repository.MasterCardCursor, key string) error {
 	n, err := decodeIntOrderKey(key)
 	if err != nil {
@@ -447,26 +343,9 @@ func applyMasterCardOrderKey(c *repository.MasterCardCursor, key string) error {
 	return nil
 }
 
-// resolveMasterCardCursor decodes an opaque cursor string into a
-// *repository.MasterCardCursor with the position ordering column populated.
-// The cursor may be a v2 envelope ("v2:" + base64 JSON), a v1 envelope
-// ("v1:" + base64), or a legacy bare UUID; all three are accepted.
-// Returns BAD_USER_INPUT when the cursor cannot be decoded, was taken under a
-// different ordering, carries an ordering-key value that does not parse, the
-// master card cannot be found, or it belongs to a different master cardgroup —
-// the last would otherwise let a cursor reference rows outside the requested
-// deck.
-//
-// A v2 cursor supplies the ordering-key value captured when its page was
-// served, so an admin repositioning the row between two fetches cannot move the
-// bookmark. A v1 or legacy cursor carries no such value and falls back to
-// re-reading the ordering column off the CURRENT row; that fallback is what
-// duplicates or skips rows when the ordering column is mutable, and it exists
-// only so cursors persisted by older clients keep paging.
-//
-// The FindByID lookup and the cross-deck guard run for every cursor, on the v2
-// path as well as the v1 one: a v2 cursor must not skip the scope check just
-// because it can hydrate itself.
+// Reading the current position after a reorder can skip or repeat cards.
+// The fallback supports cursors saved by older clients.
+// Even a self-contained v2 cursor must stay within the requested deck.
 func (u *masterCardUsecase) resolveMasterCardCursor(
 	ctx context.Context,
 	cursorStr *string,

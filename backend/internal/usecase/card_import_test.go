@@ -70,18 +70,9 @@ func TestCardImportErrorsFromTextdic(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// Test doubles
-// ---------------------------------------------------------------------------
-
-// mockDictCardRepo captures the cards passed to UpsertManyTx and returns a
-// caller-controlled split of inserts vs. updates. The split lets the unit
-// test drive exact assertions without a real Postgres backend.
 type mockDictCardRepo struct {
-	// inserted/updated drive the simulated row-classification split.
-	inserted int64
-	updated  int64
-	// returnErr, when non-nil, is returned from UpsertManyTx unchanged.
+	inserted    int64
+	updated     int64
 	returnErr   error
 	captured    []*domain.Card
 	upsertCalls int
@@ -90,8 +81,7 @@ type mockDictCardRepo struct {
 func (m *mockDictCardRepo) UpsertManyTx(_ context.Context, _ repository.Tx, cards []*domain.Card) (repository.UpsertManyTxResult, error) {
 	m.upsertCalls++
 	for _, c := range cards {
-		// Defensive deep copy so subsequent caller-side mutation cannot alter
-		// what the test inspects.
+		// Later caller mutations must not affect the captured cards.
 		clone := *c
 		m.captured = append(m.captured, &clone)
 	}
@@ -118,9 +108,6 @@ func ownedCardImportCardgroupRepo(ownerID string) *mockCardImportCardgroupRepo {
 	}
 }
 
-// dictTxRunner returns a repository.TxRunner that invokes fn with a non-nil sentinel
-// repository.Tx. The mock repository ignores the value, so an empty &fakeTx{} is
-// sufficient to prove the closure ran inside the helper.
 func dictTxRunner() (repository.TxRunner, *int) {
 	calls := 0
 	sentinel := &fakeTx{}
@@ -130,16 +117,9 @@ func dictTxRunner() (repository.TxRunner, *int) {
 	}, &calls
 }
 
-// ---------------------------------------------------------------------------
-// Payload builders
-// ---------------------------------------------------------------------------
-
-// jpRunes returns a Hiragana "a" repeated n times. The lexer accepts Hiragana
-// runs as a DEFINITION, so the resulting string is a valid back token. Built
-// from rune code points so the test source stays ASCII-only per the
-// repository language policy.
+// Numeric code points keep the test source ASCII as required by repository policy.
 func jpRunes(n int) string {
-	const hiraganaA rune = 0x3042 // U+3042 HIRAGANA LETTER A
+	const hiraganaA rune = 0x3042
 	out := make([]rune, n)
 	for i := range out {
 		out[i] = hiraganaA
@@ -147,13 +127,9 @@ func jpRunes(n int) string {
 	return string(out)
 }
 
-// uniqueBack returns a Hiragana definition that contains a numeric suffix so
-// each row's back string is unique. Built from rune code points to keep the
-// committed source ASCII.
 func uniqueBack(suffix int) string {
-	// Use Katakana digits area (U+FF10..U+FF19) for the suffix so the lexer
-	// treats every rune as part of the DEFINITION.
-	const katakanaA rune = 0x30A2 // U+30A2 KATAKANA LETTER A
+	// Fullwidth digits keep the suffix inside the same DEFINITION token.
+	const katakanaA rune = 0x30A2
 	digits := []rune{}
 	if suffix == 0 {
 		digits = append(digits, 0xFF10)
@@ -167,9 +143,7 @@ func uniqueBack(suffix int) string {
 	return string(katakanaA) + string(digits)
 }
 
-// buildPayload concatenates "front<space>back\n" for each input pair and
-// base64-encodes the result. Each (front, back) pair must satisfy the textdic
-// grammar (ASCII front, Japanese-script back) for the parser to accept it.
+// The textdic grammar requires an ASCII front and a Japanese-script back.
 func buildPayload(t *testing.T, pairs [][2]string) string {
 	t.Helper()
 	var b strings.Builder
@@ -289,10 +263,6 @@ func TestCardImportUsecase_ValidateParserFailure(t *testing.T) {
 	assertInternalChain(t, err, "usecase: card import validate: parse")
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 func TestCardImportUsecase_StampsClockInstant(t *testing.T) {
 	t.Parallel()
 	repo := &mockDictCardRepo{inserted: 2}
@@ -313,9 +283,6 @@ func TestCardImportUsecase_StampsClockInstant(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_OwnerAllInserts covers the happy path where every row
-// in the payload is brand new for the target cardgroup. Inserted should equal
-// len(payload) and Updated should be zero.
 func TestCardImportUsecase_OwnerAllInserts(t *testing.T) {
 	t.Parallel()
 
@@ -359,8 +326,6 @@ func TestCardImportUsecase_OwnerAllInserts(t *testing.T) {
 	if cgRepo.findCalls != 1 {
 		t.Fatalf("expected 1 cardgroup ownership lookup, got %d", cgRepo.findCalls)
 	}
-	// Card imports are content-only. Per-user FSRS rows are created lazily on
-	// first swipe, outside the import path.
 	for i, c := range repo.captured {
 		if c.CardgroupID != "cg-target" {
 			t.Fatalf("captured[%d] CardgroupID=%q, want cg-target", i, c.CardgroupID)
@@ -368,9 +333,6 @@ func TestCardImportUsecase_OwnerAllInserts(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_NonOwnerUnauthenticated covers the ownership gate: an
-// authenticated user who does not own the target cardgroup is rejected before
-// the parser or repo is touched.
 func TestCardImportUsecase_NonOwnerUnauthenticated(t *testing.T) {
 	t.Parallel()
 
@@ -424,9 +386,6 @@ func TestCardImportUsecase_MissingCardgroupBadInput(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_AnonymousUnauthenticated covers the auth gate: a
-// caller with no AuthUser in context is rejected with UNAUTHENTICATED before a
-// cardgroup ownership lookup.
 func TestCardImportUsecase_AnonymousUnauthenticated(t *testing.T) {
 	t.Parallel()
 
@@ -473,10 +432,7 @@ func TestCardImportUsecase_EmptyCallerSubUnauthenticated(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_PayloadOverCapBadInput covers the 5000-row cap: a
-// payload that parses to >5000 rows is rejected with BAD_USER_INPUT before
-// the repo is touched. Empty backs would surface as parse errors instead, so
-// the test uses well-formed rows to drive the parsed-row count past the cap.
+// Empty backs cause parse errors and would not count toward the parsed row cap.
 func TestCardImportUsecase_PayloadOverCapBadInput(t *testing.T) {
 	t.Parallel()
 
@@ -504,23 +460,9 @@ func TestCardImportUsecase_PayloadOverCapBadInput(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_BadRowsSurfaceAsErrors covers the partial-failure
-// shape where lexer-level junk is reported as parse errors, but valid rows
-// before and after the junk still reach the repository.
-//
-// Lexer-level junk (e.g. '@') is recovered inside the lexer: it consumes the
-// rest of the malformed line and emits NEWLINE, which the grammar's blank-line
-// production `entry: NEWLINE` shifts, so the parser never enters error recovery
-// and the well-formed rows on either side survive untouched. Lone-WORD /
-// lone-DEFINITION lines are matched by the explicit `entry: WORD` / `entry:
-// DEFINITION` skip productions and surface as "FRONT_ONLY" / "BACK_ONLY"
-// entries without disturbing the accumulator.
 func TestCardImportUsecase_BadRowsSurfaceAsErrors(t *testing.T) {
 	t.Parallel()
 
-	// Build a payload with three valid rows interleaved with lexer failures.
-	// The parser should report the junk lines and still preserve the valid
-	// rows on either side.
 	var b strings.Builder
 	b.WriteString("apple ")
 	b.WriteString(uniqueBack(1))
@@ -535,7 +477,6 @@ func TestCardImportUsecase_BadRowsSurfaceAsErrors(t *testing.T) {
 	b.WriteString("\n")
 	payload := base64.StdEncoding.EncodeToString([]byte(b.String()))
 
-	// All three valid rows should survive the lexer errors.
 	repo := &mockDictCardRepo{inserted: 3}
 	tx, _ := dictTxRunner()
 	uc := NewCardImportUsecase(ownedCardImportCardgroupRepo("user-1"), repo, tx)
@@ -553,7 +494,6 @@ func TestCardImportUsecase_BadRowsSurfaceAsErrors(t *testing.T) {
 	if out.Updated != 0 {
 		t.Fatalf("Updated = %d, want 0", out.Updated)
 	}
-	// Exactly two lexer failures must surface as parse errors.
 	if len(out.Errors) != 2 {
 		t.Fatalf("expected exactly 2 parse errors, got %d: %+v", len(out.Errors), out.Errors)
 	}
@@ -565,7 +505,6 @@ func TestCardImportUsecase_BadRowsSurfaceAsErrors(t *testing.T) {
 			t.Fatalf("lexer-error Errors[%d].Back = %q, want empty", i, e.Back)
 		}
 	}
-	// The repo must have been called exactly once with the 3 surviving cards.
 	if repo.upsertCalls != 1 {
 		t.Fatalf("expected 1 UpsertManyTx call, got %d", repo.upsertCalls)
 	}
@@ -604,8 +543,7 @@ func TestCardImportUsecase_ValidateAndImportRejectZeroWidthFront(t *testing.T) {
 	repo := &mockDictCardRepo{}
 	tx, calls := dictTxRunner()
 	uc := NewCardImportUsecase(ownedCardImportCardgroupRepo("user-1"), repo, tx)
-	// textdic requires a visible first character, so supply the parsed rows
-	// directly to exercise domain validation in both paths.
+	// Bypass textdic because it requires a visible first character.
 	words := []textdic.ParsedWord{
 		{Line: 1, Front: "apple", Back: uniqueBack(1)},
 		{Line: 2, Front: front, Back: uniqueBack(2)},
@@ -614,7 +552,7 @@ func TestCardImportUsecase_ValidateAndImportRejectZeroWidthFront(t *testing.T) {
 	uc.processCardImport = func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error) {
 		return words, nil, nil
 	}
-	// Import exposes only the field and message, so check the line here.
+	// Import omits the line number, so check it here.
 	_, violations := validateImportRows(words)
 	if len(violations) != 1 || violations[0].Line != 2 {
 		t.Fatalf("expected one violation on line 2, got %+v", violations)
@@ -635,17 +573,9 @@ func TestCardImportUsecase_ValidateAndImportRejectZeroWidthFront(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_OverLengthFrontAbortsAsValidationError covers the
-// construction-time validation now enforced by domain.NewCard: a row whose
-// front exceeds CardTextMax parses cleanly through textdic but cannot be built
-// into a Card. The import aborts with a typed BAD_USER_INPUT validation error
-// (field "front") BEFORE the repository is touched — the all-or-nothing
-// semantics the DB CHECK constraint previously enforced via an opaque tx abort.
 func TestCardImportUsecase_OverLengthFrontAbortsAsValidationError(t *testing.T) {
 	t.Parallel()
 
-	// One valid row followed by a row whose front is one grapheme over the cap.
-	// The 501-char ASCII front lexes as a single WORD token.
 	var b strings.Builder
 	b.WriteString("apple ")
 	b.WriteString(uniqueBack(1))
@@ -669,7 +599,6 @@ func TestCardImportUsecase_OverLengthFrontAbortsAsValidationError(t *testing.T) 
 	if out.Inserted != 0 || out.Updated != 0 {
 		t.Fatalf("expected zero-valued output on abort, got %+v", out)
 	}
-	// All-or-nothing: the repository and tx runner must never be reached.
 	if repo.upsertCalls != 0 {
 		t.Fatalf("expected 0 UpsertManyTx calls on abort, got %d", repo.upsertCalls)
 	}
@@ -678,22 +607,14 @@ func TestCardImportUsecase_OverLengthFrontAbortsAsValidationError(t *testing.T) 
 	}
 }
 
-// TestCardImportUsecase_ValidSkipValidMixedPayload covers the GraphQL
-// importCards path with a payload that interleaves a valid row, a lone
-// front (skip), and another valid row. The two valid rows must be persisted
-// (Inserted == 2), the lone front surfaces as Errors[0] with Kind ==
-// "FRONT_ONLY" and an empty Front field, and no skip-only short-circuit fires.
 func TestCardImportUsecase_ValidSkipValidMixedPayload(t *testing.T) {
 	t.Parallel()
 
-	// buildPayload writes "front<space>back\n" per pair, matching the lexer's
-	// WORD<whitespace>DEFINITION grammar. Build the raw text directly because
-	// the middle row "orphan" carries no back.
 	var b strings.Builder
 	b.WriteString("apple ")
 	b.WriteString(uniqueBack(1))
 	b.WriteString("\n")
-	b.WriteString("orphan\n") // lone front: grammar's WORD skip production fires
+	b.WriteString("orphan\n")
 	b.WriteString("dog ")
 	b.WriteString(uniqueBack(2))
 	b.WriteString("\n")
@@ -733,9 +654,6 @@ func TestCardImportUsecase_ValidSkipValidMixedPayload(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_SkippedLoneFrontDoesNotReachRepository pins the new
-// skip-production behavior: a lone front-only line is reported as a skipped
-// validation error and never becomes a card with an empty back.
 func TestCardImportUsecase_SkippedLoneFrontDoesNotReachRepository(t *testing.T) {
 	t.Parallel()
 
@@ -784,9 +702,6 @@ func TestCardImportUsecase_SkippedLoneFrontDoesNotReachRepository(t *testing.T) 
 	}
 }
 
-// TestCardImportUsecase_CardgroupLookupErrorBecomesInternal verifies that a
-// non-context-canceled ownership lookup error maps to INTERNAL and never reaches
-// the card repository.
 func TestCardImportUsecase_CardgroupLookupErrorBecomesInternal(t *testing.T) {
 	t.Parallel()
 
@@ -814,9 +729,6 @@ func TestCardImportUsecase_CardgroupLookupErrorBecomesInternal(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_RepoErrorBecomesInternal verifies that a repository
-// error (e.g. database failure) is surfaced as an INTERNAL GraphQL error. The
-// usecase must still invoke the repository exactly once before returning.
 func TestCardImportUsecase_RepoErrorBecomesInternal(t *testing.T) {
 	t.Parallel()
 
@@ -840,8 +752,6 @@ func TestCardImportUsecase_RepoErrorBecomesInternal(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_EmptyCardgroupIDBadInput verifies that an empty
-// cardgroupId is rejected with BAD_USER_INPUT before any repo activity occurs.
 func TestCardImportUsecase_EmptyCardgroupIDBadInput(t *testing.T) {
 	t.Parallel()
 
@@ -866,8 +776,6 @@ func TestCardImportUsecase_EmptyCardgroupIDBadInput(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_EmptyPayloadBadInput verifies that an empty payload
-// string is rejected with BAD_USER_INPUT before any repo activity occurs.
 func TestCardImportUsecase_EmptyPayloadBadInput(t *testing.T) {
 	t.Parallel()
 
@@ -885,9 +793,6 @@ func TestCardImportUsecase_EmptyPayloadBadInput(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_BadBase64BadInput verifies that a payload that is not
-// valid standard base64 is rejected with BAD_USER_INPUT before any repo
-// activity occurs.
 func TestCardImportUsecase_BadBase64BadInput(t *testing.T) {
 	t.Parallel()
 
@@ -905,23 +810,11 @@ func TestCardImportUsecase_BadBase64BadInput(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_DuplicateFrontDeduplicatedAndSurfaced verifies that
-// when the payload contains two lines with the same front, the later occurrence
-// wins (last-write-wins dedup) and the dropped earlier row surfaces as a
-// CardImportError with a "DUPLICATE" message. Exactly one card
-// reaches the repository and its Back matches the last occurrence.
-//
-// Note: this test depends on usecase-level deduplication logic. If that logic
-// has not landed yet, the test will fail — that is correct behavior because it
-// documents the expected contract.
 func TestCardImportUsecase_DuplicateFrontDeduplicatedAndSurfaced(t *testing.T) {
 	t.Parallel()
 
-	// Two lines with the same front "apple"; the second occurrence ("rubbish")
-	// must win. Backs must be valid Japanese-script tokens for the lexer.
-	// U+3042 = HIRAGANA LETTER A (fruit back), U+3052 = HIRAGANA LETTER GE (rubbish back).
-	fruitBack := string([]rune{0x3042, 0x3043, 0x3044})   // hiragana run
-	rubbishBack := string([]rune{0x3052, 0x3053, 0x3054}) // hiragana run (different)
+	fruitBack := string([]rune{0x3042, 0x3043, 0x3044})
+	rubbishBack := string([]rune{0x3052, 0x3053, 0x3054})
 
 	raw := "apple " + fruitBack + "\napple " + rubbishBack + "\n"
 	payload := base64.StdEncoding.EncodeToString([]byte(raw))
@@ -952,16 +845,12 @@ func TestCardImportUsecase_DuplicateFrontDeduplicatedAndSurfaced(t *testing.T) {
 	if got := out.Errors[0].Back; got != fruitBack {
 		t.Fatalf("Errors[0].Back = %q, want %q (the dropped row's back)", got, fruitBack)
 	}
-	// The message names the duplicated front and the back that overrode it (the
-	// later, winning occurrence), not the dropped row's own back.
 	if msg := out.Errors[0].Message; !strings.Contains(msg, "apple") || !strings.Contains(msg, rubbishBack) {
 		t.Fatalf("Errors[0].Message = %q, want it to name front %q and winning back %q", msg, "apple", rubbishBack)
 	}
 	if msg := out.Errors[0].Message; strings.Contains(msg, fruitBack) {
 		t.Fatalf("Errors[0].Message = %q, must not embed the dropped back %q", msg, fruitBack)
 	}
-	// The dedupe path leaves Snippet empty by contract: the duplicate error
-	// carries Front + Back, not a raw snippet.
 	if got := out.Errors[0].Snippet; got != "" {
 		t.Fatalf("Errors[0].Snippet = %q, want empty (dedupe error does not carry a snippet)", got)
 	}
@@ -973,11 +862,6 @@ func TestCardImportUsecase_DuplicateFrontDeduplicatedAndSurfaced(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_Import_ContextCancelledDuringUpsert verifies that a
-// context.Canceled surfaced by the card repository during UpsertManyTx is
-// returned to the caller without wrapping — errors.Is(err, context.Canceled)
-// must hold. The isContextDone guard in Import passes the raw error through
-// rather than wrapping it with eris.Wrap.
 func TestCardImportUsecase_Import_ContextCancelledDuringUpsert(t *testing.T) {
 	t.Parallel()
 
@@ -1001,11 +885,7 @@ func TestCardImportUsecase_Import_ContextCancelledDuringUpsert(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_Import_CardgroupDeletedValidation verifies that a
-// cardgroup deleted between the ownership gate and the upsert — surfacing from
-// UpsertManyTx as ErrCardCardgroupNotFound (FK 23503), wrapped by the tx
-// closure — maps to a typed validation error on "cardgroupId" rather than
-// INTERNAL, mirroring the master import's translateMasterCardgroupNotFound.
+// The cardgroup can be deleted between the ownership check and the upsert (FK violation 23503).
 func TestCardImportUsecase_Import_CardgroupDeletedValidation(t *testing.T) {
 	t.Parallel()
 
@@ -1024,18 +904,11 @@ func TestCardImportUsecase_Import_CardgroupDeletedValidation(t *testing.T) {
 	assertValidationError(t, err, "cardgroupId", "cardgroup not found")
 }
 
-// stringFront returns a deterministic front string of the form "<prefix>-<n>"
-// using only ASCII so the lexer treats it as a single WORD token.
+// ASCII keeps the front within a single WORD token.
 func stringFront(prefix string, n int) string {
 	return prefix + "-" + strconv.Itoa(n)
 }
 
-// TestCardImportUsecase_ValidateDetectsRowCap covers the 5000-row cap in the
-// preview path: a payload that parses to >5000 rows is reported as a single
-// payload-level HARD error (Line 0), and Valid flips to false even though every
-// row parsed cleanly. The over-cap payload is an all-or-nothing reject, so the
-// preview echoes an EMPTY ParsedCards slice (mirroring Import's whole-batch
-// reject) rather than the full parsed set the import can never persist.
 func TestCardImportUsecase_ValidateDetectsRowCap(t *testing.T) {
 	t.Parallel()
 
@@ -1066,14 +939,9 @@ func TestCardImportUsecase_ValidateDetectsRowCap(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_ValidateDetectsOverLengthFront covers the per-side
-// grapheme cap in the preview path for the FRONT side: a row whose front is one
-// grapheme over the cap parses cleanly through textdic but is reported as a
-// line-attributed HARD error, and Valid flips to false.
 func TestCardImportUsecase_ValidateDetectsOverLengthFront(t *testing.T) {
 	t.Parallel()
 
-	// Row 1: valid. Row 2: front is CardTextMax+1 ASCII chars (a single WORD token).
 	var b strings.Builder
 	b.WriteString("apple ")
 	b.WriteString(uniqueBack(1))
@@ -1104,13 +972,9 @@ func TestCardImportUsecase_ValidateDetectsOverLengthFront(t *testing.T) {
 	}
 }
 
-// TestCardImportUsecase_ValidateDetectsOverLengthBack mirrors the front test for
-// the BACK side: a 501-grapheme Hiragana back lexes as a valid DEFINITION token
-// but exceeds CardTextMax and is reported with the correct line.
 func TestCardImportUsecase_ValidateDetectsOverLengthBack(t *testing.T) {
 	t.Parallel()
 
-	// Row 1: valid. Row 2: back is CardTextMax+1 Hiragana runes (a single DEFINITION token).
 	var b strings.Builder
 	b.WriteString("apple ")
 	b.WriteString(uniqueBack(1))
@@ -1140,12 +1004,6 @@ func TestCardImportUsecase_ValidateDetectsOverLengthBack(t *testing.T) {
 	}
 }
 
-// TestCheckImportCaps_ReturnsValidatedVOs pins the single-scan optimization at
-// its source: on the pass path validateImportRows returns the trimmed CardText VOs
-// parallel to the input words so Import can build cards via
-// domain.NewCardFromValidated without a second grapheme scan. The row-cap
-// short-circuit returns a nil VO slice and only the payload-level violation
-// (no per-row scan).
 func TestValidateImportRows_ReturnsValidatedVOs(t *testing.T) {
 	t.Parallel()
 
@@ -1160,8 +1018,6 @@ func TestValidateImportRows_ReturnsValidatedVOs(t *testing.T) {
 	if len(validated) != len(words) {
 		t.Fatalf("expected %d validated rows parallel to input, got %d", len(words), len(validated))
 	}
-	// The VOs must be the trimmed parser output, ready for reuse by
-	// NewCardFromValidated — proving the grapheme scan already happened here.
 	if validated[0].front != domain.CardText("apple") {
 		t.Fatalf("validated[0].front = %q, want trimmed %q", validated[0].front, "apple")
 	}
@@ -1172,7 +1028,6 @@ func TestValidateImportRows_ReturnsValidatedVOs(t *testing.T) {
 		t.Fatalf("validated[1].front = %q, want %q", validated[1].front, "dog")
 	}
 
-	// Over the row cap: nil VO slice + only the payload-level violation.
 	over := make([]textdic.ParsedWord, cardImportParsedRowCap+1)
 	for i := range over {
 		over[i] = textdic.ParsedWord{Front: stringFront("f", i), Back: jpRunes(2), Line: i + 1}
@@ -1186,14 +1041,7 @@ func TestValidateImportRows_ReturnsValidatedVOs(t *testing.T) {
 	}
 }
 
-// TestCardImport_BuildLoopReusesValidatedVOs pins the single grapheme-scan-per-row
-// optimization structurally: the Import build loop must construct cards via
-// domain.NewCardFromValidated (reusing the CardText VOs validateImportRows already
-// parsed) and must NOT call domain.NewCard, which re-runs both parsers — a
-// second grapheme scan of every row's front and back. A regression to NewCard
-// would silently double-scan every import batch with no behavioral difference, so
-// only a source-level guard can catch it. Mirrors the static-source regression
-// guard pattern used on the frontend.
+// Behavioral tests cannot detect the extra grapheme scan that NewCard would perform on every row.
 func TestCardImport_BuildLoopReusesValidatedVOs(t *testing.T) {
 	t.Parallel()
 

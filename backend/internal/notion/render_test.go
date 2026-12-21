@@ -75,10 +75,6 @@ func TestRenderBlocksSkipsNilEntries(t *testing.T) {
 func TestRenderBlocksUnsupportedParentDropsChildren(t *testing.T) {
 	t.Parallel()
 
-	// A ToggleBlock is unsupported by both renderBlockText and blockChildren,
-	// so its supported child Paragraph is silently dropped. Pin this contract
-	// so a future change that decides to render toggle children does so
-	// deliberately rather than as a side effect.
 	blocks := []notionapi.Block{
 		&notionapi.ToggleBlock{
 			BasicBlock: notionapi.BasicBlock{Type: notionapi.BlockTypeToggle},

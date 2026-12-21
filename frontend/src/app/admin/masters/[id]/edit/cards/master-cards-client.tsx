@@ -14,11 +14,6 @@ type Props = {
   masterId: string;
   deckName: string;
   initialConnection: AdminMasterCardsConnectionQuery["adminMasterCardsConnection"] | null;
-  /**
-   * Renders the page-level header above the search box with the live
-   * `totalCount` (sourced from the Apollo cache, kept in sync with
-   * create/delete/fetchMore) and the add-card and batch-import openers.
-   */
   sectionHeader: (args: SectionHeaderArgs) => ReactNode;
 };
 

@@ -7,18 +7,6 @@ export type StatTileProps = {
   action?: ReactNode;
 };
 
-/**
- * Presentation-only KPI card used by the `/stats` diagnostics row
- * (`DiagnosticsPanel`). It renders a single pre-formatted metric — a label, a
- * large numeric value, and an optional caption — inside shadcn card chrome.
- * Number formatting (locale, units, rounding) is the CALLER's responsibility;
- * `value` is a ready-to-render string and always carries `tabular-nums` so
- * columns of tiles align digit-for-digit. An optional `action` node renders in
- * the top-right header slot (e.g. a help-popover trigger).
- *
- * This shell stays presentational and intentionally omits `"use client"`; the
- * `action` node may itself be an interactive client component.
- */
 export function StatTile({ label, value, caption, action }: StatTileProps) {
   return (
     <div className="rounded-xl border bg-card text-card-foreground shadow-sm p-4">

@@ -12,36 +12,16 @@ import type {
 import { type CardgroupLimitReached, toCardgroupLimitReached } from "@/lib/cardgroups/quota";
 import { CreateCardgroupMutation } from "./queries";
 
-/**
- * Discriminated outcome of a create-cardgroup attempt. Callers branch on
- * `status`: the full-page route redirects on `success`; the in-list drawer
- * closes. The connection cache is updated inside the hook (see the mutation
- * `update` below), so neither caller needs to touch the cache.
- *
- * `unexpected` covers unparseable payloads (unknown __typename or a
- * partial-response null bubble). `rejected` covers non-auth transport/network errors.
- */
 export type CreateCardgroupOutcome = MutationOutcome<
   { cardgroupId: string },
   ValidationFailure | CardgroupLimitReached | UnexpectedPayload
 >;
 
-/**
- * Shared create-cardgroup mutation + Connection cache write. Used by both the
- * full-page `/cardgroups/new` route (onboarding / returnTo flows) and the
- * in-list FormSheet drawer so the cache-key handling and typed-error
- * classification live in exactly one place.
- *
- * No `optimisticResponse`: typed errors (FORBIDDEN, InputValidationError for a
- * duplicate name) can fail the mutation, and Apollo does not consistently roll
- * back optimistic writes for typed GraphQL errors. See
- * .claude/rules/pagination.md.
- */
+// Apollo can fail to roll back optimistic writes for typed GraphQL errors.
+// See .claude/rules/pagination.md.
 export function useCreateCardgroup() {
   const [createCardgroup, { loading }] = useMutation(CreateCardgroupMutation, {
     update(cache, { data }) {
-      // Narrow on __typename before accessing .cardgroup so an InputValidationError
-      // or unknown variant does not silently mutate the cache.
       if (data?.createCardgroup?.__typename !== "CreateCardgroupSuccess") return;
       prependMyCardgroupEdge(cache, data.createCardgroup.cardgroup);
     },
@@ -52,8 +32,7 @@ export function useCreateCardgroup() {
       try {
         const result = await createCardgroup({ variables: { input: { name } } });
         const payload = result.data?.createCardgroup;
-        // Capture typename before narrowing so the unknown-variant branch still
-        // has access to it (TypeScript narrows to `never` after the known cases).
+        // TypeScript narrows the payload to never after the known cases.
         const typename = payload?.__typename ?? null;
         if (payload?.__typename === "InputValidationError") {
           return { status: "validation", field: payload.field, message: payload.message };
@@ -64,14 +43,10 @@ export function useCreateCardgroup() {
         if (payload?.__typename === "CreateCardgroupSuccess") {
           return { status: "success", cardgroupId: payload.cardgroup.id };
         }
-        // Null payload, partial-response null bubble, or a future union variant
-        // the client was not regenerated against.
         console.warn("[useCreateCardgroup] unexpected createCardgroup payload", { typename });
         return { status: "unexpected" };
       } catch (err) {
-        // FORBIDDEN / UNAUTHENTICATED → typed auth outcome; otherwise a scoped
-        // structured warn (omitting err.message, which may echo user input) and
-        // a rejected outcome. See lib/apollo/errors classifyAndLogAuthOutcome.
+        // Error messages may echo user input.
         return classifyAndLogAuthOutcome(err, "useCreateCardgroup", "createCardgroup");
       }
     },

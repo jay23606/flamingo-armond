@@ -1,10 +1,6 @@
 import { ListSkeleton } from "@/components/layout/list-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for the cardgroup editor. Mirrors the detail header,
- * card actions, search control, and card rows rendered by the resolved page.
- */
 export function CardgroupEditSkeleton() {
   return (
     <ListSkeleton

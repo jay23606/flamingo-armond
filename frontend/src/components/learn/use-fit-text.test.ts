@@ -30,13 +30,10 @@ describe("computeFitFontSize", () => {
   });
 
   it("floors the shrunk size to a whole pixel", () => {
-    // 48 * 100 / 150 = 32 → fits; use a ratio that is non-integer:
-    // 48 * 100 / 140 = 34.28… → floor 34
     expect(computeFitFontSize({ availableWidth: 100, intrinsicWidth: 140, ...BOUNDS })).toBe(34);
   });
 
   it("clamps to the minimum size for a pathologically long word", () => {
-    // 48 * 10 / 400 = 1.2 → floor 1 → clamped up to minPx (18)
     expect(computeFitFontSize({ availableWidth: 10, intrinsicWidth: 400, ...BOUNDS })).toBe(18);
   });
 

@@ -1,5 +1,3 @@
-// Package usecase wires authorization, repository calls, and domain rules
-// behind GraphQL resolvers. Resolvers should not import repository directly.
 package usecase
 
 import (
@@ -12,8 +10,6 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// CardgroupRepository is the consumer-driven interface used by CardgroupUsecase.
-// FindByIDs is intentionally omitted; it is used only by the loader layer.
 type CardgroupRepository interface {
 	FindByID(ctx context.Context, id string) (*domain.Cardgroup, error)
 	FindPageByOwner(
@@ -33,16 +29,12 @@ type CardgroupRepository interface {
 
 var cardgroupOrdering = cursorOrderingOf(repository.CardgroupPageOrder)
 
-// CardgroupConnectionInput captures the GraphQL pagination arguments for
-// myCardgroupsConnection. Pointer fields preserve "absent" semantics from
-// the schema so the usecase can default unset values explicitly.
 type CardgroupConnectionInput struct {
 	First  *int
-	After  *string // raw GraphQL ID string (cursor = cardgroup UUID)
+	After  *string
 	Search *string
 }
 
-// CardgroupUsecase is the cardgroup CRUD and paginated-list surface.
 type CardgroupUsecase interface {
 	Cardgroup(ctx context.Context, id string) (*domain.Cardgroup, error)
 	Create(ctx context.Context, in CreateCardgroupInput) (CreateCardgroupOutcome, error)
@@ -58,9 +50,6 @@ type cardgroupUsecase struct {
 	tx    repository.TxRunner
 }
 
-// NewCardgroupUsecase constructs a CardgroupUsecase backed by the given
-// repository. The transaction scopes the quota lock, role read, count, and
-// insert. Tests that inject repository fakes may pass a nil runner (see runInTx).
 func NewCardgroupUsecase(tx repository.TxRunner, repo CardgroupRepository, roles AdminRoleTxReader) CardgroupUsecase {
 	if roles == nil {
 		panic("usecase: cardgroup: admin role reader is required")
@@ -68,11 +57,6 @@ func NewCardgroupUsecase(tx repository.TxRunner, repo CardgroupRepository, roles
 	return &cardgroupUsecase{clock: systemClock{}, repo: repo, roles: roles, tx: tx}
 }
 
-// Cardgroup returns the caller's cardgroup by id, or (nil, nil) when the row is
-// missing or owned by another user, so the query never confirms that a foreign id
-// exists. updateCardgroup / deleteCardgroup and setLastViewedCardgroup collapse
-// the same two cases; operations gated by authorizeCardgroupOrBadInput do not
-// (see that helper).
 func (u *cardgroupUsecase) Cardgroup(ctx context.Context, id string) (*domain.Cardgroup, error) {
 	user := auth.UserFrom(ctx)
 	if err := requireCallerSub(user); err != nil {
@@ -86,38 +70,25 @@ func (u *cardgroupUsecase) Cardgroup(ctx context.Context, id string) (*domain.Ca
 		return nil, wrapInfraErr(err, "usecase: cardgroup: find by id")
 	}
 	if !cg.IsOwnedBy(domain.UserID(user.Sub)) {
-		// Foreign-owned reads collapse to the same (nil, nil) not-found shape as
-		// a missing row so existence is not leaked.
+		// Distinguishing foreign cardgroups from missing ones would reveal their existence.
 		return nil, nil
 	}
 	return cg, nil
 }
 
-// CreateCardgroupInput carries the fields required to create a new cardgroup.
 type CreateCardgroupInput struct{ Name string }
 
-// CreateCardgroupOutcome is the result of CardgroupUsecase.Create. Exactly one
-// of Cardgroup, Validation, or LimitReached is non-nil on a nil-error return: a
-// successful insert carries the new Cardgroup; a name that fails validation
-// surfaces via Validation so the resolver maps it to the CreateCardgroupResult
-// union's InputValidationError variant; a non-admin owner who already holds the
-// per-user cardgroup limit surfaces via LimitReached.
 type CreateCardgroupOutcome struct {
 	Cardgroup    *domain.Cardgroup
 	Validation   *InputValidationInfo
 	LimitReached *CardgroupLimitInfo
 }
 
-// CardgroupLimitInfo reports that the authenticated owner has reached the
-// per-user cardgroup limit. Limit is the cap; Current is the owner's count at
-// the time the create was rejected. Current is always >= Limit when this
-// struct is constructed.
 type CardgroupLimitInfo struct {
 	Limit   int
 	Current int
 }
 
-// Create creates a new cardgroup owned by the authenticated caller.
 func (u *cardgroupUsecase) Create(ctx context.Context, in CreateCardgroupInput) (CreateCardgroupOutcome, error) {
 	user := auth.UserFrom(ctx)
 	if err := requireCallerSub(user); err != nil {
@@ -151,9 +122,7 @@ func (u *cardgroupUsecase) Create(ctx context.Context, in CreateCardgroupInput) 
 		return u.repo.CreateTx(ctx, tx, cg)
 	})
 	if err != nil {
-		// The owner FK no longer resolves: the caller's account was deleted while
-		// their JWT was still valid. Surface UNAUTHENTICATED so the client signs
-		// them out instead of paging an operator with an INTERNAL error.
+		// A JWT can outlive the account, so the client needs to sign the user out.
 		if errors.Is(err, repository.ErrCardgroupOwnerNotFound) {
 			return CreateCardgroupOutcome{}, ucerr.ErrUnauthenticated
 		}
@@ -172,39 +141,25 @@ func (u *cardgroupUsecase) Create(ctx context.Context, in CreateCardgroupInput) 
 	return CreateCardgroupOutcome{Cardgroup: cg}, nil
 }
 
-// UpdateCardgroupInput carries the fields that may be patched on an existing cardgroup.
 type UpdateCardgroupInput struct{ Name *string }
 
-// UpdateCardgroupOutcome is the result of CardgroupUsecase.Update. Exactly one
-// of Cardgroup or Validation is non-nil on a nil-error return: a successful
-// patch carries the updated Cardgroup; a name that fails validation surfaces
-// via Validation so the resolver maps it to the UpdateCardgroupResult union's
-// InputValidationError variant.
 type UpdateCardgroupOutcome struct {
 	Cardgroup  *domain.Cardgroup
 	Validation *InputValidationInfo
 }
 
-// Update applies a partial patch to the cardgroup identified by id.
-// Non-owners and missing rows both return UNAUTHENTICATED to prevent ID enumeration.
-// A nil Name field is treated as an empty patch: the existing row is returned
-// without any database write.
 func (u *cardgroupUsecase) Update(ctx context.Context, id string, in UpdateCardgroupInput) (UpdateCardgroupOutcome, error) {
 	user := auth.UserFrom(ctx)
 	if err := requireCallerSub(user); err != nil {
 		return UpdateCardgroupOutcome{}, err
 	}
 
-	// Ownership classification (not-found / not-owned / context-done) is routed
-	// through the shared ownership.go seam. findOwnedCardgroup returns the loaded
-	// row so the patch below can operate on it without a second lookup; a missing
-	// row surfaces as UNAUTHENTICATED to prevent ID enumeration.
+	// Distinguishing missing cardgroups from foreign ones would allow ID enumeration.
 	existing, err := findOwnedCardgroup(ctx, u.repo, domain.CardgroupID(id), domain.UserID(user.Sub), ucerr.ErrUnauthenticated)
 	if err != nil {
 		return UpdateCardgroupOutcome{}, err
 	}
 
-	// Empty patch: no DB write, return current row.
 	if in.Name == nil {
 		return UpdateCardgroupOutcome{Cardgroup: existing}, nil
 	}
@@ -237,17 +192,13 @@ func (u *cardgroupUsecase) Update(ctx context.Context, id string, in UpdateCardg
 	return UpdateCardgroupOutcome{Cardgroup: updated}, nil
 }
 
-// Delete removes the cardgroup identified by id.
-// Non-owners and missing rows both return UNAUTHENTICATED to prevent ID enumeration.
 func (u *cardgroupUsecase) Delete(ctx context.Context, id string) error {
 	user := auth.UserFrom(ctx)
 	if err := requireCallerSub(user); err != nil {
 		return err
 	}
 
-	// Ownership classification (not-found / not-owned / context-done) is routed
-	// through the shared ownership.go seam; a missing or foreign row surfaces as
-	// UNAUTHENTICATED to prevent ID enumeration.
+	// Distinguishing missing cardgroups from foreign ones would allow ID enumeration.
 	if err := authorizeCardgroupOrUnauthenticated(ctx, u.repo, domain.CardgroupID(id), domain.UserID(user.Sub)); err != nil {
 		return err
 	}
@@ -258,12 +209,6 @@ func (u *cardgroupUsecase) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// ListCardgroupsByOwnerConnection paginates the authenticated caller's
-// cardgroups with forward-only Relay-style cursors (first, after). An `after`
-// without a positive `first` is rejected with BAD_USER_INPUT before the
-// repository is touched (see validateRelayArgs). Cursors that reference a
-// cardgroup belonging to another owner are also rejected as BAD_USER_INPUT
-// (returning UNAUTHENTICATED would leak existence of other users' cardgroups).
 func (u *cardgroupUsecase) ListCardgroupsByOwnerConnection(
 	ctx context.Context, in CardgroupConnectionInput,
 ) (*Connection[*domain.Cardgroup], error) {
@@ -309,15 +254,10 @@ func (u *cardgroupUsecase) ListCardgroupsByOwnerConnection(
 	})
 }
 
-// cardgroupOrderKey serializes one cardgroup's updated_at for embedding in a v2
-// cursor.
 func cardgroupOrderKey(cg *domain.Cardgroup) string {
 	return encodeTimeOrderKey(cg.UpdatedAt)
 }
 
-// applyCardgroupOrderKey populates the repository cursor's UpdatedAt from the
-// value a v2 cursor carried. A key that does not parse returns
-// errCursorKeyMalformed so the caller maps it to BAD_USER_INPUT.
 func applyCardgroupOrderKey(c *repository.CardgroupCursor, key string) error {
 	t, err := decodeTimeOrderKey(key)
 	if err != nil {
@@ -327,26 +267,9 @@ func applyCardgroupOrderKey(c *repository.CardgroupCursor, key string) error {
 	return nil
 }
 
-// resolveCardgroupCursor decodes an opaque cursor string into a
-// *repository.CardgroupCursor with the updated_at ordering column populated.
-// The cursor may be a v2 envelope ("v2:" + base64 JSON), a v1 envelope
-// ("v1:" + base64), or a legacy bare UUID; all three are accepted.
-// Returns BAD_USER_INPUT when the cursor cannot be decoded, was taken under a
-// different ordering, carries an ordering-key value that does not parse, the
-// cardgroup cannot be found, or the cardgroup belongs to another owner — the
-// last would otherwise leak existence of cardgroups outside the caller's tenant.
-//
-// A v2 cursor supplies the ordering-key value captured when its page was
-// served, so an edit to the row between two fetches cannot move the bookmark.
-// A v1 or legacy cursor carries no such value and falls back to re-reading the
-// ordering column off the CURRENT row; that fallback is what duplicates or
-// skips rows when the ordering column is mutable, and it exists only so
-// cursors persisted by older clients keep paging.
-//
-// Both paths run the same repository lookup and cross-tenant check. Without
-// it, an attacker could probe for the existence of foreign cardgroups by paging
-// past a guessed cursor and observing whether any rows come back — a v2 cursor
-// must not bypass that gate just because it can hydrate itself.
+// The timestamp captured in a v2 cursor keeps edits between page requests from moving the bookmark.
+// Older clients need the fallback despite the risk of skipped or repeated rows when updated_at changes.
+// Even v2 cursors need an ownership check to prevent probing for foreign cardgroups.
 func (u *cardgroupUsecase) resolveCardgroupCursor(
 	ctx context.Context,
 	cursorStr *string,

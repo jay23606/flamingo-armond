@@ -19,13 +19,7 @@ import jaMessages from "../../../../messages/ja.json";
 import { AdminRolesClient } from "./admin-roles-client";
 import type { AdminRoleView } from "./queries";
 
-// ---------------------------------------------------------------------------
-// Runtime mocks
-// ---------------------------------------------------------------------------
-
-// sonner mock — captures the undo-toast label so the localized copy can be
-// asserted. Without a mounted <Toaster> the real toast() is a no-op, so this
-// is the only seam that observes the label.
+// Without a mounted <Toaster>, toast() is a no-op and the undo label cannot be observed.
 let lastToastLabel: string | undefined;
 vi.mock("sonner", () => ({
   toast: Object.assign(
@@ -54,8 +48,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mockSearchParamsValue),
 }));
 
-// SwipeableRow is used by RoleListItem for editable rows. Mock it as a plain
-// div so tests stay focused on our navigation and delete behavior.
 vi.mock("@/components/cardgroups/swipeable-row", async () => {
   const { forwardRef } = await import("react");
   return {
@@ -80,20 +72,12 @@ vi.mock("@/components/cardgroups/swipeable-row", async () => {
   };
 });
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
 const SYSTEM_ROLES: AdminRoleView[] = [
   { id: "r-admin", name: "admin" },
   { id: "r-general", name: "general" },
 ];
 const CUSTOM_ROLE: AdminRoleView = { id: "r-mod", name: "moderator" };
 const ADMIN_ROLE: AdminRoleView = { id: "r-admin", name: "admin" };
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function renderRoles(
   roles: AdminRoleView[],
@@ -110,10 +94,6 @@ function renderRoles(
   );
 }
 
-/**
- * Substitutes a single ICU `{name}` argument in a raw catalog string, so the
- * undo-toast assertions stay sourced from `messages/*.json`.
- */
 function withName(template: string, name: string) {
   return template.replace("{name}", name);
 }
@@ -123,10 +103,6 @@ function makeCodedError(code: string): CombinedGraphQLErrors {
     errors: [{ message: "transport", extensions: { code } }],
   });
 }
-
-// ---------------------------------------------------------------------------
-// Lifecycle
-// ---------------------------------------------------------------------------
 
 beforeEach(() => {
   mockPathname = "/admin/roles";
@@ -140,10 +116,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-
-// ---------------------------------------------------------------------------
-// Listing behavior and row navigation
-// ---------------------------------------------------------------------------
 
 describe("AdminRolesClient", () => {
   it("wires the ListingPageShell with title and New role CTA", () => {
@@ -164,8 +136,6 @@ describe("AdminRolesClient", () => {
 
     renderRoles([]);
 
-    // With an empty list two "New role" buttons are rendered (header + empty-state CTA).
-    // Use the testid to target the header button specifically.
     await user.click(screen.getByTestId("admin-roles-new-btn"));
 
     expect(mockPush).toHaveBeenCalledWith("/admin/roles?new=true", { scroll: false });
@@ -239,8 +209,7 @@ describe("AdminRolesClient", () => {
       {
         request: { query: AdminDeleteRoleDocument, variables: { id: CUSTOM_ROLE.id } },
         result: deleteResult,
-        // Not the default of 1: MockLink would turn a second fire into "No more
-        // mocked responses" and never reach deleteResult, hiding a double commit.
+        // MockLink's single-use limit would hide a double commit by rejecting the second call before deleteResult.
         maxUsageCount: 2,
       },
     ];
@@ -259,8 +228,7 @@ describe("AdminRolesClient", () => {
     vi.advanceTimersByTime(5100);
     vi.useRealTimers();
     await waitFor(() => expect(deleteResult).toHaveBeenCalledTimes(1));
-    // Settle past MockLink's 20-49 ms response delay so a second fire or a
-    // rollback through onCommitFailed would be visible below.
+    // MockLink delays responses by 20–49 ms, so a second commit or rollback could still be pending.
     await act(() => new Promise((r) => setTimeout(r, 100)));
     expect(deleteResult).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("admin-roles-error")).toBeNull();
@@ -404,7 +372,6 @@ describe("AdminRolesClient — create role sheet", () => {
       expect(screen.getByTestId("admin-role-new-validation-error")).toBeInTheDocument();
     });
 
-    // Editing the field re-homes the former onInput clear via RoleForm's onEdit.
     await user.type(screen.getByRole("textbox"), "x");
     await waitFor(() => {
       expect(screen.queryByTestId("admin-role-new-validation-error")).not.toBeInTheDocument();
@@ -918,10 +885,6 @@ describe("AdminRolesClient — edit role sheet", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// AdminRolesClient — undo-toast label (localized copy + {name} argument)
-// ---------------------------------------------------------------------------
-
 describe("AdminRolesClient — undo-toast label", () => {
   it.each([
     ["en" as const, enMessages],
@@ -948,10 +911,6 @@ describe("AdminRolesClient — undo-toast label", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// AdminRolesClient — delete failure (onCommitFailed path)
-// ---------------------------------------------------------------------------
-
 describe("AdminRolesClient — delete failure", () => {
   it("shows error banner and restores row when commit fails with FORBIDDEN", async () => {
     const user = userEvent.setup();
@@ -972,29 +931,23 @@ describe("AdminRolesClient — delete failure", () => {
         },
       ];
 
-      // Start from a non-empty list so the list view renders initially.
       renderRoles([CUSTOM_ROLE], mocks);
 
-      // Trigger optimistic delete — row disappears immediately.
       await user.click(screen.getByTestId(`admin-role-delete-btn-${CUSTOM_ROLE.id}`));
 
       await waitFor(() => {
         expect(screen.queryByTestId(`admin-role-row-${CUSTOM_ROLE.id}`)).toBeNull();
       });
 
-      // Advance past the 5-second undo window so commitDelete fires and fails.
       act(() => vi.advanceTimersByTime(5100));
       vi.useRealTimers();
 
-      // optimisticRollback restores the row.
       await waitFor(() => {
         expect(screen.getByTestId(`admin-role-row-${CUSTOM_ROLE.id}`)).toBeInTheDocument();
       });
 
-      // Error banner is visible inside the list.
       expect(screen.getByTestId("admin-roles-error")).toBeInTheDocument();
 
-      // The list container is shown (not the empty-state) because deleteError is set.
       expect(screen.getByTestId("admin-roles-list")).toBeInTheDocument();
       expect(screen.queryByTestId("admin-roles-empty")).toBeNull();
     } finally {
@@ -1021,25 +974,17 @@ describe("AdminRolesClient — delete failure", () => {
         },
       ];
 
-      // Single custom (deletable) role — deleting it empties `roles` optimistically.
       renderRoles([CUSTOM_ROLE], mocks);
 
       await user.click(screen.getByTestId(`admin-role-delete-btn-${CUSTOM_ROLE.id}`));
 
-      // Optimistic removal empties the list; empty-state appears briefly
-      // (roles.length === 0 && !deleteError is true at this point).
       await waitFor(() => {
         expect(screen.queryByTestId(`admin-role-row-${CUSTOM_ROLE.id}`)).toBeNull();
       });
 
-      // Advance past the undo window — commit fires, fails, rollback restores the role,
-      // and deleteError is set.
       act(() => vi.advanceTimersByTime(5100));
       vi.useRealTimers();
 
-      // After rollback: the deleted role is restored (roles.length === 1), so the
-      // list is non-empty and the empty-state condition is false regardless of
-      // deleteError. The error banner renders inside the (non-empty) list.
       await waitFor(() => {
         expect(screen.getByTestId(`admin-role-row-${CUSTOM_ROLE.id}`)).toBeInTheDocument();
       });
@@ -1083,11 +1028,6 @@ describe("AdminRolesClient — delete failure", () => {
     }
   });
 
-  // Regression locks for the deliberate divergence from the shared kind-only
-  // classifyAndLogAuthOutcome used by the create/update branches: delete passes
-  // the server's FORBIDDEN message through verbatim (system-role protection) but
-  // collapses UNAUTHENTICATED to generic copy. A future "DRY" refactor that
-  // routed delete through the kind-only outcome helper would break these.
   it("keeps the server's FORBIDDEN message verbatim when deleting a system role is refused", async () => {
     const user = userEvent.setup();
     vi.useFakeTimers({ shouldAdvanceTime: true });

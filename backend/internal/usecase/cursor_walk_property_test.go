@@ -21,7 +21,7 @@ type walkRow struct {
 type walkCase struct {
 	rows, ordered   []walkRow
 	first           int
-	editAfter       int // Zero means no edit.
+	editAfter       int
 	index, newValue int
 }
 
@@ -68,7 +68,6 @@ func (w walkCase) check(t *rapid.T, got []string) {
 			want = append(want, row.id)
 		}
 	}
-	// Exact sequence equality checks both multiplicity and relative order.
 	if !slices.Equal(got, want) {
 		t.Fatalf("unedited IDs = %v, want %v", got, want)
 	}

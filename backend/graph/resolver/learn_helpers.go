@@ -9,8 +9,7 @@ import (
 	"backend/internal/loader"
 )
 
-// toDueCardModels maps due cards and hands their schedules to the per-request loader,
-// so userCardState resolves without a second read.
+// Avoid a second read when resolving userCardState.
 func toDueCardModels(ctx context.Context, due []domain.DueCard) []*model.Card {
 	loaders := loader.For(ctx)
 	out := make([]*model.Card, 0, len(due))

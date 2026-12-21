@@ -19,16 +19,11 @@ import { ErrorList, isWarningKind, ValidateResult, type ValidationResult } from 
 
 export type ImportResult = ImportCardsMutationData["importCards"];
 
-/**
- * Classify a raw Apollo error into a user-facing banner string, delegating to
- * the shared backend-error banner helper.
- */
 function resolveErrorBanner(err: unknown, fallback: string): string {
   if (!err) return "";
   return getBackendErrorBanner(err) ?? fallback;
 }
 
-/** Quiet 2-segment progress bar showing the two import steps with a back affordance on step 2. */
 function ImportStepper(props: {
   current: 1 | 2;
   importing: boolean;
@@ -61,12 +56,6 @@ function ImportStepper(props: {
   );
 }
 
-/**
- * Two-slot wizard footer: a secondary/back affordance on the left and the
- * primary/forward action on the right. The primary stays pinned to the right
- * edge even when `left` is omitted (the left cell is rendered empty), so the
- * forward action keeps a stable position across every step.
- */
 function WizardFooter(props: { left?: ReactNode; right: ReactNode }): JSX.Element {
   const { left, right } = props;
   return (
@@ -78,18 +67,10 @@ function WizardFooter(props: { left?: ReactNode; right: ReactNode }): JSX.Elemen
 }
 
 export function BatchImportWizard(props: {
-  /**
-   * Runs the feature's import mutation. Throw on transport error (surfaces as a
-   * banner); return null on missing data (surfaces the unexpectedError banner).
-   */
   onImport: (payload: string) => Promise<ImportResult | null>;
-  /** The wrapper's `useMutation` loading flag, passed through unchanged. */
   importing: boolean;
-  /** Connection document to refetch after a successful import. */
   refetchDocument: DocumentNode;
-  /** Logged in the refetch-failure warn (debug context only). */
   targetId: string;
-  /** Name shown in the step-2 confirm heading (deck / cardgroup name). */
   targetName: string;
   onImported?: () => void;
   onCancel?: () => void;
@@ -101,11 +82,6 @@ export function BatchImportWizard(props: {
   const [step, setStep] = useState<1 | 2>(1);
   const [payloadText, setPayloadText] = useState<string>("");
   const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
-  // validatedPayload tracks the payloadText value that was in effect when the
-  // last successful validate call completed. resolveStep1Button compares this
-  // against the current payloadText (the isStale flag) to prevent continuing to
-  // import a stale/edited payload without re-validating. It is also cleared after
-  // each successful import attempt so a re-import requires re-validation.
   const [validatedPayload, setValidatedPayload] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [bannerError, setBannerError] = useState<string>("");
@@ -126,7 +102,6 @@ export function BatchImportWizard(props: {
       const result = await runValidate({ variables: { input: { payload } } });
       if (result.data?.validateCardImport) {
         setValidationResult(result.data.validateCardImport);
-        // Record which payloadText was validated so resolveStep1Button can detect stale edits.
         setValidatedPayload(payloadText);
       }
       if (result.error) {
@@ -148,41 +123,29 @@ export function BatchImportWizard(props: {
         return;
       }
       setImportResult(data);
-      // Reset the stale-guard so the user must re-validate before importing
-      // again — prevents accidental re-upsert of the same payload on a
-      // partial-success result where the sheet stays open.
+      // Prevent accidental re-upsert of the same payload after a partial success.
       setValidatedPayload(null);
-      // Refresh the cards list so the background list and the "N cards" badge
-      // reflect the freshly imported rows.
       try {
         await apollo.refetchQueries({ include: [refetchDocument] });
       } catch (refetchErr) {
-        // A failed refetch must not block closing the sheet on a successful
-        // import; the next mount/poll re-reads the list. Log and continue.
+        // The next mount/poll re-reads the list, so a refetch failure must not block closing.
         console.warn("[BatchImportWizard] cards refetch failed", {
           name: refetchErr instanceof Error ? refetchErr.name : "unknown",
           targetId,
         });
       }
       if (data.errors.length === 0) {
-        // Full success: close the sheet.
         onImported?.();
       }
-      // Partial failure (error rows present): keep the sheet open so the result
-      // banner and error rows stay visible.
     } catch (err) {
       setBannerError(resolveErrorBanner(err, t("unexpectedError")));
     }
   }
 
   const parsedCards = validationResult?.parsedCards ?? [];
-  // Duplicate-front rows are non-fatal warnings (last-write-wins still
-  // persisted the row); every other kind is a genuine error.
   const importWarningCount = importResult?.errors.filter((e) => isWarningKind(e.kind)).length ?? 0;
   const importErrorCount = importResult?.errors.filter((e) => !isWarningKind(e.kind)).length ?? 0;
-  // "Failed" is keyed on genuine errors only: warnings never block a row from
-  // persisting, so a result with nothing persisted and only warnings is still
-  // a success (and in practice cannot occur — a warning implies a winner row).
+  // A duplicate warning implies a persisted winner row.
   const importAllFailed =
     importResult != null &&
     importResult.inserted === 0 &&

@@ -21,8 +21,6 @@ describe("<LearnActionBar>", () => {
       "aria-keyshortcuts",
       "ArrowRight",
     );
-    // The visible "Again"/"Hard"/"Easy" text labels were removed; the rating is
-    // conveyed only via the button aria-label and color. The buttons remain.
     expect(screen.queryByText("Again")).not.toBeInTheDocument();
     expect(screen.queryByText("Hard")).not.toBeInTheDocument();
     expect(screen.queryByText("Easy")).not.toBeInTheDocument();

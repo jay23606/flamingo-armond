@@ -38,10 +38,6 @@ vi.mock("./use-seed-default-starters", () => ({
   useSeedDefaultStarters: () => ({ seedDefaultStarters: mockSeed, loading: false }),
 }));
 
-// Each cardgroup carries a top-level `id` (read for React keys + per-cardgroup `importing`
-// state) plus a masked `CatalogDeckFields` ref the chooser hands to `OnboardingDeckTile`
-// — mirroring the `OnboardingStartQuery` node shape. `makeFragmentData` is
-// identity at runtime, so the card's `useFragment` still sees every field.
 const M1_FIELDS = {
   __typename: "MasterCardgroup" as const,
   id: "m-1",
@@ -87,11 +83,8 @@ describe("<OnboardingStartClient>", () => {
       "Pick your first cardgroup",
     );
     expect(screen.getByText("Pick a preset and start learning right away.")).toBeInTheDocument();
-    // The preset panel's section label (rendered as an h2).
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Presets");
-    // The FlamingoMark logo renders a decorative (aria-hidden) <svg>; query the
-    // document directly so the assertion does not depend on renderWithIntl's
-    // return shape.
+    // Query the document to avoid depending on the return shape of renderWithIntl.
     expect(document.querySelector("svg")).not.toBeNull();
   });
 
@@ -122,17 +115,14 @@ describe("<OnboardingStartClient>", () => {
     );
 
     renderWithIntl(<OnboardingStartClient cardgroups={CARDGROUPS} />);
-    // No splash before the user picks a cardgroup.
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId("onboarding-deck-m-1"));
 
-    // The branded coral splash appears immediately while the import is in flight.
     expect(
       screen.getByRole("status", { name: /setting up your environment/i }),
     ).toBeInTheDocument();
 
-    // It stays through the success navigation (importingId is held until unmount).
     resolve?.({ status: "success", cardgroupId: "cg-9", cardgroupName: "x" });
     await waitFor(() => {
       expect(mockPush).toHaveBeenCalledWith("/learn/cg-9");
@@ -154,12 +144,10 @@ describe("<OnboardingStartClient>", () => {
     renderWithIntl(<OnboardingStartClient cardgroups={CARDGROUPS} />);
     await user.click(screen.getByTestId("onboarding-deck-m-1"));
 
-    // Splash is up while the import is in flight...
     expect(
       screen.getByRole("status", { name: /setting up your environment/i }),
     ).toBeInTheDocument();
 
-    // ...and is torn down when the import fails, leaving the error banner behind.
     resolve?.({ status: "rejected" });
     await waitFor(() => {
       expect(screen.getByTestId("onboarding-import-error")).toBeInTheDocument();
@@ -256,8 +244,6 @@ describe("<OnboardingStartClient>", () => {
     });
   });
 
-  // --- start-with-defaults path ---
-
   it("clicking start-with-defaults calls seedDefaultStarters and navigates to /cardgroups on success", async () => {
     const user = userEvent.setup();
     mockSeed.mockResolvedValueOnce({ status: "success", count: 2 });
@@ -303,7 +289,6 @@ describe("<OnboardingStartClient>", () => {
     await waitFor(() => {
       expect(mockPush).toHaveBeenCalledWith("/cardgroups");
     });
-    // Splash stays through unmounting navigation.
     expect(screen.getByRole("status", { name: /setting up/i })).toBeInTheDocument();
   });
 
@@ -354,11 +339,9 @@ describe("<OnboardingStartClient>", () => {
     renderWithIntl(<OnboardingStartClient cardgroups={CARDGROUPS} />);
     await user.click(screen.getByTestId("onboarding-deck-m-1"));
 
-    // Start-with-defaults button is disabled while import is in flight.
     const defaultsBtn = screen.getByTestId("onboarding-start-defaults");
     expect(defaultsBtn).toBeDisabled();
 
-    // Clicking it does not call seedDefaultStarters.
     await user.click(defaultsBtn);
     expect(mockSeed).not.toHaveBeenCalled();
 

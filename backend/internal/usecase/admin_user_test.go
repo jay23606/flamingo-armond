@@ -14,15 +14,7 @@ import (
 	"backend/internal/repository"
 )
 
-// ---------------------------------------------------------------------------
-// Test doubles
-// ---------------------------------------------------------------------------
-
-// mockAdminUserRepository implements the narrow adminUserRepository surface.
-// Each method returns caller-controlled fixtures; the captured fields let the
-// tests assert what the usecase passed downstream.
 type mockAdminUserRepository struct {
-	// FindByID
 	users      map[string]*domain.User
 	findErr    error
 	findCalls  int
@@ -34,7 +26,6 @@ type mockAdminUserRepository struct {
 	lastUpdateTxID              string
 	lastUpdateTxExpectedVersion int64
 
-	// ListPage
 	listResult     []*domain.User
 	listTotal      int64
 	countFn        func(context.Context, *string) (int64, error)
@@ -44,7 +35,6 @@ type mockAdminUserRepository struct {
 	lastListFirst  int
 	lastListSearch *string
 
-	// DeleteAuthUserTx
 	deleteAuthErr    error
 	deleteAuthCalls  int
 	lastDeleteAuthID string
@@ -105,12 +95,7 @@ func (m *mockAdminUserRepository) DeleteAuthUserTx(_ context.Context, _ reposito
 	return m.deleteAuthErr
 }
 
-// mockAdminRoleRepository implements the narrow adminRoleRepository surface.
-// The lookup is the tx-scoped, row-locking FindByIDsTx; the fake tx runner
-// passes a non-nil repository.Tx into the callback so the stub is reached on the
-// in-transaction self-demotion-guard path.
 type mockAdminRoleRepository struct {
-	// FindByIDsTx
 	roles       map[string]*domain.Role
 	findErr     error
 	findCalls   int
@@ -132,31 +117,22 @@ func (m *mockAdminRoleRepository) FindByIDsTx(_ context.Context, _ repository.Tx
 	return out, nil
 }
 
-// mockAdminUserRoleRepository implements the narrow adminUserRoleRepository
-// surface (membership write operations).
 type mockAdminUserRoleRepository struct {
 	setErr         error
 	setCalls       int
 	lastSetUID     string
 	lastSetRoleIDs []string
 
-	// HasRoleTx — keyed by userID so DeleteUser tests can mark a specific target
-	// as an admin (or not).
 	hasRoleByUser map[string]bool
 	hasRoleErr    map[string]error
 	hasRoleCalls  int
-	// lockCallsAtHasRole snapshots lockCalls the moment HasRoleTx runs, so a
-	// test can prove the advisory lock was taken *before* the membership read
-	// rather than merely before the count.
+	// Checking the lock only at count time could miss an unlocked membership read.
 	lockCallsAtHasRole int
 
-	// CountAdminsTx / AcquireAdminRoleLockTx
 	adminCount int64
 	countErr   error
 	lockErr    error
-	// lockCallsAtCount snapshots lockCalls the moment CountAdminsTx runs, so a
-	// test can prove the advisory lock was taken *before* the count rather than
-	// merely at some point during the request.
+	// The advisory lock must already be held when counting admins.
 	lockCalls        int
 	countCalls       int
 	lockCallsAtCount int
@@ -189,10 +165,6 @@ func (m *mockAdminUserRoleRepository) CountAdminsTx(_ context.Context, _ reposit
 	return m.adminCount, m.countErr
 }
 
-// adminAuthChecker is a stand-alone AdminChecker stub for AdminUser tests. It
-// is keyed on userID so the self-demotion test can return true for one caller
-// and false for another. Tests pass it to buildAdminUC, which wraps it in
-// NewAdminGate before constructing the usecase.
 type adminAuthChecker struct {
 	admins map[string]bool
 	err    error
@@ -207,14 +179,6 @@ func (a *adminAuthChecker) IsAdmin(_ context.Context, userID string) (bool, erro
 	return a.admins[userID], nil
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-// buildAdminUC wires a usecase with the supplied stubs. nil arguments are
-// replaced with empty defaults so individual tests need only specify what
-// they exercise. authChk is wrapped in NewAdminGate before being passed to
-// the constructor.
 func buildAdminUC(
 	users *mockAdminUserRepository,
 	roles *mockAdminRoleRepository,
@@ -254,19 +218,10 @@ func adminUserTxRunner() repository.TxRunner {
 	}
 }
 
-// adminCallerCtx returns a context whose AuthUser sub is uid. Tests pair it
-// with an adminAuthChecker whose admins map keys on the same uid.
 func adminCallerCtx(uid string) context.Context {
 	return authedCtx(uid)
 }
 
-// ---------------------------------------------------------------------------
-// FORBIDDEN gate: every method rejects non-admins
-// ---------------------------------------------------------------------------
-
-// TestAdminUser_NonAdminForbidden exercises the auth gate on every entry
-// point. A non-admin caller must receive FORBIDDEN before any repository
-// call is made.
 func TestAdminUser_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
 
@@ -306,7 +261,7 @@ func TestAdminUser_NonAdminForbidden(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			authChk := &adminAuthChecker{admins: map[string]bool{}} // u1 is not admin
+			authChk := &adminAuthChecker{admins: map[string]bool{}}
 			users := &mockAdminUserRepository{}
 			userRoles := &mockAdminUserRoleRepository{}
 			uc, _, _, _ := buildAdminUC(users, nil, userRoles, authChk)
@@ -324,10 +279,6 @@ func TestAdminUser_NonAdminForbidden(t *testing.T) {
 		})
 	}
 }
-
-// ---------------------------------------------------------------------------
-// List
-// ---------------------------------------------------------------------------
 
 func TestAdminUser_List_CountError(t *testing.T) {
 	t.Parallel()
@@ -362,8 +313,6 @@ func TestAdminUser_List_CountError(t *testing.T) {
 	}
 }
 
-// TestAdminUser_List_Page1 covers the default forward page-1 case: no cursor,
-// no overflow, exactly N rows returned with no next page.
 func TestAdminUser_List_Page1(t *testing.T) {
 	t.Parallel()
 
@@ -397,28 +346,20 @@ func TestAdminUser_List_Page1(t *testing.T) {
 	if out.HasPrev {
 		t.Fatal("HasPrev = true, want false (no after cursor)")
 	}
-	// The usecase emits RAW ids in StartCur/EndCur; the resolver encodes once.
 	if out.StartCur != "u-aaa" {
 		t.Fatalf("StartCur = %q, want u-aaa", out.StartCur)
 	}
 	if out.EndCur != "u-ccc" {
 		t.Fatalf("EndCur = %q, want u-ccc", out.EndCur)
 	}
-	// Default page size: usecase asks repo for 100+1=101 rows.
 	if users.lastListFirst != maxPageSize+1 {
 		t.Fatalf("repo first arg = %d, want %d", users.lastListFirst, maxPageSize+1)
 	}
 }
 
-// TestAdminUser_List_ForwardPage2 covers a forward (after) page that came
-// back over-filled (first+1 rows). The trailing extra row drives
-// HasNextPage=true and is trimmed; HasPreviousPage=true because an after
-// cursor was supplied.
 func TestAdminUser_List_ForwardPage2(t *testing.T) {
 	t.Parallel()
 
-	// first=2 → repo asked for 3; repo returns 3 rows so the trailing one
-	// is trimmed and HasNextPage flips on.
 	page := []*domain.User{
 		{ID: domain.UserID("u-2")},
 		{ID: domain.UserID("u-3")},
@@ -453,11 +394,6 @@ func TestAdminUser_List_ForwardPage2(t *testing.T) {
 	}
 }
 
-// TestAdminUser_List_BadCursor_After covers the cursor-not-found branch: a bare
-// (decodable) after cursor passes cursor.Decode, reaches the repository, which
-// surfaces ErrCursorNotFound; the usecase translates it to BAD_USER_INPUT keyed
-// on the cursor field. first is supplied so the after/first relay check passes
-// and the repository is actually reached.
 func TestAdminUser_List_BadCursor_After(t *testing.T) {
 	t.Parallel()
 
@@ -470,12 +406,7 @@ func TestAdminUser_List_BadCursor_After(t *testing.T) {
 	assertValidationError(t, err, "after", "cursor not found")
 }
 
-// TestAdminUser_List_MalformedCursor_After covers the decode-failure branch: a
-// v1-enveloped after cursor with a malformed base64 payload is rejected as
-// BAD_USER_INPUT ("invalid cursor") before the repository is consulted. A bare
-// id is NOT a decode error — cursor.Decode passes it through and the repo's
-// not-found path (BadCursor_After) handles it — so the corrupt fixture must use
-// the v1 envelope to exercise this branch.
+// Use a v1 envelope because bare IDs bypass decoding.
 func TestAdminUser_List_MalformedCursor_After(t *testing.T) {
 	t.Parallel()
 
@@ -483,7 +414,7 @@ func TestAdminUser_List_MalformedCursor_After(t *testing.T) {
 	authChk := &adminAuthChecker{admins: map[string]bool{"admin-1": true}}
 	uc, _, _, _ := buildAdminUC(users, nil, nil, authChk)
 
-	after := "v1:!!!not-valid-base64!!!" // v1 prefix + malformed base64 payload
+	after := "v1:!!!not-valid-base64!!!"
 	_, err := uc.List(adminCallerCtx("admin-1"), intPtr(5), &after, nil)
 	assertValidationError(t, err, "after", "invalid cursor")
 	if users.listCalls != 0 {
@@ -491,12 +422,7 @@ func TestAdminUser_List_MalformedCursor_After(t *testing.T) {
 	}
 }
 
-// TestAdminUser_List_V2Cursor_Rejected pins the guard against cross-envelope
-// acceptance. The admin-users listing orders by the immutable created_at and
-// never emits a v2 cursor, so a decodable v2 envelope — even one whose id names
-// a real user — must be rejected before ListPage rather than paged by its raw
-// id under ordering metadata this connection never validated. The fixture is a
-// hand-built envelope because no production code path can produce one here.
+// Using the raw ID would bypass validation of the v2 ordering metadata.
 func TestAdminUser_List_V2Cursor_Rejected(t *testing.T) {
 	t.Parallel()
 
@@ -518,8 +444,6 @@ func TestAdminUser_List_V2Cursor_Rejected(t *testing.T) {
 	}
 }
 
-// TestAdminUser_List_FirstNegative rejects a negative first per the
-// resolveAdminPageSize contract.
 func TestAdminUser_List_FirstNegative(t *testing.T) {
 	t.Parallel()
 
@@ -531,7 +455,6 @@ func TestAdminUser_List_FirstNegative(t *testing.T) {
 	assertValidationError(t, err, "first", "")
 }
 
-// TestAdminUser_List_FirstOverCap rejects values above the documented cap.
 func TestAdminUser_List_FirstOverCap(t *testing.T) {
 	t.Parallel()
 
@@ -543,8 +466,6 @@ func TestAdminUser_List_FirstOverCap(t *testing.T) {
 	assertValidationError(t, err, "first", "")
 }
 
-// TestAdminUser_List_FirstZero_TotalCountOnly pins the lower accepted boundary
-// of resolveAdminPageSize: first=0 is a totalCount-only request, not an error.
 func TestAdminUser_List_FirstZero_TotalCountOnly(t *testing.T) {
 	t.Parallel()
 
@@ -567,8 +488,6 @@ func TestAdminUser_List_FirstZero_TotalCountOnly(t *testing.T) {
 	}
 }
 
-// TestAdminUser_List_FirstAtCap pins the upper accepted boundary of
-// resolveAdminPageSize: first=maxPageSize is served (asking the repo for +1).
 func TestAdminUser_List_FirstAtCap(t *testing.T) {
 	t.Parallel()
 
@@ -584,9 +503,6 @@ func TestAdminUser_List_FirstAtCap(t *testing.T) {
 	}
 }
 
-// TestAdminUser_List_AfterWithoutFirst rejects an after cursor with no positive
-// first: validateRelayArgs refuses to serve the cursor at a default page size
-// the client never asked for, and the repository is never reached.
 func TestAdminUser_List_AfterWithoutFirst(t *testing.T) {
 	t.Parallel()
 
@@ -595,7 +511,6 @@ func TestAdminUser_List_AfterWithoutFirst(t *testing.T) {
 	uc, _, _, _ := buildAdminUC(users, nil, nil, authChk)
 
 	after := "u-a"
-	// No first — only after.
 	_, err := uc.List(adminCallerCtx("admin-1"), nil, &after, nil)
 	assertValidationError(t, err, "after", "after requires first")
 	if users.listCalls != 0 {
@@ -603,11 +518,6 @@ func TestAdminUser_List_AfterWithoutFirst(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Get
-// ---------------------------------------------------------------------------
-
-// TestAdminUser_Get_Found returns the row when the repo finds it.
 func TestAdminUser_Get_Found(t *testing.T) {
 	t.Parallel()
 
@@ -625,8 +535,6 @@ func TestAdminUser_Get_Found(t *testing.T) {
 	}
 }
 
-// TestAdminUser_Get_Missing maps ErrNotFound to (nil, nil) so the resolver
-// renders the GraphQL field as null.
 func TestAdminUser_Get_Missing(t *testing.T) {
 	t.Parallel()
 
@@ -642,10 +550,6 @@ func TestAdminUser_Get_Missing(t *testing.T) {
 		t.Fatalf("expected nil user, got %+v", got)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// EditUser
-// ---------------------------------------------------------------------------
 
 func TestAdminUser_EditUser_BlockedVerdictsPerformNoWrite(t *testing.T) {
 	t.Parallel()
@@ -701,9 +605,7 @@ func TestAdminUser_EditUser_BlockedVerdictsPerformNoWrite(t *testing.T) {
 	}
 }
 
-// TestAdminUser_EditUser_CannotRevokeOwnAdmin_DifferentlySpelledOwnID pins that
-// the self-demotion guard compares uuid values: Postgres resolves an upper-case,
-// every-4-hyphen or braced hyphen-less spelling of the caller's id to its row.
+// PostgreSQL resolves these UUID spellings to the same user.
 func TestAdminUser_EditUser_CannotRevokeOwnAdmin_DifferentlySpelledOwnID(t *testing.T) {
 	t.Parallel()
 
@@ -742,8 +644,6 @@ func TestAdminUser_EditUser_CannotRevokeOwnAdmin_DifferentlySpelledOwnID(t *test
 	}
 }
 
-// TestAdminUser_EditUser_Self_UnknownRoleID_DifferentlySpelledOwnID pins that
-// a differently-spelled own id gets roleIds validation before self-demotion.
 func TestAdminUser_EditUser_Self_UnknownRoleID_DifferentlySpelledOwnID(t *testing.T) {
 	t.Parallel()
 
@@ -786,7 +686,7 @@ func TestAdminUser_EditUser_Self_UnknownRoleID_DifferentlySpelledOwnID(t *testin
 	}
 }
 
-// TestParsePgUUID pins the Postgres uuid_in grammar that sameUserID relies on.
+// PostgreSQL’s uuid_in grammar defines the accepted spellings.
 func TestParsePgUUID(t *testing.T) {
 	t.Parallel()
 
@@ -871,13 +771,6 @@ func TestNormalizeAdminEditRoleIDs_CanonicalisesUUIDs(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Context cancellation
-// ---------------------------------------------------------------------------
-
-// TestAdminUser_List_CancelledFromAdminCheck covers the ctx-cancellation
-// propagation path through the auth gate. A canceled context must surface
-// CANCELLED, not INTERNAL.
 func TestAdminUser_List_CancelledFromAdminCheck(t *testing.T) {
 	t.Parallel()
 
@@ -892,8 +785,6 @@ func TestAdminUser_List_CancelledFromAdminCheck(t *testing.T) {
 	}
 }
 
-// TestAdminUser_List_CancelledFromRepo covers the cancellation path through
-// the repository call (after admin check passes).
 func TestAdminUser_List_CancelledFromRepo(t *testing.T) {
 	t.Parallel()
 
@@ -905,13 +796,6 @@ func TestAdminUser_List_CancelledFromRepo(t *testing.T) {
 	assertCancelled(t, err)
 }
 
-// ---------------------------------------------------------------------------
-// Auth gate edge cases
-// ---------------------------------------------------------------------------
-
-// TestAdminUser_AnonymousUnauthenticated covers the no-AuthUser-in-context
-// branch. Anonymous callers receive UNAUTHENTICATED; the IsAdmin checker is
-// never consulted.
 func TestAdminUser_AnonymousUnauthenticated(t *testing.T) {
 	t.Parallel()
 
@@ -926,8 +810,6 @@ func TestAdminUser_AnonymousUnauthenticated(t *testing.T) {
 	}
 }
 
-// TestAdminUser_IsAdminInternalError covers the IsAdmin-returns-non-cancellation-
-// error branch. A DB-level error from the role check surfaces as INTERNAL.
 func TestAdminUser_IsAdminInternalError(t *testing.T) {
 	t.Parallel()
 
@@ -939,8 +821,6 @@ func TestAdminUser_IsAdminInternalError(t *testing.T) {
 	assertInternalChain(t, err, "usecase: admin user: check admin")
 }
 
-// TestAdminUser_Get_Cancelled verifies that a cancelled context from the
-// repository FindByID call propagates as CANCELLED rather than INTERNAL.
 func TestAdminUser_Get_Cancelled(t *testing.T) {
 	t.Parallel()
 
@@ -952,12 +832,6 @@ func TestAdminUser_Get_Cancelled(t *testing.T) {
 	assertCancelled(t, err)
 }
 
-// ---------------------------------------------------------------------------
-// XOR-invariant outcome assertions
-// ---------------------------------------------------------------------------
-
-// assertAdminEditUserOutcomeXOR asserts that exactly one of User, Validation,
-// CannotRevokeOwnAdmin, or ConcurrentUpdate is set in the outcome.
 func assertAdminEditUserOutcomeXOR(t *testing.T, outcome AdminEditUserOutcome) {
 	t.Helper()
 	set := 0

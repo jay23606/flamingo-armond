@@ -19,10 +19,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// ---------------------------------------------------------------------------
-// mockAdminUserUsecase — stub for AdminUserUsecase
-// ---------------------------------------------------------------------------
-
 type mockAdminUserUsecase struct {
 	listResult    *usecase.Connection[*domain.User]
 	getResult     *domain.User
@@ -53,16 +49,11 @@ func (m *mockAdminUserUsecase) DeleteUser(_ context.Context, id string) error {
 	return nil
 }
 
-// mockRoleByUserIDRepo backs the RoleByUserID DataLoader and the
-// DeleteMyAccount guard in resolver tests.
 type mockRoleByUserIDRepo struct {
-	mu sync.Mutex
-	// byUserID maps user id → roles returned for that user.
+	mu            sync.Mutex
 	byUserID      map[string][]*domain.Role
 	listCallCount int
-	// lastIDs holds the key slice from the most recent ListByUserIDs call so
-	// N+1 batch assertions can verify all expected user IDs were batched together.
-	lastIDs []string
+	lastIDs       []string
 }
 
 func (m *mockRoleByUserIDRepo) ListByUserIDs(_ context.Context, ids []string) (map[string][]*domain.Role, error) {
@@ -92,9 +83,6 @@ func (m *mockRoleByUserIDRepo) CountAdminsTx(_ context.Context, _ repository.Tx)
 	return 0, nil
 }
 
-// newAdminUserSrv builds a gqlgen handler.Server backed by a mock
-// AdminUserUsecase. Other usecase fields are nil — only admin-user resolvers
-// are exercised here.
 func newAdminUserSrv(adminUC usecase.AdminUserUsecase) *handler.Server {
 	r := resolver.NewResolver(nil, nil, nil, nil, nil, adminUC, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: r}))
@@ -102,17 +90,11 @@ func newAdminUserSrv(adminUC usecase.AdminUserUsecase) *handler.Server {
 	return srv
 }
 
-// ctxWithRoles returns a context enriched with a loader.Loaders that has
-// RoleByUserID backed by rolesByUser. Other loaders are nil and must not be
-// invoked in the tests that use this helper.
 func ctxWithRoles(base context.Context, rolesByUser map[string][]*domain.Role) context.Context {
 	repo := &mockRoleByUserIDRepo{byUserID: rolesByUser}
 	return ctxWithRolesRepo(base, repo)
 }
 
-// ctxWithRolesRepo is like ctxWithRoles but accepts a pre-constructed
-// mockRoleByUserIDRepo so callers can inspect its listCallCount after the
-// GraphQL request resolves.
 func ctxWithRolesRepo(base context.Context, repo *mockRoleByUserIDRepo) context.Context {
 	loaders := &loader.Loaders{
 		RoleByUserID: dataloader.NewBatchedLoader(
@@ -139,14 +121,8 @@ func ctxWithRolesRepo(base context.Context, repo *mockRoleByUserIDRepo) context.
 	return loader.WithContext(base, loaders)
 }
 
-// ---------------------------------------------------------------------------
-// Query.users tests
-// ---------------------------------------------------------------------------
-
 const usersQuery = `{"query":"{ users(first: 5) { edges { cursor node { id } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor } totalCount } }"}`
 
-// TestAdminUserResolver_Users_AdminHappyPath verifies that an admin caller
-// gets a UserConnection with populated edges and totalCount.
 func TestAdminUserResolver_Users_AdminHappyPath(t *testing.T) {
 	t.Parallel()
 
@@ -181,9 +157,6 @@ func TestAdminUserResolver_Users_AdminHappyPath(t *testing.T) {
 		t.Fatalf("expected totalCount=2, got %v", conn["totalCount"])
 	}
 
-	// The admin-user connection now emits opaque v1 cursors via buildEdges,
-	// exactly like the other four connections — never the raw user UUID. Each
-	// edge cursor is cursor.Encode(node.id) and round-trips back to the raw id.
 	for i, want := range []string{"u1", "u2"} {
 		edge, _ := edges[i].(map[string]any)
 		gotCur, _ := edge["cursor"].(string)
@@ -199,8 +172,6 @@ func TestAdminUserResolver_Users_AdminHappyPath(t *testing.T) {
 		}
 	}
 
-	// PageInfo start/end cursors are encoded once at the resolver boundary from
-	// the usecase's RAW StartCur/EndCur.
 	pageInfo, _ := conn["pageInfo"].(map[string]any)
 	if got, _ := pageInfo["startCursor"].(string); got != cursor.Encode("u1") {
 		t.Fatalf("pageInfo.startCursor = %q, want %q", got, cursor.Encode("u1"))
@@ -210,19 +181,8 @@ func TestAdminUserResolver_Users_AdminHappyPath(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// User.roles DataLoader test
-// ---------------------------------------------------------------------------
-
-// usersWithRolesQuery requests the users list and resolves roles for each
-// user node.
 const usersWithRolesQuery = `{"query":"{ users(first: 3) { edges { node { id roles { id name } } } } }"}`
 
-// TestAdminUserResolver_Roles_BatchesIntoOneQueryPerPage verifies that
-// resolving User.roles for every node in the admin users list issues a single
-// batched roles query for the whole page — the caller's own admin-status key
-// joins the same batch — instead of one query per row (the N+1 this change
-// removes). It also pins the role shape returned for each user.
 func TestAdminUserResolver_Roles_BatchesIntoOneQueryPerPage(t *testing.T) {
 	t.Parallel()
 
@@ -239,8 +199,6 @@ func TestAdminUserResolver_Roles_BatchesIntoOneQueryPerPage(t *testing.T) {
 			CountTotal: func(context.Context) (int64, error) { return 3, nil },
 		},
 	}
-	// The caller "admin" holds the admin role so the gate passes for the three
-	// foreign rows; its key rides the same request batch as u1/u2/u3.
 	repo := &mockRoleByUserIDRepo{byUserID: map[string][]*domain.Role{
 		"admin": {adminRole},
 		"u1":    {adminRole, generalRole},
@@ -264,7 +222,6 @@ func TestAdminUserResolver_Roles_BatchesIntoOneQueryPerPage(t *testing.T) {
 		t.Fatalf("expected 3 edges, got %d", len(edges))
 	}
 
-	// u1 → 2 roles, u2 → 1 role, u3 → 0 roles.
 	for i, want := range []int{2, 1, 0} {
 		node, _ := edges[i].(map[string]any)["node"].(map[string]any)
 		roles, _ := node["roles"].([]any)
@@ -273,40 +230,24 @@ func TestAdminUserResolver_Roles_BatchesIntoOneQueryPerPage(t *testing.T) {
 		}
 	}
 
-	// The N+1 kill: exactly one batched ListByUserIDs call for the whole page,
-	// not one per row.
 	if got := repo.listCallCount; got != 1 {
 		t.Fatalf("expected exactly 1 batched roles query per page, got %d (keys: %v)", got, repo.lastIDs)
 	}
-	// The caller's admin-status key joined the page batch (4 unique keys:
-	// caller + 3 rows), confirming no separate round trip for the admin check.
 	if len(repo.lastIDs) != 4 {
 		t.Fatalf("expected the single batch to carry caller + 3 rows, got keys: %v", repo.lastIDs)
 	}
 }
 
-// ---------------------------------------------------------------------------
-// User.roles admin gate
-// ---------------------------------------------------------------------------
-
-// TestAdminUserResolver_Roles_NonAdminNonSelf_Forbidden verifies that a
-// non-admin caller querying another user's roles via adminUser.roles receives
-// a FORBIDDEN error and that no roles are returned in the payload. Returning
-// an empty slice silently would still leak the field's existence; the gate
-// surfaces the rejection explicitly.
+// Silently returning an empty list would still reveal the existence of the field.
 func TestAdminUserResolver_Roles_NonAdminNonSelf_Forbidden(t *testing.T) {
 	t.Parallel()
 
-	// adminUser query bypasses the AdminUserUsecase admin gate via the mock,
-	// so the resolver-level gate on User.roles is what we exercise here. The
-	// mock returns a target user whose ID differs from the caller's sub.
+	// Bypass the usecase gate to isolate the authorization check on User.roles.
 	mock := &mockAdminUserUsecase{
 		getResult: &domain.User{ID: "u-target"},
 	}
 	srv := newAdminUserSrv(mock)
 
-	// The caller holds only a non-admin role, so the gate rejects reading a
-	// foreign user's roles.
 	generalRole := &domain.Role{ID: "role-general", Name: domain.GeneralRoleName}
 	ctx := ctxWithRoles(authedCtx("u-caller"), map[string][]*domain.Role{
 		"u-caller": {generalRole},
@@ -319,9 +260,6 @@ func TestAdminUserResolver_Roles_NonAdminNonSelf_Forbidden(t *testing.T) {
 		t.Fatalf("expected FORBIDDEN, got %q; response: %v", code, resp)
 	}
 
-	// Payload must not surface a roles list — gqlgen sets data.adminUser to
-	// null when a non-nullable field errors. Either branch is acceptable: the
-	// FORBIDDEN code is what guards the leak.
 	data, _ := resp["data"].(map[string]any)
 	if data != nil {
 		if user, ok := data["adminUser"].(map[string]any); ok {
@@ -332,15 +270,9 @@ func TestAdminUserResolver_Roles_NonAdminNonSelf_Forbidden(t *testing.T) {
 	}
 }
 
-// TestAdminUserResolver_Roles_SelfIntrospection_Allowed verifies that a
-// non-admin caller may read their own roles via me { roles } without a
-// FORBIDDEN. The User.roles resolver allows caller.Sub == obj.ID.
 func TestAdminUserResolver_Roles_SelfIntrospection_Allowed(t *testing.T) {
 	t.Parallel()
 
-	// me { ... } resolves via UserUsecase; the roles field routes through the
-	// per-request loader. A non-admin caller may still read their own roles
-	// because caller.Sub == obj.ID skips the admin gate entirely.
 	userMock := &mockUserRepository{
 		findResult: &domain.User{ID: "u-self", DisplayName: dnPtr("Alice")},
 	}
@@ -370,12 +302,6 @@ func TestAdminUserResolver_Roles_SelfIntrospection_Allowed(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Query.adminUser tests (I9)
-// ---------------------------------------------------------------------------
-
-// TestAdminUserResolver_AdminUser_HappyPath verifies that Query.adminUser
-// returns the user with id and displayName populated when the user exists.
 func TestAdminUserResolver_AdminUser_HappyPath(t *testing.T) {
 	t.Parallel()
 
@@ -402,17 +328,11 @@ func TestAdminUserResolver_AdminUser_HappyPath(t *testing.T) {
 	}
 }
 
-// TestAdminUserResolver_AdminUser_NotFound_NullPayload verifies that
-// Query.adminUser returns data.adminUser == null with NO errors when the
-// user does not exist. This is the SSR redirect-to-list regression guard:
-// the resolver returns (nil, nil) from the usecase so gqlgen renders the
-// nullable field as null without setting errors[].
+// The SSR redirect to the user list depends on a null result without errors.
 func TestAdminUserResolver_AdminUser_NotFound_NullPayload(t *testing.T) {
 	t.Parallel()
 
 	mock := &mockAdminUserUsecase{
-		// getResult == nil and getErr == nil: usecase found no user but
-		// returned no error (missing row maps to (nil, nil)).
 		getResult: nil,
 	}
 	srv := newAdminUserSrv(mock)
@@ -426,7 +346,6 @@ func TestAdminUserResolver_AdminUser_NotFound_NullPayload(t *testing.T) {
 	if data == nil {
 		t.Fatalf("expected data field, got nil; response: %v", resp)
 	}
-	// adminUser must be explicitly null, not missing.
 	if _, exists := data["adminUser"]; !exists {
 		t.Fatalf("expected data.adminUser key (null), got absent; response: %v", resp)
 	}
@@ -434,10 +353,6 @@ func TestAdminUserResolver_AdminUser_NotFound_NullPayload(t *testing.T) {
 		t.Fatalf("expected data.adminUser == null, got %v", data["adminUser"])
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Mutation.adminEditUser tests
-// ---------------------------------------------------------------------------
 
 const adminEditUserMutation = `{"query":"mutation { adminEditUser(id: \"u-target\", input: { displayName: \"Dana\", bio: \"A short bio.\", roleIds: [\"r-admin\", \"r-general\"], expectedVersion: 41 }) { __typename ... on AdminEditUserSuccess { user { id displayName bio version roles { id name } } } ... on InputValidationError { field message } ... on CannotRevokeOwnAdminRoleError { message } ... on ConcurrentUpdateError { message } } }"}`
 
@@ -620,15 +535,8 @@ func TestAdminUserResolver_AdminEditUser_CannotRevokeOwnAdmin(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Mutation.adminDeleteUser tests
-// ---------------------------------------------------------------------------
-
 const adminDeleteUserMutation = `{"query":"mutation { adminDeleteUser(id: \"u-target\") }"}`
 
-// TestAdminUserResolver_AdminDeleteUser_Success verifies adminDeleteUser returns
-// true and delegates to the usecase with the requested id when the usecase
-// succeeds.
 func TestAdminUserResolver_AdminDeleteUser_Success(t *testing.T) {
 	t.Parallel()
 

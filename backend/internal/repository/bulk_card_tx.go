@@ -13,32 +13,19 @@ import (
 	"backend/internal/domain"
 )
 
-// upsertParamsPerRow is the number of bind parameters one row contributes to upsertChunkTx's
-// INSERT (id, <fkColumn>, front, back, created_at, position); it must equal upsertRowPlaceholders' arity.
 const upsertParamsPerRow = 6
 
-// upsertRowPlaceholders is one VALUES tuple of upsertChunkTx's INSERT.
 const upsertRowPlaceholders = "(?, ?, ?, ?, ?, ?)"
 
-// bulkStatementChunkRows caps rows (upsertManyTx) or fronts (FoldFrontCaseToTx, CountMatchingFrontsFold,
-// deleteByGroupAndFrontsTx) per statement: pgx v5 pgconn/pgconn.go rejects more than 65,535 bind
-// parameters before reaching the server ("extended protocol limited to 65535 parameters"), so one
-// upsert statement holds at most 10,922 rows (65,535 / 6). 5,000 rows x 6 parameters = 30,000;
-// a fronts chunk binds 5,001 (the fronts plus the group id).
+// pgx v5 rejects statements with more than 65,535 bind parameters.
 const bulkStatementChunkRows = 5000
 
-// UpsertManyTxResult counts the outcome of an UpsertManyTx call.
-// Inserted+Updated equals len(input cards) for a successful call.
 type UpsertManyTxResult struct {
 	Inserted int64
 	Updated  int64
 }
 
-// UpsertManyTx upserts cards by (cardgroup_id, front) on uq_cards_cardgroup_front, overwriting
-// `back` and `position`; the trigger advances updated_at. RETURNING (xmax = 0) splits Inserted
-// from Updated without a second query. It uses tx only, never r.db; inputs above
-// bulkStatementChunkRows run as several statements, so tx must be a transaction for a failed
-// chunk to roll back the earlier ones. Empty input returns a zero-valued result and no error.
+// Checking xmax avoids a second query to distinguish inserts from updates.
 func (r *cardRepo) UpsertManyTx(ctx context.Context, tx Tx, cards []*domain.Card) (UpsertManyTxResult, error) {
 	rows := make([]upsertCardRow, len(cards))
 	for i, c := range cards {
@@ -67,11 +54,9 @@ func (r *cardRepo) UpsertManyTx(ctx context.Context, tx Tx, cards []*domain.Card
 	return res, nil
 }
 
-// FoldFrontCaseToTx renames one case-insensitive match per front, choosing the oldest created_at then smallest id; extra matches stay
-// untouched. LOWER-distinct input, NOT EXISTS, and DISTINCT ON prevent uq_cards_cardgroup_front conflicts with rows visible to the
-// statement; an exact-front row a concurrent transaction commits after the statement's snapshot still collides, and that 23505 returns
-// ErrCardDuplicateFront. Stable ids preserve FSRS/swipes; the DB-owned updated_at trigger fires [#1112]. Runs bulkStatementChunkRows
-// fronts per statement on tx, which must be a transaction; LOWER-distinct input keeps chunks off each other's rows.
+// Stable IDs preserve FSRS state and swipes. The database owns updated_at [#1112].
+// Fronts must be distinct under LOWER so chunks cannot target the same row.
+// NOT EXISTS cannot see an exact match committed after the statement snapshot.
 func (r *cardRepo) FoldFrontCaseToTx(ctx context.Context, tx Tx, cardgroupID string, fronts []string) (int64, error) {
 	if len(fronts) == 0 {
 		return 0, nil
@@ -128,12 +113,6 @@ UPDATE cards SET front = t.new_front FROM targets t WHERE cards.id = t.id`)
 	return res.RowsAffected, nil
 }
 
-// upsertCardRow is the domain-agnostic, normalized representation of a card row
-// consumed by upsertManyTx. It mirrors exactly the columns that upsertManyTx
-// writes — (id, <fkColumn>, front, back, created_at, position) — so
-// any table sharing the (group_id, front) upsert shape (cards, master_cards)
-// can reuse the helper without importing a domain type. GroupID maps to the
-// foreign-key column named by upsertManyTx's fkColumn argument.
 type upsertCardRow struct {
 	ID        string
 	GroupID   string
@@ -143,19 +122,13 @@ type upsertCardRow struct {
 	CreatedAt time.Time
 }
 
-// upsertManyTx is the (fkColumn, front) upsert shared by cardRepo and masterCardRepo: one
-// multi-row INSERT per bulkStatementChunkRows rows into tableName on tx, which must be a
-// transaction so a failed chunk rolls back the earlier ones. A key repeated across two chunks
-// counts as Updated in the later chunk; callers pass key-unique input (imports dedupe, master-deck
-// copies inherit master_cards' unique front). Each table wrapper owns its "repository: <table>:" prefix.
+// A single transaction lets a failed chunk roll back earlier chunks.
 func upsertManyTx(ctx context.Context, tx Tx, rows []upsertCardRow, tableName, fkColumn string) (UpsertManyTxResult, error) {
 	if len(rows) == 0 {
 		return UpsertManyTxResult{}, nil
 	}
 
-	// Pre-fill any missing IDs so the RETURNING clause classifies every row
-	// the caller handed us. UUID v7 is the project-wide convention; v4
-	// fallback is rejected per .claude/rules/go-library-gotchas.md.
+	// The project forbids falling back to UUID v4 (.claude/rules/go-library-gotchas.md).
 	for i := range rows {
 		if strings.TrimSpace(rows[i].ID) == "" {
 			id, err := uuid.NewV7()
@@ -232,10 +205,6 @@ func upsertChunkTx(ctx context.Context, tx Tx, rows []upsertCardRow, tableName, 
 	return res, nil
 }
 
-// listFrontsByGroupTx returns the sorted distinct-by-row `front` values for
-// the given group, scoped by fkColumn = groupID, ordered front ASC. Used by
-// masterCardRepo; kept table-parameterized alongside upsertManyTx. The caller
-// owns the layer-prefix wrap.
 func listFrontsByGroupTx(ctx context.Context, tx Tx, groupID, tableName, fkColumn string) ([]string, error) {
 	var fronts []string
 	if err := tx.conn().WithContext(ctx).
@@ -248,11 +217,7 @@ func listFrontsByGroupTx(ctx context.Context, tx Tx, groupID, tableName, fkColum
 	return fronts, nil
 }
 
-// deleteByGroupAndFrontsTx hard-deletes rows matching the scoped (fkColumn, front) natural key,
-// one statement per bulkStatementChunkRows fronts on tx, which must be a transaction so a failed
-// chunk rolls back the earlier ones. Used by masterCardRepo; the caller owns the
-// layer-prefix wrap. Empty fronts returns (0, nil) without a query: GORM v2 drops an empty `IN ?`,
-// deleting every row in the group (`.claude/rules/go-library-gotchas.md`).
+// GORM v2 can drop an empty IN predicate, risking deletion of the entire group.
 func deleteByGroupAndFrontsTx(ctx context.Context, tx Tx, groupID string, fronts []string, tableName, fkColumn string) (int64, error) {
 	if len(fronts) == 0 {
 		return 0, nil

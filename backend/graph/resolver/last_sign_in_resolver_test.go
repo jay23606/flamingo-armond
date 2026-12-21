@@ -17,9 +17,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// lastSignInBatchCounter records how many batch calls the LastSignInByUserID
-// loader issued and the keys carried by the most recent one, so the
-// one-read-per-page property can be asserted.
 type lastSignInBatchCounter struct {
 	mu       sync.Mutex
 	calls    int
@@ -40,17 +37,10 @@ func (c *lastSignInBatchCounter) batch(_ context.Context, keys []string) []*data
 	return out
 }
 
-// ctxWithLastSignIn installs an in-memory LastSignInByUserID loader alongside a
-// RoleByUserID loader backed by rolesByUser (the field resolver's admin gate
-// reads the caller's roles from the same request batch). A user id absent from
-// m resolves to nil data (never signed in / unknown).
 func ctxWithLastSignIn(base context.Context, m map[string]*time.Time, rolesByUser map[string][]*domain.Role) context.Context {
 	return ctxWithLastSignInCounter(base, &lastSignInBatchCounter{byUserID: m}, &mockRoleByUserIDRepo{byUserID: rolesByUser})
 }
 
-// ctxWithLastSignInCounter is like ctxWithLastSignIn but accepts the
-// pre-constructed backing stubs so callers can inspect their call counts after
-// the request resolves.
 func ctxWithLastSignInCounter(base context.Context, counter *lastSignInBatchCounter, roleRepo *mockRoleByUserIDRepo) context.Context {
 	loaders := &loader.Loaders{
 		LastSignInByUserID: dataloader.NewBatchedLoader(counter.batch),
@@ -78,14 +68,6 @@ func ctxWithLastSignInCounter(base context.Context, counter *lastSignInBatchCoun
 	return loader.WithContext(base, loaders)
 }
 
-// ---------------------------------------------------------------------------
-// User.lastSignInAt self-or-admin gate
-// ---------------------------------------------------------------------------
-
-// TestUserResolver_LastSignInAt_NonAdminNonSelf_Forbidden verifies that a
-// non-admin caller reading another user's lastSignInAt receives FORBIDDEN with
-// the same "admin only" message User.roles uses, and that the timestamp does
-// not leak in the returned value.
 func TestUserResolver_LastSignInAt_NonAdminNonSelf_Forbidden(t *testing.T) {
 	t.Parallel()
 
@@ -104,9 +86,6 @@ func TestUserResolver_LastSignInAt_NonAdminNonSelf_Forbidden(t *testing.T) {
 		t.Fatalf("want no value on FORBIDDEN, got %v", got)
 	}
 
-	// The rejection must be indistinguishable from the User.roles one: same
-	// wire code, same message. Comparing against the error User.roles actually
-	// produces under an equivalent context pins both halves at once.
 	rolesCtx := ctxWithLastSignIn(
 		authedCtx("u-caller"),
 		nil,
@@ -118,8 +97,6 @@ func TestUserResolver_LastSignInAt_NonAdminNonSelf_Forbidden(t *testing.T) {
 	}
 }
 
-// TestUserResolver_LastSignInAt_Self_Allowed verifies that a non-admin caller
-// reads their own lastSignInAt without a roles lookup at all.
 func TestUserResolver_LastSignInAt_Self_Allowed(t *testing.T) {
 	t.Parallel()
 
@@ -143,8 +120,6 @@ func TestUserResolver_LastSignInAt_Self_Allowed(t *testing.T) {
 	}
 }
 
-// TestUserResolver_LastSignInAt_SelfNeverSignedIn_Allowed pins the nil
-// (never-signed-in) case on the self path: nil is a value, not a rejection.
 func TestUserResolver_LastSignInAt_SelfNeverSignedIn_Allowed(t *testing.T) {
 	t.Parallel()
 
@@ -159,8 +134,6 @@ func TestUserResolver_LastSignInAt_SelfNeverSignedIn_Allowed(t *testing.T) {
 	}
 }
 
-// TestUserResolver_LastSignInAt_Admin_Allowed verifies that an admin caller
-// reads a foreign user's lastSignInAt, including the nil never-signed-in case.
 func TestUserResolver_LastSignInAt_Admin_Allowed(t *testing.T) {
 	t.Parallel()
 
@@ -178,8 +151,6 @@ func TestUserResolver_LastSignInAt_Admin_Allowed(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, ts)
 	}
 
-	// Never-signed-in foreign user: the admin still passes the gate and reads
-	// nil rather than an error.
 	nilCtx := ctxWithLastSignIn(authedCtx("admin"), map[string]*time.Time{}, rolesByUser)
 	gotNil, err := (&resolver.Resolver{}).User().LastSignInAt(nilCtx, &model.User{ID: "u-never"})
 	if err != nil {
@@ -190,14 +161,8 @@ func TestUserResolver_LastSignInAt_Admin_Allowed(t *testing.T) {
 	}
 }
 
-// usersWithLastSignInQuery requests the users list and resolves lastSignInAt
-// for each row, so the batched auth.users read can be counted.
 const usersWithLastSignInQuery = `{"query":"{ users(first: 3) { edges { node { id lastSignInAt } } } }"}`
 
-// TestAdminUserResolver_LastSignInAt_OneAuthUsersReadPerPage verifies that the
-// self-or-admin gate did not break batching: resolving lastSignInAt across a
-// page of users still issues exactly one auth.users read, with every row's key
-// in that single batch.
 func TestAdminUserResolver_LastSignInAt_OneAuthUsersReadPerPage(t *testing.T) {
 	t.Parallel()
 

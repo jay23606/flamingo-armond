@@ -1,7 +1,5 @@
 package repository_test
 
-// TestMain, testDB, insertAuthUser, and sqlDBHandle are shared from user_test.go.
-
 import (
 	"context"
 	"errors"
@@ -15,7 +13,6 @@ import (
 	"backend/internal/repository"
 )
 
-// insertCardgroupForUser inserts a cardgroup owned by ownerID and returns its ID.
 func insertCardgroupForUser(t *testing.T, ctx context.Context, ownerID, name string) string {
 	t.Helper()
 	sqlDB := sqlDBHandle(t)
@@ -30,7 +27,6 @@ func insertCardgroupForUser(t *testing.T, ctx context.Context, ownerID, name str
 	return id
 }
 
-// prefUpdatedAt reads user_preferences.updated_at for the given user.
 func prefUpdatedAt(t *testing.T, ctx context.Context, userID string) time.Time {
 	t.Helper()
 	sqlDB := sqlDBHandle(t)
@@ -43,7 +39,6 @@ func prefUpdatedAt(t *testing.T, ctx context.Context, userID string) time.Time {
 	return ts
 }
 
-// prefRowExists reports whether a user_preferences row exists for userID.
 func prefRowExists(t *testing.T, ctx context.Context, userID string) bool {
 	t.Helper()
 	sqlDB := sqlDBHandle(t)
@@ -85,7 +80,7 @@ func TestUserPreferenceRepository_Upsert_UpdateRow(t *testing.T) {
 	}
 	ts1 := prefUpdatedAt(t, ctx, userID)
 
-	// Sleep so Postgres now() advances.
+	// Give Postgres now() time to advance.
 	time.Sleep(5 * time.Millisecond)
 
 	if err := repo.UpsertLastViewedCardgroup(ctx, domain.UserID(userID), domain.CardgroupID(cg2)); err != nil {
@@ -97,7 +92,6 @@ func TestUserPreferenceRepository_Upsert_UpdateRow(t *testing.T) {
 		t.Fatalf("updated_at should advance on second UPSERT: first=%v second=%v", ts1, ts2)
 	}
 
-	// Confirm the row was updated, not duplicated.
 	sqlDB := sqlDBHandle(t)
 	var lastViewedID string
 	if err := sqlDB.QueryRowContext(ctx,
@@ -130,9 +124,7 @@ func TestUserPreferenceRepository_Upsert_UnownedCardgroup(t *testing.T) {
 	}
 }
 
-// TestUserPreferenceRepository_Upsert_NonExistentCardgroup verifies that a
-// missing cardgroup returns the same ErrCardgroupNotFound as an unowned one,
-// preventing an existence oracle.
+// Distinct errors would let callers probe for other users' cardgroups.
 func TestUserPreferenceRepository_Upsert_NonExistentCardgroup(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -158,8 +150,7 @@ func TestUserPreferenceRepository_CrossTenant_UpsertBlocked(t *testing.T) {
 	userB := insertAuthUser(t, ctx)
 	cgB := insertCardgroupForUser(t, ctx, userB, "tenant-b-cg")
 
-	// Also create a cardgroup owned by A so the test asserts "A's own CG works
-	// but B's does not" — removes any doubt about setup correctness.
+	// A successful write for A rules out a setup failure.
 	cgA := insertCardgroupForUser(t, ctx, userA, "tenant-a-cg")
 
 	repo := repository.NewUserPreferenceRepository(testDB.GORM, slog.New(slog.DiscardHandler))
@@ -173,7 +164,6 @@ func TestUserPreferenceRepository_CrossTenant_UpsertBlocked(t *testing.T) {
 		t.Fatalf("cross-tenant: want ErrCardgroupNotFound, got %v", err)
 	}
 
-	// The row for A must still point to A's own cardgroup, not B's.
 	sqlDB := sqlDBHandle(t)
 	var lastViewedID string
 	if err := sqlDB.QueryRowContext(ctx,
@@ -248,10 +238,7 @@ func TestUserPreferenceRepository_FindByUserIDs_MissingUser(t *testing.T) {
 	}
 }
 
-// TestUserPreferenceRepository_OnDeleteUser_CascadesPreferenceRow guards
-// against accidental RESTRICT or SET NULL on user_preferences.user_id:
-//   - RESTRICT would make auth.users DELETE fail, breaking account deletion.
-//   - SET NULL is impossible on a PRIMARY KEY column.
+// RESTRICT would block account deletion, and a primary key cannot be set to NULL.
 func TestUserPreferenceRepository_OnDeleteUser_CascadesPreferenceRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -279,9 +266,6 @@ func TestUserPreferenceRepository_OnDeleteUser_CascadesPreferenceRow(t *testing.
 	}
 }
 
-// TestUserPreferenceRepository_UpsertLearnDisplayMode_CreateRow verifies that
-// UpsertLearnDisplayMode creates a new user_preferences row when none exists,
-// and that FindByUserIDs reflects the stored mode.
 func TestUserPreferenceRepository_UpsertLearnDisplayMode_CreateRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -298,9 +282,6 @@ func TestUserPreferenceRepository_UpsertLearnDisplayMode_CreateRow(t *testing.T)
 	}
 }
 
-// TestUserPreferenceRepository_UpsertLearnDisplayMode_UpdateRow verifies that
-// calling UpsertLearnDisplayMode a second time updates the column without
-// creating a duplicate row.
 func TestUserPreferenceRepository_UpsertLearnDisplayMode_UpdateRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -320,11 +301,6 @@ func TestUserPreferenceRepository_UpsertLearnDisplayMode_UpdateRow(t *testing.T)
 	}
 }
 
-// TestUserPreferenceRepository_UpsertNewCardRatio_CreateRow verifies that
-// UpsertNewCardRatio creates a new user_preferences row when none exists, and
-// that FindByUserIDs reflects the stored fraction (proving the raw INSERT ...
-// ON CONFLICT SQL and the new_card_ratio CHECK constraint against a real
-// Postgres instance).
 func TestUserPreferenceRepository_UpsertNewCardRatio_CreateRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -342,9 +318,6 @@ func TestUserPreferenceRepository_UpsertNewCardRatio_CreateRow(t *testing.T) {
 	}
 }
 
-// TestUserPreferenceRepository_UpsertNewCardRatio_UpdateRow verifies that
-// calling UpsertNewCardRatio a second time updates the columns without creating
-// a duplicate row.
 func TestUserPreferenceRepository_UpsertNewCardRatio_UpdateRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -364,7 +337,6 @@ func TestUserPreferenceRepository_UpsertNewCardRatio_UpdateRow(t *testing.T) {
 			got.NewCardRatio.Numerator(), got.NewCardRatio.Denominator())
 	}
 
-	// Confirm the row was updated, not duplicated.
 	sqlDB := sqlDBHandle(t)
 	var count int
 	if err := sqlDB.QueryRowContext(ctx,
@@ -377,9 +349,6 @@ func TestUserPreferenceRepository_UpsertNewCardRatio_UpdateRow(t *testing.T) {
 	}
 }
 
-// TestUserPreferenceRepository_OnDeleteCardgroup_SetsNull guards against
-// accidental CASCADE on last_viewed_cardgroup_id: deleting a cardgroup must
-// set that column to NULL rather than removing the user_preferences row.
 func TestUserPreferenceRepository_OnDeleteCardgroup_SetsNull(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

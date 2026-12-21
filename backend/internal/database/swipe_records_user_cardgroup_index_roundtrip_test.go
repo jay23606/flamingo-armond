@@ -8,10 +8,7 @@ import (
 	"backend/internal/database"
 )
 
-// TestDropSwipeRecordsUserCardgroupIndex_DownUpRoundtrip pins the index shapes
-// before and after rolling back the drop migration.
-//
-// t.Parallel() is intentionally absent: migrations change global suite state.
+// Global migrations would race other tests if run in parallel.
 func TestDropSwipeRecordsUserCardgroupIndex_DownUpRoundtrip(t *testing.T) {
 	// Named versions avoid relative step counts that drift after new migrations.
 	const (

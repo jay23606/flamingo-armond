@@ -1,9 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for `/stats`. Mirrors the resolved page header and card
- * grid so the streamed statistics do not shift the surrounding layout.
- */
+// Matching the page layout prevents shifts as statistics stream in.
 export function StatsSkeleton() {
   return (
     <main

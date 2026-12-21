@@ -7,17 +7,12 @@ import (
 	"github.com/rotisserie/eris"
 )
 
-// EnvConfig is the wire between os.Getenv and the constructors that build the
-// Notion sync handler. NotionToken feeds notion.NewFetcher; HandlerConfig feeds
-// notionsync.New.
 type EnvConfig struct {
 	NotionToken   string
 	HandlerConfig Config
 }
 
-// varOrder defines the deterministic iteration order for the four required
-// NOTION_* env vars. The order is fixed so that OptionalConfigFromEnv returns
-// a stable missing slice regardless of map-iteration randomness.
+// Use a fixed order to avoid nondeterministic map iteration.
 var varOrder = []string{
 	"NOTION_TOKEN",
 	"NOTION_PAGE_IDS",
@@ -25,13 +20,6 @@ var varOrder = []string{
 	"NOTION_SYNC_TOKEN",
 }
 
-// OptionalConfigFromEnv reads the four NOTION_* env vars and reports which (if
-// any) are missing or whitespace-only. When missing is empty, the returned
-// EnvConfig is fully populated and the handler should be wired up. When
-// missing is non-empty, the handler should be skipped and the caller should
-// log the missing var names. A non-nil error indicates a malformed value
-// (e.g. NOTION_PAGE_IDS contains only commas/whitespace) and should fail
-// startup, not be skipped.
 func OptionalConfigFromEnv() (cfg EnvConfig, missing []string, err error) {
 	vals := make(map[string]string, len(varOrder))
 	for _, key := range varOrder {
@@ -61,7 +49,6 @@ func OptionalConfigFromEnv() (cfg EnvConfig, missing []string, err error) {
 	}, nil, nil
 }
 
-// splitCSV splits raw on commas, trims each part, and drops empty entries.
 func splitCSV(raw string) []string {
 	parts := strings.Split(raw, ",")
 	out := make([]string, 0, len(parts))

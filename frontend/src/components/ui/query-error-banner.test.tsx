@@ -82,7 +82,7 @@ describe("<QueryErrorBanner>", () => {
     await user.click(screen.getByRole("button", { name: COPY.retry }));
 
     expect(onRetry).toHaveBeenCalledOnce();
-    // The click event must not leak through as a refetch variables argument.
+    // Refetch would treat the click event as query variables.
     expect(onRetry).toHaveBeenCalledWith();
   });
 });

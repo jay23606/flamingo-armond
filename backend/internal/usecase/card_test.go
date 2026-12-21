@@ -36,11 +36,10 @@ type mockCardRepository struct {
 	capturedDeleteIDs []string
 	capturedDeleteOwn string
 
-	findPageRows  []*domain.Card
-	findPageTotal int64
-	countFn       func(context.Context, string, *string) (int64, error)
-	findPageErr   error
-	// captured arguments from the most recent FindPageByCardgroup call.
+	findPageRows     []*domain.Card
+	findPageTotal    int64
+	countFn          func(context.Context, string, *string) (int64, error)
+	findPageErr      error
 	capturedFindPage struct {
 		cardgroupID string
 		after       *repository.CardCursor
@@ -278,10 +277,7 @@ func TestCardUsecase_Create_BackTooLong(t *testing.T) {
 	assertValidationError(t, err, "back", "")
 }
 
-// A cardgroup deleted between the authorizeCardgroupOrBadInput gate and the
-// insert surfaces from the repo as ErrCardCardgroupNotFound (FK 23503) and must
-// map to the gate's own validation error on "cardgroupId", not an INTERNAL
-// chain.
+// Deleting the cardgroup between authorization and insertion can trigger a foreign key violation (23503).
 func TestCardUsecase_Create_CardgroupDeletedValidation(t *testing.T) {
 	t.Parallel()
 
@@ -322,9 +318,7 @@ func TestCardUsecase_Update_NonOwnerAndPatch(t *testing.T) {
 	t.Run("valid partial update", func(t *testing.T) {
 		t.Parallel()
 		newFront := "new front"
-		// Isolated fixture: a parallel sibling sub-test ("non owner") also
-		// receives the outer `existing` via its mock, so writing through that
-		// shared pointer would race under -race.
+		// Mutating the shared fixture would race with the parallel "non owner" subtest.
 		existingFront := &domain.Card{
 			ID:          "card1",
 			CardgroupID: domain.CardgroupID("cg1"),
@@ -357,9 +351,6 @@ func TestCardUsecase_Update_NonOwnerAndPatch(t *testing.T) {
 		if cardRepo.capturedPatch.Front == nil || *cardRepo.capturedPatch.Front != newFront {
 			t.Fatalf("unexpected patch: %+v", cardRepo.capturedPatch)
 		}
-		// Route-through guard: UpdateFront must have mutated the aggregate before
-		// patch derivation. A regression that bypassed UpdateFront would leave
-		// existingFront.Front at its initial value.
 		if existingFront.Front != domain.CardText(newFront) {
 			t.Fatalf("aggregate not mutated: existingFront.Front = %q, want %q", existingFront.Front, newFront)
 		}
@@ -403,8 +394,6 @@ func TestCardUsecase_Update_NonOwnerAndPatch(t *testing.T) {
 		if cardRepo.capturedPatch.Back == nil || *cardRepo.capturedPatch.Back != newBack {
 			t.Fatalf("unexpected patch: %+v", cardRepo.capturedPatch)
 		}
-		// Route-through guard: UpdateBack must have mutated the aggregate before
-		// patch derivation.
 		if existingBack.Back != domain.CardText(newBack) {
 			t.Fatalf("aggregate not mutated: existing.Back = %q, want %q", existingBack.Back, newBack)
 		}
@@ -540,10 +529,6 @@ func TestCardUsecase_Update_RepoError_InfraChannel(t *testing.T) {
 	assertInternalChain(t, err, "usecase: card: update: repo update")
 }
 
-// TestCardUsecase_Update_DuplicateFront_ValidationError pins the rename-onto-an
-// -existing-front case to the validation channel: the repository's
-// ErrCardDuplicateFront must surface as a field-level error on "front"
-// (BAD_USER_INPUT once the resolver converts it), never as an INTERNAL wrap.
 func TestCardUsecase_Update_DuplicateFront_ValidationError(t *testing.T) {
 	t.Parallel()
 
@@ -693,9 +678,6 @@ func TestCardUsecase_ListCardsByCardgroupConnection_NonOwner(t *testing.T) {
 	assertUnauthenticated(t, err)
 }
 
-// TestCardUsecase_ListCardsByCardgroupConnection_AfterWithoutFirst pins the
-// resolveRelayPage wiring: a resolvable after cursor with no first is rejected
-// with BAD_USER_INPUT on "after" and the page query never runs.
 func TestCardUsecase_ListCardsByCardgroupConnection_AfterWithoutFirst(t *testing.T) {
 	t.Parallel()
 	cardRepo := &mockCardRepository{}
@@ -717,7 +699,6 @@ func TestCardUsecase_ListCardsByCardgroupConnection_AfterWithoutFirst(t *testing
 func TestCardUsecase_ListCardsByCardgroupConnection_DefaultsAndPaging(t *testing.T) {
 	t.Parallel()
 
-	// Mock returns first+1 (=21) rows, signalling another page exists.
 	rows := make([]*domain.Card, 21)
 	for i := range rows {
 		rows[i] = &domain.Card{ID: fmt.Sprintf("card-%02d", i), CardgroupID: domain.CardgroupID("cg1")}
@@ -752,7 +733,6 @@ func TestCardUsecase_ListCardsByCardgroupConnection_DefaultsAndPaging(t *testing
 	if out.EndCur != "card-19" {
 		t.Fatalf("expected EndCur=card-19, got %q", out.EndCur)
 	}
-	// The repository must have been asked for first+1 = 21 rows.
 	if cardRepo.capturedFindPage.first != 21 {
 		t.Fatalf("expected repo.first=21, got %d", cardRepo.capturedFindPage.first)
 	}
@@ -760,9 +740,6 @@ func TestCardUsecase_ListCardsByCardgroupConnection_DefaultsAndPaging(t *testing
 
 func intPtr(v int) *int { return &v }
 
-// TestCardUsecase_ResolveCursor_MalformedV1_ReturnsBadUserInput verifies that
-// a "v1:" envelope with an invalid base64 payload is rejected with
-// BAD_USER_INPUT. The cursor decode failure must not surface as INTERNAL.
 func TestCardUsecase_ResolveCursor_MalformedV1_ReturnsBadUserInput(t *testing.T) {
 	t.Parallel()
 
@@ -777,7 +754,6 @@ func TestCardUsecase_ResolveCursor_MalformedV1_ReturnsBadUserInput(t *testing.T)
 	assertValidationError(t, err, "after", "")
 }
 
-// cardIDOrdering is the fixed ordering used by card connections.
 func cardIDOrdering() PageOrdering {
 	return PageOrdering{
 		OrderBy:   "id",
@@ -785,14 +761,7 @@ func cardIDOrdering() PageOrdering {
 	}
 }
 
-// TestCardUsecase_ResolveCursor_V2OrderingMismatch_Rejected pins the ordering
-// guard on the card connection. Card cursors are v2 now, so a decodable v2
-// envelope is no longer rejected on sight — but one taken under a different
-// column or direction than the request resolved to must still be
-// BAD_USER_INPUT, or its captured key would be compared against a column it
-// never described. Card connections are fixed at (id, ASC) and resolveCardCursor
-// makes no repository call, so the rejection comes from requireCursorOrdering
-// alone.
+// A mismatched cursor could compare a key against the wrong column.
 func TestCardUsecase_ResolveCursor_V2OrderingMismatch_Rejected(t *testing.T) {
 	t.Parallel()
 
@@ -813,9 +782,6 @@ func TestCardUsecase_ResolveCursor_V2OrderingMismatch_Rejected(t *testing.T) {
 	assertValidationError(t, err, "after", "cursor does not match the requested ordering")
 }
 
-// TestCardUsecase_ResolveCursor_V1EncodedID verifies that a v1 encoded cursor
-// decodes to the raw ID and proceeds without error (the fixed ID ordering needs
-// no DB lookup).
 func TestCardUsecase_ResolveCursor_V1EncodedID(t *testing.T) {
 	t.Parallel()
 
@@ -823,7 +789,6 @@ func TestCardUsecase_ResolveCursor_V1EncodedID(t *testing.T) {
 		&mockCardgroupRepoForCard{findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg1"), OwnerID: "u1"}},
 		newTestLogger(),
 	)
-	// "v1:" + base64.RawURLEncoding.EncodeToString([]byte("card-abc")) == "v1:Y2FyZC1hYmM"
 	encoded := "v1:Y2FyZC1hYmM"
 	c, err := uc.(*cardUsecase).resolveCardCursor(
 		&encoded, cardIDOrdering(), "after",
@@ -839,7 +804,6 @@ func TestCardUsecase_ResolveCursor_V1EncodedID(t *testing.T) {
 	}
 }
 
-// decodeJSONRecords parses newline-delimited JSON log lines from buf.
 func decodeJSONRecords(t *testing.T, data []byte) []map[string]any {
 	t.Helper()
 	var records []map[string]any
@@ -856,10 +820,6 @@ func decodeJSONRecords(t *testing.T, data []byte) []map[string]any {
 	return records
 }
 
-// TestCardUsecase_Create_Duplicate verifies that the (cardgroup_id, front)
-// unique-index collision is surfaced via outcome.Duplicate as a typed value,
-// not as an error. The usecase returns the existing card's identity as
-// data so the resolver maps it to the GraphQL `CardDuplicateFrontError` union variant.
 func TestCardUsecase_Create_Duplicate(t *testing.T) {
 	t.Parallel()
 
@@ -871,7 +831,6 @@ func TestCardUsecase_Create_Duplicate(t *testing.T) {
 	cgRepo := &mockCardgroupRepoForCard{findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg1"), OwnerID: "u1"}}
 	uc := NewCardUsecase(cardRepo, cgRepo, newTestLogger())
 
-	// Submit with surrounding whitespace to regression-guard the TrimSpace contract.
 	got, err := uc.Create(authedCtx("u1"), CreateCardInput{CardgroupID: "cg1", Front: "  hello  ", Back: "world"})
 	if err != nil {
 		t.Fatalf("expected nil error (duplicate is data, not error), got %v", err)
@@ -889,7 +848,6 @@ func TestCardUsecase_Create_Duplicate(t *testing.T) {
 		t.Errorf("expected outcome.Duplicate.ExistingBack=%q, got %q", "fixture-back", got.Duplicate.ExistingBack)
 	}
 
-	// Verify FindByCardgroupAndFront was called with the trimmed front and correct cardgroupID.
 	if cardRepo.findByCardgroupAndFrontCalledWithCardgroupID != "cg1" {
 		t.Errorf("expected FindByCardgroupAndFront cardgroupID=%q, got %q",
 			"cg1", cardRepo.findByCardgroupAndFrontCalledWithCardgroupID)
@@ -900,11 +858,6 @@ func TestCardUsecase_Create_Duplicate(t *testing.T) {
 	}
 }
 
-// Two race-path tests exist: TestCardUsecase_Create_DuplicateLookupRace tests the
-// "unrelated DB error" branch; TestCardUsecase_Create_DuplicateLookupRace_RowVanished
-// tests the actual documented race — the duplicate row vanished before the lookup
-// (repository.ErrNotFound, a stdlib sentinel). The latter proves that production's
-// eris.Wrap at the call site makes the error_chain rich even for stdlib sentinels.
 func TestCardUsecase_Create_DuplicateLookupRace(t *testing.T) {
 	t.Parallel()
 	const wantCardgroupID = "cg-test-id"
@@ -917,16 +870,10 @@ func TestCardUsecase_Create_DuplicateLookupRace(t *testing.T) {
 	uc := NewCardUsecase(cardRepo, cgRepo, newTestLogger())
 
 	_, err := uc.Create(authedCtx("u1"), CreateCardInput{CardgroupID: wantCardgroupID, Front: "hello", Back: "world"})
-	// Load-bearing: eris.Wrap at the call site must produce a rich chain even for external errors.
 	assertInternalChain(t, err, "usecase: card: lookup duplicate after 23505")
 }
 
-// TestCardUsecase_Create_DuplicateLookupRace_RowVanished exercises the documented
-// race scenario: the duplicate row disappears between the failed INSERT and the
-// subsequent SELECT, causing FindByCardgroupAndFront to return repository.ErrNotFound
-// (a stdlib errors.New sentinel). The load-bearing assertion is that production's
-// eris.Wrap at the call site constructs a rich chain even when the underlying error
-// is a stdlib sentinel.
+// The duplicate can disappear between the failed INSERT and the subsequent SELECT.
 func TestCardUsecase_Create_DuplicateLookupRace_RowVanished(t *testing.T) {
 	t.Parallel()
 	const wantCardgroupID = "cg-vanished-id"
@@ -939,19 +886,10 @@ func TestCardUsecase_Create_DuplicateLookupRace_RowVanished(t *testing.T) {
 	uc := NewCardUsecase(cardRepo, cgRepo, newTestLogger())
 
 	_, err := uc.Create(authedCtx("u1"), CreateCardInput{CardgroupID: wantCardgroupID, Front: "hello", Back: "world"})
-	// Load-bearing: eris.Wrap in production must produce a rich chain even when
-	// the wrapped error is a stdlib sentinel (no stack of its own).
+	// The standard library sentinel has no stack trace of its own.
 	assertInternalChain(t, err, "usecase: card: lookup duplicate after 23505")
 }
 
-// TestCardUsecase_Create_DuplicateLookupCancelled pins the context-cancellation
-// identity of the duplicate-front re-lookup. When FindByCardgroupAndFront is
-// cancelled, the shared recoverDuplicateFront helper must return the bare
-// context.Canceled unwrapped — not an eris.Wrap of it — so the identity survives to
-// the caller. errors.Is is too weak on its own (it holds even through an eris chain),
-// so the load-bearing check is the bare err == context.Canceled equality. This
-// regression-guards the recovery drift that previously wrapped the lookup error at
-// this call site (unlike the master-card path, which already pinned the identity).
 func TestCardUsecase_Create_DuplicateLookupCancelled(t *testing.T) {
 	t.Parallel()
 	const wantCardgroupID = "cg-cancelled-id"
@@ -967,23 +905,14 @@ func TestCardUsecase_Create_DuplicateLookupCancelled(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected errors.Is(err, context.Canceled), got %v", err)
 	}
-	// Load-bearing: the identity must be preserved unwrapped, not buried in an eris
-	// chain, so a caller relying on == context.Canceled still matches.
+	// errors.Is also matches wrapped cancellation errors.
 	if err != context.Canceled {
 		t.Fatalf("expected unwrapped context.Canceled (identity pinned), got %v", err)
 	}
 }
 
-// strPtr returns a pointer to s. Helper used by search passthrough tests.
 func strPtr(s string) *string { return &s }
 
-// TestCardUsecase_ListCardsByCardgroupConnection_SearchPassthrough verifies that
-// the usecase normalizes the Search field before forwarding to the repository:
-//   - nil stays nil (no filter)
-//   - a non-empty, non-whitespace string is passed trimmed
-//   - empty string is normalized to nil (no filter)
-//   - whitespace-only string is normalized to nil (no filter)
-//   - a string with leading/trailing spaces is trimmed before forwarding
 func TestCardUsecase_ListCardsByCardgroupConnection_SearchPassthrough(t *testing.T) {
 	t.Parallel()
 

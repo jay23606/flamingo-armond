@@ -7,25 +7,12 @@ import { SwipeableRow } from "@/components/cardgroups/swipeable-row";
 export type RoleListItemProps = {
   id: string;
   name: string;
-  /** When true, the row is non-clickable and the trailing delete button is disabled. */
   isSystem: boolean;
-  /** Disables the delete button while a delete (or any sibling) mutation is in flight. */
   busy: boolean;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
 };
 
-/**
- * One row in the roles list. Editable roles wrap their content in a
- * SwipeableRow so mobile users can swipe-to-delete. System roles render as
- * plain content with reduced opacity to telegraph the non-clickable state
- * and skip the hover background — no swipe gesture, no delete button.
- *
- * The trailing delete button sits outside the link so an outer click does
- * not consume the delete affordance — it is the shared
- * HoverRevealDeleteButton, the same control used by cardgroup-list-item.tsx
- * and card-row.tsx.
- */
 export function RoleListItem({ id, name, isSystem, busy, onEdit, onDelete }: RoleListItemProps) {
   const t = useTranslations("Admin");
   if (isSystem) {
