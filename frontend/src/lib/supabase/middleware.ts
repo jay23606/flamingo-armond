@@ -37,11 +37,7 @@ function createMiddlewareResponse(requestHeaders: Headers, cspPolicy: string | n
   return response;
 }
 
-/**
- * Redirect built off the incoming URL so the origin follows the deployment. The
- * query string is dropped: the target is a self-contained form, and forwarding an
- * arbitrary caller-controlled search onto it only widens the reflected-input surface.
- */
+// Dropping caller-controlled query strings limits the reflected-input surface.
 function createRedirectResponse(request: NextRequest, cspPolicy: string | null, target: string) {
   const url = request.nextUrl.clone();
   url.pathname = target;
@@ -57,8 +53,7 @@ export async function updateSession(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   const nonce = generateNonce();
 
-  // Strip any client-supplied identity headers before we compute and set our
-  // own — a client must never be able to spoof these. Re-set on every path below.
+  // Prevent clients from spoofing verified identity headers.
   for (const name of IDENTITY_HEADERS) {
     requestHeaders.delete(name);
   }
@@ -105,57 +100,37 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // getClaims() is the single auth source. It verifies the JWT locally (this
-  // project uses asymmetric signing keys and auth-js caches the JWKS in a
-  // module-global), and via its internal getSession() call refreshes an expiring
-  // token — the setAll cookie hook above captures the rotation. This replaces the
-  // former getUser() call, which always sent an Auth-server round trip on every
-  // navigation purely to re-verify the same token. getClaims uses jose/WebCrypto
-  // and is Edge-compatible.
-  //
-  // isAdmin is a UI hint only (real gate is app/admin/layout.tsx). The admin role
-  // claim is injected into the JWT by the Custom Access Token Hook and is NOT
-  // mirrored into auth.users app_metadata, so it is read from the verified claims.
+  // Asymmetric signing keys and auth-js's module-global JWKS cache let getClaims() verify JWTs locally.
+  // getClaims() also refreshes expiring tokens via getSession() and supports Edge via jose/WebCrypto.
+  // The Custom Access Token Hook injects the admin role into the JWT only, so read it from verified claims.
   let authStatus: AuthStatus = "anonymous";
   let email = "";
   let isAdmin = false;
   let sub = "";
   try {
-    // getClaims() has a three-way return: success ({ data: { claims }, error: null }),
-    // failure ({ data: null, error }), and anonymous ({ data: null, error: null }).
     const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
     if (claimsError != null) {
-      // A refresh/verification failure. Deleted-user detection now lands here (at
-      // the token-refresh boundary) instead of on getUser(); it is bounded by the
-      // jwt_expiry refresh cadence (supabase/config.toml).
+      // Deleted-user detection is bounded by the jwt_expiry refresh cadence in supabase/config.toml.
       if (isStaleSessionError(claimsError)) {
         authStatus = "stale";
       } else if (isIgnorableAuthError(claimsError)) {
         authStatus = "anonymous";
       } else {
         authStatus = "error";
-        // err.message omitted — a Supabase auth error message may carry user-identifying content.
+        // Supabase auth error messages may carry user-identifying content.
         console.error("[supabase/middleware] getClaims() failed:", claimsError.name);
       }
     } else if (claimsData == null) {
-      // Anonymous request: no session. getClaims() returns { data: null, error: null }
-      // (NOT AuthSessionMissingError) in this case.
       authStatus = "anonymous";
     } else {
       authStatus = "authenticated";
       email = claimsData.claims.email ?? "";
-      // custom_access_token_hook writes the admin role name verbatim into app_metadata.role.
       isAdmin = claimsData.claims.app_metadata?.role === ADMIN_ROLE_NAME;
-      // `?? ""` is not dead: the claim is typed non-null, but a token minted by a
-      // non-conforming issuer would leave it undefined and the gate must then
-      // decline to bind a cookie rather than bind one to "undefined".
+      // A non-conforming issuer may omit the nominally non-null sub claim, so avoid binding a cookie to "undefined".
       sub = claimsData.claims.sub ?? "";
     }
   } catch (err) {
-    // getClaims() can throw non-AuthError exceptions (plain Error from validateExp,
-    // DOMException from WebCrypto) that escape the SDK's internal AuthError catch.
-    // Fail closed to the degraded (logo-only) shell — an uncaught throw would 500
-    // the whole request.
+    // validateExp and WebCrypto can throw exceptions outside the SDK's internal AuthError catch.
     authStatus = "error";
     console.warn(
       "[supabase/middleware] getClaims() threw unexpectedly — degrading to error status:",
@@ -167,11 +142,7 @@ export async function updateSession(request: NextRequest) {
   requestHeaders.set(USER_EMAIL_HEADER, email);
   requestHeaders.set(USER_IS_ADMIN_HEADER, isAdmin ? "true" : "false");
 
-  // The display-name gate. It runs here, after the identity is verified and before
-  // any RSC work, so every route the matcher covers is guarded — including routes
-  // added later, which an authenticated-layout gate would silently miss. The
-  // per-request cost is a signed-cookie verify; only a cookie miss pays a backend
-  // lookup.
+  // Middleware coverage includes new matched routes that an authenticated-layout gate could silently miss.
   let gate = ALLOW_ONBOARDING_GATE;
   if (authStatus === "authenticated") {
     gate = await resolveOnboardingGate({
@@ -186,15 +157,11 @@ export async function updateSession(request: NextRequest) {
       },
     });
   } else if (request.cookies.has(ONBOARDING_COOKIE_NAME)) {
-    // Sign-out, session expiry, or a cleared browser session: drop the hint so the
-    // next signed-in visitor on this browser is re-checked from scratch. An account
-    // switch needs no explicit clear — the MAC is bound to the previous `sub` and
-    // simply stops verifying.
+    // Clear the hint so the next signed-in visitor is re-checked from scratch.
+    // An account switch needs no explicit clear because the MAC is bound to the subject.
     gate = CLEAR_ONBOARDING_HINT;
   }
 
-  // Rebuild the forwarded response from the now-complete request headers,
-  // preserving any auth cookies the token refresh wrote.
   const finalResponse =
     gate.redirectTo != null
       ? createRedirectResponse(request, cspPolicy, gate.redirectTo)

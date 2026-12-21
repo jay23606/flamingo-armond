@@ -2,11 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 
-/**
- * Reports offline only when navigator.onLine is false; true is unreliable on
- * captive portals and routeless LANs. The server snapshot stays false so server
- * and initial hydrated client renders agree.
- */
+// `navigator.onLine` can be true on captive portals and routeless LANs.
+// Server and initial hydrated client renders must agree.
 function subscribe(callback: () => void): () => void {
   window.addEventListener("online", callback);
   window.addEventListener("offline", callback);

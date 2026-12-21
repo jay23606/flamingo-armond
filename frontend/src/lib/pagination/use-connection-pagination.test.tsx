@@ -19,18 +19,6 @@ import {
   useConnectionPagination,
 } from "./use-connection-pagination";
 
-// ---------------------------------------------------------------------------
-// This suite exercises the GENERIC hook against a non-cards document
-// (MyCardgroupsConnection) to prove the generalisation is document-agnostic.
-// The cards-specific behaviour is covered separately by
-// app/cardgroups/[id]/edit/cards/use-cards-connection.test.ts (the regression proof
-// that the wrapper is behaviour-preserving).
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
 const PAGE_SIZE = 20;
 const DEFAULT_VARS: MyCardgroupsConnectionQueryVariables = { first: PAGE_SIZE, search: null };
 
@@ -85,10 +73,6 @@ function connection(items: ReadonlyArray<CgLike>, hasNext = false): CgConnection
   };
 }
 
-// ---------------------------------------------------------------------------
-// Caller-supplied wiring (the three cards-specific bits, now injected).
-// ---------------------------------------------------------------------------
-
 const selectConnection = (data: MyCardgroupsConnectionQuery | undefined) => {
   const conn = data?.myCardgroupsConnection;
   return conn ? { ...conn, totalCount: conn.totalCount ?? 0 } : undefined;
@@ -110,11 +94,6 @@ const mergeConnection = (
 });
 
 const resolveFetchMoreError = () => "Could not load more.";
-
-// ---------------------------------------------------------------------------
-// IntersectionObserver stub — capture observer instances so each test can
-// invoke their callbacks and assert observe/disconnect lifecycle.
-// ---------------------------------------------------------------------------
 
 type FakeObserver = {
   cb: IntersectionObserverCallback;
@@ -156,10 +135,6 @@ function fireIntersect() {
   obs.cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
 }
 
-// ---------------------------------------------------------------------------
-// Lifecycle
-// ---------------------------------------------------------------------------
-
 let leakSpy: ApolloMockLeakSpyResult;
 
 beforeEach(() => {
@@ -175,12 +150,6 @@ afterEach(() => {
   leakSpy.assertNoLeaks();
   leakSpy.teardown();
 });
-
-// ---------------------------------------------------------------------------
-// Harness — render (not renderHook) so sentinelRef attaches to a real node
-// and the IO observer effect (which short-circuits on `if (!node) return`)
-// actually wires up.
-// ---------------------------------------------------------------------------
 
 type HookResult = UseConnectionPaginationResult<
   MyCardgroupsConnectionQuery,
@@ -267,17 +236,11 @@ function seedCache(cache: InMemoryCache, conn: CgConnection) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("useConnectionPagination", () => {
   it("returns the SSR-seeded edges/pageInfo/totalCount from cache without a network call", () => {
     const cache = new InMemoryCache();
     seedCache(cache, connection([CG_1, CG_2]));
 
-    // initial is empty on purpose: a non-empty edges result proves the value
-    // came from the cache seed, not from the `initial` fallback.
     const { result } = renderProbe({ mocks: [], cache });
 
     expect(result.current.edges).toHaveLength(2);
@@ -290,9 +253,6 @@ describe("useConnectionPagination", () => {
   });
 
   it("skip:true fires no query — returns the initial fallback without a network call", () => {
-    // No cache seed and no mocks: if the query fired, the leak spy would catch
-    // an unmocked MyCardgroupsConnection operation in teardown. skip must gate
-    // it so a mounted-but-inactive consumer (e.g. a closed sheet) pays nothing.
     const cache = new InMemoryCache();
     const { result } = renderProbe({ mocks: [], cache, skip: true });
 
@@ -393,7 +353,6 @@ describe("useConnectionPagination", () => {
     });
     expect(result.current.fetchMoreError).toBe("Could not load more.");
 
-    // Halt gate: the observer disconnected, so a second intersect does nothing.
     expect(latestObserver()).toBeUndefined();
     act(() => {
       fireIntersect();
@@ -401,7 +360,6 @@ describe("useConnectionPagination", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(result.current.edges).toHaveLength(2);
 
-    // Retry clears the error and re-runs the request, merging page 2.
     act(() => {
       result.current.retryFetchMore();
     });
@@ -414,12 +372,6 @@ describe("useConnectionPagination", () => {
   });
 
   it("dead-cursor fetchMore rejection makes retryFetchMore refetch instead of re-sending the cursor", async () => {
-    // The row CG_2 points at was deleted between page fetches, so the backend
-    // rejects `after: cg-2` with a field-level BAD_USER_INPUT keyed on the
-    // cursor argument. Re-sending that cursor can never succeed, so Retry must
-    // re-issue the query from the first page. Only ONE mock is provided for the
-    // dead cursor: if Retry re-sent it, MockedProvider would have no match and
-    // the leak spy would fail the run.
     const CG_4 = {
       __typename: "Cardgroup" as const,
       id: "cg-4",
@@ -443,8 +395,6 @@ describe("useConnectionPagination", () => {
         ],
       },
     };
-    // The refetch re-issues the base query (no `after`) and returns a list that
-    // no longer contains the deleted row, with a fresh cursor to continue from.
     const refetchMock = {
       request: { query: MyCardgroupsConnectionDocument, variables: DEFAULT_VARS },
       result: { data: { myCardgroupsConnection: connection([CG_1, CG_3], true) } },
@@ -474,15 +424,11 @@ describe("useConnectionPagination", () => {
       result.current.retryFetchMore();
     });
 
-    // The refreshed first page replaces the stale edges — proof the retry went
-    // through refetch, not through fetchMore with the dead cursor.
     await waitFor(() => {
       expect(result.current.edges.map((e) => e.node.id)).toEqual([CG_1.id, CG_3.id]);
     });
     expect(result.current.fetchMoreError).toBeNull();
 
-    // The banner is cleared and the observer is re-armed, so the loop resumes
-    // off the refreshed cursor.
     expect(latestObserver()).toBeDefined();
     act(() => {
       fireIntersect();
@@ -494,12 +440,6 @@ describe("useConnectionPagination", () => {
   });
 
   it("dead-cursor Retry holds the in-flight guard so a re-armed observer cannot re-send the dead cursor", async () => {
-    // Clearing the banner inside Retry re-arms the observer effect, and
-    // re-observing the still-visible sentinel delivers a fresh initial record
-    // while the refetch is still in flight. `pageInfo.endCursor` is still the
-    // dead bookmark at that instant, so unless the refetch holds the same
-    // in-flight mutex `fetchNextPage` takes, that record re-sends the dead
-    // cursor — exactly the request the dead-cursor branch exists to stop.
     let deadCursorRequests = 0;
     const cache = new InMemoryCache();
     seedCache(cache, connection([CG_1, CG_2], true));
@@ -518,15 +458,13 @@ describe("useConnectionPagination", () => {
         ],
       };
     };
-    // Two identical dead-cursor mocks on purpose: a leaked second request must
-    // fail on the counter assertion below (which names the defect) rather than
-    // as an unmatched-mock warning in teardown.
+    // Supply a second mock so a duplicate request reaches the counter assertion.
     const mocks = [
       { request: deadCursorRequest, result: deadCursorResult },
       { request: deadCursorRequest, result: deadCursorResult },
       {
         request: { query: MyCardgroupsConnectionDocument, variables: DEFAULT_VARS },
-        // Keeps the refetch in flight across the observer fire below.
+        // Keeps the refetch in flight across the observer callback.
         delay: 30,
         result: { data: { myCardgroupsConnection: connection([CG_1, CG_3], true) } },
       },
@@ -546,8 +484,6 @@ describe("useConnectionPagination", () => {
     act(() => {
       result.current.retryFetchMore();
     });
-    // The banner is cleared and the observer re-armed, but the refetch has not
-    // resolved: the guard must swallow this record.
     act(() => {
       fireIntersect();
     });
@@ -560,10 +496,6 @@ describe("useConnectionPagination", () => {
   });
 
   it("a failed dead-cursor refetch releases the in-flight guard, so a later Retry resumes the loop", async () => {
-    // The guard the Retry path takes must be released on the FAILURE arm too.
-    // A guard that leaked on rejection would wedge the observer permanently:
-    // every later intersection record would be swallowed and the list could
-    // never advance again, which is worse than the dead cursor it replaced.
     const CG_4 = {
       __typename: "Cardgroup" as const,
       id: "cg-4",
@@ -589,9 +521,7 @@ describe("useConnectionPagination", () => {
           ],
         },
       },
-      // First Retry: the refetch itself fails.
       { request: baseRequest, error: new Error("network down") },
-      // Second Retry: the refetch succeeds and refreshes the cursor.
       {
         request: baseRequest,
         result: { data: { myCardgroupsConnection: connection([CG_1, CG_3], true) } },
@@ -617,7 +547,6 @@ describe("useConnectionPagination", () => {
     act(() => {
       result.current.retryFetchMore();
     });
-    // The failed refetch re-raises the banner and keeps Retry on this path.
     await waitFor(() => {
       expect(result.current.fetchMoreError).not.toBeNull();
     });
@@ -630,7 +559,6 @@ describe("useConnectionPagination", () => {
     });
     expect(result.current.fetchMoreError).toBeNull();
 
-    // The guard is free again: the re-armed observer advances off the fresh cursor.
     expect(latestObserver()).toBeDefined();
     act(() => {
       fireIntersect();
@@ -642,10 +570,6 @@ describe("useConnectionPagination", () => {
   });
 
   it("network fetchMore rejection still retries via fetchMore with the same endCursor", async () => {
-    // The transport failed, not the cursor: the bookmark is still valid, so the
-    // existing same-cursor retry path must be preserved. Both mocks are keyed on
-    // `after: cg-2` — a retry that refetched the base query instead would leave
-    // the second mock unconsumed and never reach three edges.
     const cache = new InMemoryCache();
     seedCache(cache, connection([CG_1, CG_2], true));
 
@@ -730,14 +654,7 @@ describe("useConnectionPagination", () => {
   });
 
   it("re-arms the observer after a page merge that keeps the sentinel in view (issue #790)", async () => {
-    // Model the browser's IntersectionObserver initial-record delivery: observe()
-    // queues exactly ONE intersection notification for the current layout and
-    // never re-fires without a fresh observe(). A short page whose merge does not
-    // scroll the sentinel out of view therefore only advances if the effect
-    // re-attaches (re-arms) the observer after the merge. Before the fix the
-    // observer effect's deps were [hasNextPage, fetchMoreError] — both unchanged
-    // by a successful mid-list fetchMore — so the effect never re-ran, the
-    // observer was never re-observed, and the loop stalled after one page.
+    // The browser delivers one initial intersection record per observe() while layout stays unchanged.
     class AutoFireIntersectionObserver {
       private cb: IntersectionObserverCallback;
       private disconnected = false;
@@ -771,8 +688,6 @@ describe("useConnectionPagination", () => {
     };
 
     const cache = new InMemoryCache();
-    // page 1 (seed) and page 2 both keep hasNextPage true, so the sentinel stays
-    // "in view" across the page-2 merge; page 3 ends the loop (hasNextPage false).
     seedCache(cache, connection([CG_1, CG_2], true));
 
     const page2Mock = {
@@ -794,9 +709,6 @@ describe("useConnectionPagination", () => {
 
     expect(result.current.edges).toHaveLength(2);
 
-    // The initial observe fires page 2; re-arming after the merge fires page 3.
-    // On the pre-fix code the observer is never re-attached, so edges stall at 3
-    // and this waitFor times out — the regression proof.
     await waitFor(() => {
       expect(result.current.edges).toHaveLength(4);
     });

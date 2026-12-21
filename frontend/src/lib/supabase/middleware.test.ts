@@ -37,7 +37,6 @@ function makeRequest(url = "http://localhost/", cookies: Record<string, string> 
   return req;
 }
 
-/** The `@supabase/ssr` client shape the middleware exercises. */
 function stubSupabaseClient() {
   return {
     auth: { getUser: mockGetUser, getClaims: mockGetClaims, getSession: mockGetSession },
@@ -81,7 +80,6 @@ describe("updateSession", () => {
     vi.mocked(createServerClient).mockImplementationOnce(
       // biome-ignore lint/suspicious/noExplicitAny: test-only cast to drive setAll
       (_url, _key, opts: any) => {
-        // Simulate SDK calling setAll to persist refreshed auth cookies
         opts.cookies.setAll([{ name: "sb-auth-token", value: "refreshed", options: {} }]);
         return stubSupabaseClient();
       },
@@ -178,7 +176,6 @@ describe("updateSession", () => {
     const req = makeRequest("http://localhost/", { "existing-cookie": "stays" });
     const response = await updateSession(req);
     expect(response).toBeInstanceOf(NextResponse);
-    // No new cookies were set by the mock SDK, so response cookies should be empty
     expect(response.cookies.get("existing-cookie")).toBeUndefined();
   });
 
@@ -243,8 +240,6 @@ describe("updateSession", () => {
   });
 
   it("forwards authenticated identity headers, isAdmin true for an admin user", async () => {
-    // Both the email and the admin role live in the verified JWT claims — the
-    // Custom Access Token Hook injects the role into the JWT only.
     mockGetClaims.mockResolvedValueOnce({
       data: { claims: { email: "admin@example.com", app_metadata: { role: "admin" } } },
       error: null,
@@ -268,7 +263,6 @@ describe("updateSession", () => {
   });
 
   it("classifies a stale-session error at the token-refresh boundary", async () => {
-    // Deleted-user detection now surfaces as a getClaims() refresh failure.
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     mockGetClaims.mockResolvedValueOnce({
       data: null,
@@ -344,12 +338,6 @@ describe("updateSession", () => {
   });
 });
 
-/**
- * The display-name gate wired into the middleware. `resolveOnboardingGate` owns the
- * decision (and is unit-tested against every route shape in onboarding-gate.test.ts);
- * these tests prove the middleware actually consults it and turns each outcome into
- * the right response — a redirect, a cookie write, or a cookie delete.
- */
 describe("updateSession onboarding gate", () => {
   const fetchMock = vi.fn<typeof fetch>();
 

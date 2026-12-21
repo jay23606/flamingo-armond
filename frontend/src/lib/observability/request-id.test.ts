@@ -4,11 +4,6 @@ import { newRequestId } from "./request-id";
 
 const UUID_V7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-/**
- * For any clock readings (including a clock that steps backwards), a freshly
- * loaded module emits UUID v7 ids whose 48-bit timestamp prefix is the running
- * maximum of the readings so far.
- */
 async function assertClockLaw(load: () => Promise<typeof newRequestId>): Promise<void> {
   const readings = fc.array(fc.integer({ min: 0, max: 2 ** 48 - 1 }), {
     minLength: 1,
@@ -92,8 +87,6 @@ describe("newRequestId — Web Crypto fallback path", () => {
   });
 
   it("stamps the running maximum of Date.now() into the timestamp prefix on the fallback path (property)", async () => {
-    // Guards against accidentally moving the lastTimestampMs monotonicity guard
-    // inside the if (_cryptoAvailable) block.
     await assertClockLaw(loadFresh);
   });
 });
