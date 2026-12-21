@@ -8,8 +8,6 @@ import (
 	"pgregory.net/rapid"
 )
 
-// cardSideOracle is the aggregate law: the front sentinel wins, then the back
-// sentinel, else both sides are the parsed values.
 func cardSideOracle(front, back string) (CardText, CardText, error) {
 	f, err := ParseCardFront(front)
 	if err != nil {
@@ -22,9 +20,6 @@ func cardSideOracle(front, back string) (CardText, CardText, error) {
 	return f, b, nil
 }
 
-// TestCardConstructors_Property_MatchSideParsers: NewCard and NewMasterCard
-// accept (front, back) iff both sides parse, report the front sentinel first,
-// and store the parsed values with CreatedAt == UpdatedAt == now.
 func TestCardConstructors_Property_MatchSideParsers(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 4, 26, 0, 0, 0, 0, time.UTC)
@@ -56,9 +51,6 @@ func TestCardConstructors_Property_MatchSideParsers(t *testing.T) {
 	})
 }
 
-// TestCardUpdate_Property_TouchesOnlyItsSide: UpdateFront/UpdateBack on Card and
-// MasterCard reject exactly the zero CardText with the side's required sentinel,
-// leave the receiver unchanged on error, and never modify the other side.
 func TestCardUpdate_Property_TouchesOnlyItsSide(t *testing.T) {
 	t.Parallel()
 	genCardText := rapid.Custom(func(t *rapid.T) CardText {
