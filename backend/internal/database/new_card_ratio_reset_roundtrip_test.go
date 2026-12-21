@@ -9,16 +9,9 @@ import (
 	"backend/internal/database"
 )
 
-// seedUpdatedAt is the updated_at every seeded row starts with; a row the reset
-// rewrites moves past it, a row it leaves alone keeps it.
 var seedUpdatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// TestResetLegacyNewCardRatio_DownUpRoundtrip pins reset_legacy_new_card_ratio
-// against a real Postgres: the down is a no-op, and reapplying the up rewrites
-// every stored 4/5 (reduced or not) to 1/5 while leaving other ratios untouched.
-//
-// t.Parallel() is intentionally absent: the test runs a global migration
-// down/up that would race other tests in the package.
+// Parallel execution would race other tests because migrations change global suite state.
 func TestResetLegacyNewCardRatio_DownUpRoundtrip(t *testing.T) {
 	const (
 		beforeReset uint = 20260927000001
@@ -47,8 +40,8 @@ func TestResetLegacyNewCardRatio_DownUpRoundtrip(t *testing.T) {
 		{num: 16, den: 20, reset: true},
 		{num: 1, den: 5},
 		{num: 3, den: 5},
-		{num: 3, den: 4}, // close to 80% but not 4/5
-		{num: 1, den: 2}, // neither 1/5 nor 4/5
+		{num: 3, den: 4},
+		{num: 1, den: 2},
 	}
 	for i := range rows {
 		rows[i].userID = seedRatioRow(t, ctx, sqlDB, rows[i].num, rows[i].den)
@@ -85,12 +78,7 @@ func TestResetLegacyNewCardRatio_DownUpRoundtrip(t *testing.T) {
 	requireDefaultRatio(t, ctx, sqlDB, 1, 5)
 }
 
-// TestResetLegacyNewCardRatio_RewritesLegacyUnreducedRow seeds non-reduced 4/5
-// rows that only the pre-tighten CHECK admits and proves the reset still
-// rewrites them once the migrations are reapplied.
-//
-// t.Parallel() is intentionally absent: the test runs a global migration
-// down/up that would race other tests in the package.
+// Parallel execution would race other tests because migrations change global suite state.
 func TestResetLegacyNewCardRatio_RewritesLegacyUnreducedRow(t *testing.T) {
 	const beforeTightenCheck uint = 20260727000000
 
@@ -115,7 +103,7 @@ func TestResetLegacyNewCardRatio_RewritesLegacyUnreducedRow(t *testing.T) {
 		}
 	}()
 
-	// Restore the looser den <= 100 CHECK before seeding legacy rows.
+	// The looser CHECK is needed to seed these legacy ratios.
 	if err := m.Migrate(beforeTightenCheck); err != nil {
 		t.Fatalf("migrate to version %d: %v", beforeTightenCheck, err)
 	}
@@ -133,8 +121,6 @@ func TestResetLegacyNewCardRatio_RewritesLegacyUnreducedRow(t *testing.T) {
 	requireStoredRatio(t, ctx, sqlDB, control19of20, 19, 20, true)
 }
 
-// seedRatioRow inserts a user_preferences row carrying num/den and the
-// seedUpdatedAt sentinel for a fresh user and returns that user's id.
 func seedRatioRow(t *testing.T, ctx context.Context, sqlDB *sql.DB, num, den int) string {
 	t.Helper()
 	userID := insertRLSAuthUser(t, ctx, sqlDB)
@@ -147,8 +133,6 @@ func seedRatioRow(t *testing.T, ctx context.Context, sqlDB *sql.DB, num, den int
 	return userID
 }
 
-// requireStoredRatio asserts the stored ratio and whether updated_at still holds
-// seedUpdatedAt (row untouched) or has moved past it (row rewritten).
 func requireStoredRatio(t *testing.T, ctx context.Context, sqlDB *sql.DB, userID string, wantNum, wantDen int, wantUpdatedAtSentinel bool) {
 	t.Helper()
 	var gotNum, gotDen int

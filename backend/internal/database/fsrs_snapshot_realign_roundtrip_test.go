@@ -11,12 +11,7 @@ import (
 	"backend/internal/database"
 )
 
-// TestFSRSSnapshotRealignDownUpRoundtrip proves that the migration restores the
-// old shape without deleting data on the down path, then deliberately discards
-// only swipe history when the up path is re-applied.
-//
-// t.Parallel() is intentionally absent: the test runs a global migration
-// down/up that would race other tests in the package.
+// Global down/up migrations would race other tests if run in parallel.
 func TestFSRSSnapshotRealignDownUpRoundtrip(t *testing.T) {
 	const (
 		beforeRealignment uint = 20260723000000

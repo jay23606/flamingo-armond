@@ -13,10 +13,7 @@ var notionEnvAllVars = map[string]string{
 	"NOTION_SYNC_TOKEN":            "sync-tok",
 }
 
-// setNotionEnv populates the four NOTION_* env vars from notionEnvAllVars,
-// applying any overrides supplied by the test. Values are unset via
-// t.Setenv(k, "") rather than os.Unsetenv so that t.Cleanup restores the
-// prior process state automatically.
+// Setting empty values with t.Setenv ensures cleanup restores the process environment.
 func setNotionEnv(t *testing.T, overrides map[string]string) {
 	t.Helper()
 	for k, v := range notionEnvAllVars {

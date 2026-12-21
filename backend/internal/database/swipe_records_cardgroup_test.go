@@ -11,17 +11,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// swipeRecordsCardgroupFKName is the foreign key added by
-// 20260721000000_add_cardgroup_fk_to_swipe_records; swipeRecordsCardgroupIndexName
-// is the single-column btree index that backs it.
 const (
 	swipeRecordsCardgroupFKName    = "swipe_records_cardgroup_id_fkey"
 	swipeRecordsCardgroupIndexName = "idx_swipe_records_cardgroup_id"
 )
 
-// swipeRecordsCardgroupFKDeleteRule returns pg_constraint.confdeltype for the
-// cardgroup_id foreign key ("c" = ON DELETE CASCADE) and whether the constraint
-// exists at all.
 func swipeRecordsCardgroupFKDeleteRule(t *testing.T, ctx context.Context, sqlDB *sql.DB) (string, bool) {
 	t.Helper()
 	var rule string
@@ -41,8 +35,6 @@ func swipeRecordsCardgroupFKDeleteRule(t *testing.T, ctx context.Context, sqlDB 
 	return rule, true
 }
 
-// swipeRecordsIndexDef returns pg_get_indexdef for the named public.swipe_records
-// index and whether the index exists.
 func swipeRecordsIndexDef(t *testing.T, ctx context.Context, sqlDB *sql.DB, indexName string) (string, bool) {
 	t.Helper()
 	var indexdef string
@@ -64,8 +56,6 @@ func swipeRecordsIndexDef(t *testing.T, ctx context.Context, sqlDB *sql.DB, inde
 	return indexdef, true
 }
 
-// swipeRecordsIndexShapesOnColumn returns the sorted index shapes whose keys
-// include the given swipe_records column.
 func swipeRecordsIndexShapesOnColumn(t *testing.T, ctx context.Context, sqlDB *sql.DB, column string) []string {
 	t.Helper()
 	rows, err := sqlDB.QueryContext(ctx, `
@@ -124,8 +114,6 @@ func TestSwipeRecordsCardgroupIDSchema(t *testing.T) {
 	}
 }
 
-// TestSwipeRecordsCardgroupIDForeignKey pins the foreign key, its backing index,
-// and the absence of other indexes covering cardgroup_id.
 func TestSwipeRecordsCardgroupIDForeignKey(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)
@@ -137,8 +125,7 @@ func TestSwipeRecordsCardgroupIDForeignKey(t *testing.T) {
 	if !ok {
 		t.Fatalf("foreign key %s is missing from public.swipe_records", swipeRecordsCardgroupFKName)
 	}
-	// "c" is ON DELETE CASCADE. "a" (NO ACTION) or "r" (RESTRICT) would block
-	// cardgroup deletion; "n" (SET NULL) would violate the column's NOT NULL.
+	// NO ACTION or RESTRICT would block cardgroup deletion, and SET NULL would violate NOT NULL.
 	if rule != "c" {
 		t.Fatalf("%s confdeltype=%q, want %q (ON DELETE CASCADE)", swipeRecordsCardgroupFKName, rule, "c")
 	}
@@ -157,9 +144,6 @@ func TestSwipeRecordsCardgroupIDForeignKey(t *testing.T) {
 	}
 }
 
-// TestSwipeRecordsCardgroupIDForeignKey_RejectsUnknownCardgroup proves the
-// constraint is enforced at write time, not merely declared: an insert naming a
-// cardgroup that does not exist fails with SQLSTATE 23503 (foreign_key_violation).
 func TestSwipeRecordsCardgroupIDForeignKey_RejectsUnknownCardgroup(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)

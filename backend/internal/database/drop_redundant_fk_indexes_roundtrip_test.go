@@ -15,8 +15,6 @@ import (
 	"backend/internal/database"
 )
 
-// redundantFKIndexes are the single-column FK indexes that
-// 20260927000005_drop_redundant_fk_indexes drops and its down restores.
 var redundantFKIndexes = []struct {
 	table, name, shape string
 }{
@@ -24,8 +22,7 @@ var redundantFKIndexes = []struct {
 	{table: "master_cards", name: "idx_master_cards_master_cardgroup_id", shape: "USING btree (master_cardgroup_id)"},
 }
 
-// coveringFKIndexes are the unique composites whose leading column serves the
-// FK lookups (FK checks, ON DELETE CASCADE) the dropped indexes used to serve.
+// Leading FK columns support FK checks and ON DELETE CASCADE.
 var coveringFKIndexes = []struct {
 	table, fkColumn, name, shape string
 	alternates                   []string
@@ -37,12 +34,7 @@ var coveringFKIndexes = []struct {
 	{table: "master_cards", fkColumn: "master_cardgroup_id", name: "uq_master_cards_cg_front", shape: "USING btree (master_cardgroup_id, front)"},
 }
 
-// TestDropRedundantFKIndexes_DownUpRoundtrip pins the rollback shape of the two
-// dropped FK indexes, and that each covering composite leads with its FK column
-// and serves an equality lookup on it, at the drop version and at the latest schema.
-// The lookup may also use a listed alternate index that leads with the FK column.
-//
-// t.Parallel() is intentionally absent: migrations change global suite state.
+// t.Parallel() is intentionally absent because migrations change global suite state.
 func TestDropRedundantFKIndexes_DownUpRoundtrip(t *testing.T) {
 	// Named versions avoid relative step counts that drift after new migrations.
 	const (
@@ -85,8 +77,6 @@ func TestDropRedundantFKIndexes_DownUpRoundtrip(t *testing.T) {
 	requireCoveringFKIndexes(t, ctx, sqlDB)
 }
 
-// requireRedundantFKIndexes asserts that every entry of redundantFKIndexes is
-// present with its single-column btree shape, or absent, per want.
 func requireRedundantFKIndexes(t *testing.T, ctx context.Context, sqlDB *sql.DB, want bool) {
 	t.Helper()
 	for _, idx := range redundantFKIndexes {
@@ -114,9 +104,6 @@ func requireRedundantFKIndexes(t *testing.T, ctx context.Context, sqlDB *sql.DB,
 	}
 }
 
-// requireCoveringFKIndexes asserts that every entry of coveringFKIndexes is
-// present, leads with its FK column, and is planned for an equality lookup on it.
-// The lookup may also use a listed alternate index that leads with the FK column.
 func requireCoveringFKIndexes(t *testing.T, ctx context.Context, sqlDB *sql.DB) {
 	t.Helper()
 	for _, idx := range coveringFKIndexes {
@@ -132,8 +119,7 @@ func requireCoveringFKIndexes(t *testing.T, ctx context.Context, sqlDB *sql.DB) 
 		if err != nil {
 			t.Fatalf("query pg_indexes for %q: %v", idx.name, err)
 		}
-		// Not the EXPLAIN check alone: with seq scans off the planner also
-		// full-scans a btree whose leading column is not the FK column.
+		// With sequential scans disabled, the planner can full-scan a btree with a different leading column.
 		if !strings.HasSuffix(indexdef, idx.shape) {
 			t.Fatalf("covering index %q on public.%s = %q, want shape %q (must lead with %s)",
 				idx.name, idx.table, indexdef, idx.shape, idx.fkColumn)
@@ -146,15 +132,12 @@ func requireCoveringFKIndexes(t *testing.T, ctx context.Context, sqlDB *sql.DB) 
 	}
 }
 
-// explainNode is the subset of an EXPLAIN (FORMAT JSON) plan node the
-// index-path assertion reads.
 type explainNode struct {
 	NodeType  string        `json:"Node Type"`
 	IndexName string        `json:"Index Name"`
 	Plans     []explainNode `json:"Plans"`
 }
 
-// indexScans returns the index names of every index-scan node in the subtree.
 func (n explainNode) indexScans() []string {
 	var names []string
 	switch n.NodeType {
@@ -167,25 +150,20 @@ func (n explainNode) indexScans() []string {
 	return names
 }
 
-// fkLookupIndexScans returns the indexes the planner scans for an equality
-// lookup on public.<table>.<fkColumn> with sequential scans disabled.
 func fkLookupIndexScans(t *testing.T, ctx context.Context, sqlDB *sql.DB, table, fkColumn string) []string {
 	t.Helper()
-	// A pinned connection, not the pool: SET is session-scoped, and the pool may
-	// run the EXPLAIN on a connection that never saw it.
+	// SET is session-scoped, so EXPLAIN must use the same connection.
 	conn, err := sqlDB.Conn(ctx)
 	if err != nil {
 		t.Fatalf("pin connection: %v", err)
 	}
 	defer conn.Close()
 
-	// With seq scans enabled the planner may pick one on the near-empty table and
-	// hide whether an index path exists at all.
+	// Sequential scans on a near-empty table can hide whether an index path exists.
 	if _, err := conn.ExecContext(ctx, `SET enable_seqscan = off`); err != nil {
 		t.Fatalf("disable seq scan: %v", err)
 	}
-	// Not bind parameters: identifiers cannot be bound, and both come from the
-	// constant coveringFKIndexes table.
+	// SQL identifiers cannot be bound, and both identifiers come from the coveringFKIndexes table.
 	query := fmt.Sprintf(`EXPLAIN (FORMAT JSON) SELECT id FROM public.%s WHERE %s = $1`, table, fkColumn)
 	var raw string
 	if err := conn.QueryRowContext(ctx, query, uuid.NewString()).Scan(&raw); err != nil {

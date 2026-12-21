@@ -8,10 +8,6 @@ import (
 	"testing"
 )
 
-// callCustomAccessTokenHook invokes public.custom_access_token_hook(event)
-// against the supplied connection and returns the resulting JSON decoded
-// into a map. The test fails fatally on any SQL or JSON error. For tests
-// that need to assert on the SQL error itself, use callCustomAccessTokenHookRaw.
 func callCustomAccessTokenHook(t *testing.T, ctx context.Context, sqlDB *sql.DB, userID string, claims map[string]any) map[string]any {
 	t.Helper()
 
@@ -35,8 +31,6 @@ func callCustomAccessTokenHook(t *testing.T, ctx context.Context, sqlDB *sql.DB,
 	return result
 }
 
-// claimsFromHookResult extracts the "claims" object from the hook result and
-// fails the test if it is missing or the wrong shape.
 func claimsFromHookResult(t *testing.T, result map[string]any) map[string]any {
 	t.Helper()
 	rawClaims, ok := result["claims"]
@@ -50,9 +44,6 @@ func claimsFromHookResult(t *testing.T, result map[string]any) map[string]any {
 	return claims
 }
 
-// appMetadataFromClaims extracts claims.app_metadata. Returns an empty map and
-// no error if the key is absent, so callers can probe for missing keys with
-// the same code path as present-but-empty.
 func appMetadataFromClaims(t *testing.T, claims map[string]any) map[string]any {
 	t.Helper()
 	raw, ok := claims["app_metadata"]
@@ -66,8 +57,6 @@ func appMetadataFromClaims(t *testing.T, claims map[string]any) map[string]any {
 	return meta
 }
 
-// TestCustomAccessTokenHook_AdminUserGetsRoleClaim verifies that an admin user
-// receives app_metadata.role = "admin" in the returned claims.
 func TestCustomAccessTokenHook_AdminUserGetsRoleClaim(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)
@@ -101,8 +90,6 @@ func TestCustomAccessTokenHook_AdminUserGetsRoleClaim(t *testing.T) {
 	}
 }
 
-// TestCustomAccessTokenHook_NonAdminUserOmitsRoleClaim verifies that a user
-// with no admin role assignment has no "role" key in app_metadata.
 func TestCustomAccessTokenHook_NonAdminUserOmitsRoleClaim(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)
@@ -122,9 +109,6 @@ func TestCustomAccessTokenHook_NonAdminUserOmitsRoleClaim(t *testing.T) {
 	}
 }
 
-// TestCustomAccessTokenHook_PreservesOtherClaims verifies that the hook never
-// drops or rewrites sibling claims supplied by GoTrue. Only app_metadata.role
-// is touched; sub, app_metadata.provider, user_metadata.name all survive.
 func TestCustomAccessTokenHook_PreservesOtherClaims(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)
@@ -165,10 +149,7 @@ func TestCustomAccessTokenHook_PreservesOtherClaims(t *testing.T) {
 	}
 }
 
-// TestCustomAccessTokenHook_RemovesStaleRoleForNonAdmin verifies that a stale
-// "role": "admin" claim is cleared when the user no longer has the admin role.
-// This protects against a previously-admin user keeping the token-side claim
-// after revocation in public.user_roles.
+// Prevent a revoked admin from retaining the role claim in their token.
 func TestCustomAccessTokenHook_RemovesStaleRoleForNonAdmin(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)
@@ -190,10 +171,6 @@ func TestCustomAccessTokenHook_RemovesStaleRoleForNonAdmin(t *testing.T) {
 	}
 }
 
-// callCustomAccessTokenHookRaw invokes public.custom_access_token_hook(event)
-// with a raw JSON payload and returns the resulting JSON bytes and the SQL
-// error (if any). Unlike callCustomAccessTokenHook, it does not t.Fatal on
-// SQL failure — malformed-event tests need to assert on the error.
 func callCustomAccessTokenHookRaw(t *testing.T, ctx context.Context, sqlDB *sql.DB, eventJSON []byte) ([]byte, error) {
 	t.Helper()
 	var resultJSON []byte
@@ -202,9 +179,6 @@ func callCustomAccessTokenHookRaw(t *testing.T, ctx context.Context, sqlDB *sql.
 	return resultJSON, err
 }
 
-// TestCustomAccessTokenHook_RejectsEventWithoutUserId verifies that the
-// function raises an exception when the event payload omits the user_id key.
-// The guard runs before any DB read, so no user fixture is required.
 func TestCustomAccessTokenHook_RejectsEventWithoutUserId(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)
@@ -222,9 +196,6 @@ func TestCustomAccessTokenHook_RejectsEventWithoutUserId(t *testing.T) {
 	}
 }
 
-// TestCustomAccessTokenHook_RejectsEventWithoutClaims verifies that the
-// function raises an exception when the event payload omits the claims key.
-// The guard runs before any DB read, so no user fixture is required.
 func TestCustomAccessTokenHook_RejectsEventWithoutClaims(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)
