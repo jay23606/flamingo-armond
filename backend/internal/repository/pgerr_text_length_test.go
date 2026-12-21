@@ -1,10 +1,5 @@
 package repository
 
-// White-box tests for classifyTextLengthViolation and its constraint-name
-// parser. Both are unexported so the tests live in the same package. Every case
-// uses a fabricated *pgconn.PgError -- no live DB is required, mirroring
-// pgerr_test.go and constraint_classifier_test.go.
-
 import (
 	"errors"
 	"testing"
@@ -56,7 +51,7 @@ func TestClassifyTextLengthViolation(t *testing.T) {
 			err:          eris.Wrap(&pgconn.PgError{Code: "23514", ConstraintName: "master_cards_back_length"}, "repository: master card: create"),
 			wantField:    "back",
 			wantClassify: true,
-			// eris.Wrap preserves the cause, so errors.As reaches the PgError.
+
 			wantConstrain: "master_cards_back_length",
 		},
 		{
@@ -108,10 +103,6 @@ func TestClassifyTextLengthViolation(t *testing.T) {
 	}
 }
 
-// TestTextLengthViolationError_SurvivesErisWrap pins the pointer-receiver
-// contract: a caller that wraps the classified error must still recover the
-// field with errors.AsType, because the usecase layer reads Field to build the
-// BAD_USER_INPUT extensions payload.
 func TestTextLengthViolationError_SurvivesErisWrap(t *testing.T) {
 	t.Parallel()
 	orig := &TextLengthViolationError{Constraint: "cards_front_length", Field: "front"}

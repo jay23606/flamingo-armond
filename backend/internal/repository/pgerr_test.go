@@ -1,9 +1,5 @@
 package repository
 
-// White-box tests for pgConstraintViolation. The predicate is unexported so the
-// tests live in the same package. All assertions use fabricated *pgconn.PgError
-// values — no live DB is required.
-
 import (
 	"errors"
 	"testing"
