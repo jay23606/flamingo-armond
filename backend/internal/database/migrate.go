@@ -15,8 +15,6 @@ import (
 //go:embed all:migrations
 var migrationsFS embed.FS
 
-// Migrate applies all pending up-migrations. Re-running is safe; ErrNoChange is
-// returned as nil so callers can invoke this unconditionally on boot.
 func Migrate(url string) error {
 	src, err := iofs.New(migrationsFS, "migrations")
 	if err != nil {
@@ -45,9 +43,7 @@ func Migrate(url string) error {
 	return nil
 }
 
-// convertSchemeForMigrate rewrites the DSN scheme to what the golang-migrate
-// pgx/v5 driver expects. Only a prefix swap is performed so query strings and
-// IPv6 hostnames in the DSN remain intact.
+// The golang-migrate pgx/v5 driver expects the pgx5 scheme.
 func convertSchemeForMigrate(url string) string {
 	if strings.HasPrefix(url, "postgresql://") {
 		return "pgx5://" + strings.TrimPrefix(url, "postgresql://")

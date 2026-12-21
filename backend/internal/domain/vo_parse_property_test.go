@@ -19,7 +19,6 @@ func genGoSpacePad() *rapid.Generator[string] {
 	})
 }
 
-// TestParseRoleName_Property_CanonicalFixedPoint checks that accepted names are bounded canonical slugs that parse to themselves and rejections carry a role-name sentinel.
 func TestParseRoleName_Property_CanonicalFixedPoint(t *testing.T) {
 	t.Parallel()
 	atoms := rapid.SampledFrom([]string{"a", "Z", "0", "_", "-", " ", "\u3000", "!", "\u0130", "\u212a", "\u00e9"})
@@ -47,7 +46,6 @@ func TestParseRoleName_Property_CanonicalFixedPoint(t *testing.T) {
 	})
 }
 
-// TestParseRoleName_Property_AcceptsAnyCasedSlug checks that padded mixed-case slugs parse to lowercase.
 func TestParseRoleName_Property_AcceptsAnyCasedSlug(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -58,9 +56,6 @@ func TestParseRoleName_Property_AcceptsAnyCasedSlug(t *testing.T) {
 	})
 }
 
-// TestParseDisplayName_Property_ReservedAnyCaseAndPadding checks that reserved
-// names still match with mixed case, padding, fullwidth letters and embedded
-// invisible runes. Only a whole-name match is reserved.
 func TestParseDisplayName_Property_ReservedAnyCaseAndPadding(t *testing.T) {
 	t.Parallel()
 	names := slices.Sorted(maps.Keys(reservedDisplayNames))
@@ -93,7 +88,6 @@ func TestParseDisplayName_Property_ReservedAnyCaseAndPadding(t *testing.T) {
 	})
 }
 
-// TestParseCEFRLevel_Property_CanonicalTokens checks that padded tokens parse case-insensitively to their levels and unrecognized tokens yield unknown.
 func TestParseCEFRLevel_Property_CanonicalTokens(t *testing.T) {
 	t.Parallel()
 	tokens := []string{"A1", "A2", "B1", "B2", "C1", "C2"}
@@ -116,7 +110,6 @@ func TestParseCEFRLevel_Property_CanonicalTokens(t *testing.T) {
 	})
 }
 
-// TestCEFRLevel_Property_HarderIsMax checks that Harder is the commutative, associative, idempotent maximum of two levels.
 func TestCEFRLevel_Property_HarderIsMax(t *testing.T) {
 	t.Parallel()
 	levels := rapid.IntRange(int(CEFRUnknown), int(CEFRC2))
@@ -129,7 +122,6 @@ func TestCEFRLevel_Property_HarderIsMax(t *testing.T) {
 	})
 }
 
-// TestNormalizeWord_Property_IdempotentCanonicalSpacing checks that normalized words are fixed points with trimmed edges and no doubled spaces.
 func TestNormalizeWord_Property_IdempotentCanonicalSpacing(t *testing.T) {
 	t.Parallel()
 	atoms := rapid.SampledFrom([]string{

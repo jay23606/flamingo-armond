@@ -18,14 +18,9 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// --- fakes -----------------------------------------------------------------
-
 type fakeMasterCGRepo struct {
-	byID    map[string]*domain.MasterCardgroup
-	findErr error
-	// findErrOnCall is 1-based; 0 means findErr applies to every call. Set it to
-	// target one iteration of a loop that reads the published master per starter.
-	// The counter it keys on spans both the pooled and the tx-scoped read.
+	byID          map[string]*domain.MasterCardgroup
+	findErr       error
 	findErrOnCall int
 	starters      []*domain.MasterCardgroup
 	startersErr   error
@@ -33,27 +28,15 @@ type fakeMasterCGRepo struct {
 	startersCall  int
 	startersTx    repository.Tx
 
-	// pooledCalls counts FindPublishedByID; txHandles records the repository.Tx handed
-	// to each FindPublishedByIDTx call. Together they let a test prove a write
-	// path probed on its own transaction rather than on a pooled connection.
 	pooledCalls int
 	txHandles   []repository.Tx
 }
 
-// FindPublishedByID models the published-scoped master read on a pooled
-// connection — the read-only preview path. byID represents the currently-published
-// set: an id absent from the map returns repository.ErrNotFound, which is how a
-// test simulates a master that was unpublished after the caller's gate passed
-// (the TOCTOU regression case).
 func (f *fakeMasterCGRepo) FindPublishedByID(_ context.Context, id string) (*domain.MasterCardgroup, error) {
 	f.pooledCalls++
 	return f.findPublished(id)
 }
 
-// FindPublishedByIDTx models the transaction-scoped, FOR SHARE-locked read the
-// write paths take. It answers from the same published set as the pooled variant
-// (mirroring the shared repository helper) and records the transaction handle it
-// was given so a test can assert the probe ran on the write's own transaction.
 func (f *fakeMasterCGRepo) FindPublishedByIDTx(_ context.Context, tx repository.Tx, id string) (*domain.MasterCardgroup, error) {
 	f.txHandles = append(f.txHandles, tx)
 	return f.findPublished(id)
@@ -102,19 +85,12 @@ func (f *fakeMasterCardRepo) listByMaster(masterID string) ([]*domain.MasterCard
 }
 
 type fakeUserCardRepo struct {
-	// captured holds a deep copy of every card batch handed to UpsertManyTx so
-	// assertions survive any caller-side mutation.
-	captured   [][]*domain.Card
-	upsertErr  error
-	upsertCall int
-	// result, when Inserted or Updated is non-zero, overrides the default
-	// Inserted=len(cards) return. Used by merge tests to inject specific tallies.
-	result repository.UpsertManyTxResult
-	// existingFronts backs CountMatchingFrontsFold: maps cardgroupID -> stored
-	// front -> present.
-	existingFronts map[string]map[string]bool
-	// countFrontsCalls counts CountMatchingFrontsFold so a preview test can assert the
-	// tally step is skipped once the published probe rejects the deck.
+	// Caller mutations must not affect assertions on captured cards.
+	captured          [][]*domain.Card
+	upsertErr         error
+	upsertCall        int
+	result            repository.UpsertManyTxResult
+	existingFronts    map[string]map[string]bool
 	countFrontsCalls  int
 	countFrontsInputs [][]string
 	foldErr           error
@@ -122,9 +98,7 @@ type fakeUserCardRepo struct {
 	foldFronts        [][]string
 	foldTxHandles     []repository.Tx
 	writeEvents       []string
-	// upsertTxHandles records the repository.Tx each UpsertManyTx call received, so a
-	// test can compare it against the handle the published probe was given.
-	upsertTxHandles []repository.Tx
+	upsertTxHandles   []repository.Tx
 }
 
 func (f *fakeUserCardRepo) CountMatchingFrontsFold(_ context.Context, cardgroupID string, loweredFronts []string) (int64, error) {
@@ -173,33 +147,24 @@ func (f *fakeUserCardRepo) UpsertManyTx(_ context.Context, tx repository.Tx, car
 	return repository.UpsertManyTxResult{Inserted: int64(len(cards))}, nil
 }
 
-// fakeUserCG implements masterDeckUserCardgroupRepo: the idempotency-guard
-// CountByOwnerTx plus the snapshot-cardgroup CreateTx. createdCGs records every
-// cardgroup handed to CreateTx (deep-copied) so assertions survive caller-side
-// mutation. byID backs FindByID for ownership checks and post-merge result
-// retrieval; a missing key returns repository.ErrNotFound.
-//
-// For tests that need FindByID to succeed on call 1 (ownership gate) but fail
-// on a later call (e.g. post-tx read), set findByIDErr and findByIDErrOnCall
-// to the 1-based call number at which the error should be injected. A zero
-// findByIDErrOnCall never injects (the default for all existing tests).
 type fakeUserCG struct {
-	count             int64
-	countErr          error
-	calls             int
-	lastUser          string
-	createErr         error
-	createCalls       int
+	count       int64
+	countErr    error
+	calls       int
+	lastUser    string
+	createErr   error
+	createCalls int
+	// Caller mutations must not affect assertions on captured cardgroups.
 	createdCGs        []*domain.Cardgroup
 	byID              map[string]*domain.Cardgroup
 	findByIDCalls     int
 	findByIDErr       error
-	findByIDErrOnCall int // 1-based; 0 = never inject
+	findByIDErrOnCall int
 	lockCalls         int
 	lockErr           error
 	onLock            func()
 	lockUser          string
-	lockCountAtCall   int // snapshot of CountByOwnerTx calls when the lock was taken (0 ⇒ lock before count)
+	lockCountAtCall   int
 	lockTx            repository.Tx
 	countTx           repository.Tx
 }
@@ -223,9 +188,6 @@ func (f *fakeUserCG) CountByOwnerTx(_ context.Context, tx repository.Tx, ownerID
 	return f.count, f.countErr
 }
 
-// AcquireUserCardgroupLockTx records that the per-owner advisory lock was taken
-// and snapshots how many CountByOwnerTx calls had run at that point, so tests
-// can assert the lock is taken before the count.
 func (f *fakeUserCG) AcquireUserCardgroupLockTx(_ context.Context, tx repository.Tx, userID string) error {
 	f.lockCalls++
 	f.lockUser = userID
@@ -247,9 +209,6 @@ func (f *fakeUserCG) CreateTx(_ context.Context, _ repository.Tx, cg *domain.Car
 	return nil
 }
 
-// --- in-memory tx harness --------------------------------------------------
-
-// recordingTxRunner counts invocations and gives each callback a distinct handle.
 func recordingTxRunner() (repository.TxRunner, *int) {
 	calls := 0
 	runner := func(_ context.Context, fn func(repository.Tx) error) error {
@@ -258,8 +217,6 @@ func recordingTxRunner() (repository.TxRunner, *int) {
 	}
 	return runner, &calls
 }
-
-// --- fixtures --------------------------------------------------------------
 
 func masterCG(id, name string) *domain.MasterCardgroup {
 	return &domain.MasterCardgroup{
@@ -295,8 +252,6 @@ func newSeedUsecase(
 	return uc, calls
 }
 
-// --- constructor panic tests -----------------------------------------------
-
 func TestNewMasterDeckUsecase_PanicsOnNilDeps(t *testing.T) {
 	t.Parallel()
 
@@ -330,8 +285,6 @@ func TestNewMasterDeckUsecase_PanicsOnNilDeps(t *testing.T) {
 	}
 }
 
-// --- CopyMasterToUser tests ------------------------------------------------
-
 func TestCopyMasterToUser_CopiesContentWithFreshIDsAndPositions(t *testing.T) {
 	t.Parallel()
 
@@ -354,7 +307,6 @@ func TestCopyMasterToUser_CopiesContentWithFreshIDsAndPositions(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, *calls, "should run in exactly one transaction")
 
-	// New cardgroup: fresh id (UUID v7), owner set, name copied from master.
 	require.NotNil(t, got)
 	assert.NotEmpty(t, got.ID)
 	assert.Equal(t, domain.UserID("owner-1"), got.OwnerID)
@@ -366,36 +318,24 @@ func TestCopyMasterToUser_CopiesContentWithFreshIDsAndPositions(t *testing.T) {
 
 	for i, c := range copied {
 		src := card.byMaster[masterID][i]
-		// Content identical (front/back/position preserved in order).
 		assert.Equal(t, src.Front, c.Front, "front preserved")
 		assert.Equal(t, src.Back, c.Back, "back preserved")
 		assert.Equal(t, src.Position, c.Position, "position preserved")
-		// Fresh card id, distinct from the master card's id.
 		assert.NotEmpty(t, c.ID)
 		assert.NotEqual(t, src.ID, c.ID, "card id is freshly generated")
-		// Reparented to the new cardgroup.
 		assert.Equal(t, got.ID, c.CardgroupID, "card points at the new cardgroup")
 	}
 
-	// FSRS/swipe state is empty by construction: the copy path writes nothing to
-	// the per-user FSRS table — only userCard.UpsertManyTx is invoked.
 	assert.Equal(t, 1, user.upsertCall)
 }
 
-// TestCopyMasterToUser_EmptyDeck_ReturnsNotFoundWithoutWriting pins the
-// emptiness half of catalog visibility at the copy. The FindPublishedByID probe
-// and the card enumeration do not share a snapshot — neither takes the tx handle
-// — so a deck whose last card is deleted between them would pass the probe and
-// then write a cardgroup with no cards. Deciding emptiness off the enumeration
-// this copy actually consumes makes that unreachable: the copy collapses into
-// repository.ErrNotFound, which ImportMaster maps to its non-disclosure
-// not-found outcome, and no user rows are written.
+// The last card can disappear between the publication check and card enumeration.
 func TestCopyMasterToUser_EmptyDeck_ReturnsNotFoundWithoutWriting(t *testing.T) {
 	t.Parallel()
 
 	const masterID = "m-empty"
 	cg := &fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Empty Deck")}}
-	card := &fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{}} // no cards
+	card := &fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{}}
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{}
 
@@ -409,7 +349,6 @@ func TestCopyMasterToUser_EmptyDeck_ReturnsNotFoundWithoutWriting(t *testing.T) 
 	assert.Nil(t, got)
 	require.Equal(t, 1, *calls)
 
-	// Nothing is persisted: neither the cardgroup row nor the (empty) card batch.
 	assert.Zero(t, user.upsertCall, "no card batch is written for a deck that left the catalog")
 	assert.Empty(t, user.captured)
 	assert.Zero(t, userCG.createCalls, "no cardgroup row is created for a deck that left the catalog")
@@ -418,7 +357,7 @@ func TestCopyMasterToUser_EmptyDeck_ReturnsNotFoundWithoutWriting(t *testing.T) 
 func TestCopyMasterToUser_MasterNotFound_ReturnsInternalChain(t *testing.T) {
 	t.Parallel()
 
-	cg := &fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{}} // master absent
+	cg := &fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{}}
 	card := &fakeMasterCardRepo{}
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{}
@@ -429,7 +368,6 @@ func TestCopyMasterToUser_MasterNotFound_ReturnsInternalChain(t *testing.T) {
 	got := copyRes.Cardgroup
 	require.Error(t, err)
 	assert.Nil(t, got)
-	// Caller prefix is applied by CopyMasterToUser, not by the shared helper.
 	assertInternalChain(t, err, "usecase: master deck: copy master to user")
 	assert.Empty(t, user.captured, "no cards persisted when the master lookup fails")
 }
@@ -610,8 +548,6 @@ func TestCopyMasterToUser_AdminAtLimit_StillLocksAndCounts(t *testing.T) {
 	assert.Equal(t, 1, userCG.calls)
 }
 
-// --- SeedForNewUser tests --------------------------------------------------
-
 func TestSeedForNewUser_CopiesAllDefaultStarters(t *testing.T) {
 	t.Parallel()
 
@@ -627,7 +563,7 @@ func TestSeedForNewUser_CopiesAllDefaultStarters(t *testing.T) {
 		"m2": {masterCard("a2", "m2", "f2", "b2", 0), masterCard("a3", "m2", "f3", "b3", 1)},
 	}}
 	user := &fakeUserCardRepo{}
-	userCG := &fakeUserCG{count: 0} // brand-new user
+	userCG := &fakeUserCG{count: 0}
 
 	uc, calls := newSeedUsecase(t, cg, card, user, userCG)
 
@@ -636,16 +572,13 @@ func TestSeedForNewUser_CopiesAllDefaultStarters(t *testing.T) {
 	require.Equal(t, 1, *calls, "the whole batch runs in a single transaction")
 	require.Len(t, seeded, 2, "one cardgroup per default starter")
 
-	// Idempotency guard consulted once with the seeded user id.
 	assert.Equal(t, 1, userCG.calls)
 	assert.Equal(t, "new-user", userCG.lastUser)
 
-	// One copy per default starter; each copies its own cards.
 	require.Len(t, user.captured, 2)
-	assert.Len(t, user.captured[0], 1) // Deck One
-	assert.Len(t, user.captured[1], 2) // Deck Two
+	assert.Len(t, user.captured[0], 1)
+	assert.Len(t, user.captured[1], 2)
 
-	// Every copied card is reparented and carries a fresh id.
 	for _, batch := range user.captured {
 		for _, c := range batch {
 			assert.NotEmpty(t, c.ID)
@@ -698,7 +631,7 @@ func TestSeedForNewUser_SecondCall_NoOps(t *testing.T) {
 	}
 	card := &fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{"m1": {masterCard("a1", "m1", "f", "b", 0)}}}
 	user := &fakeUserCardRepo{}
-	userCG := &fakeUserCG{count: 3} // user already owns cardgroups
+	userCG := &fakeUserCG{count: 3}
 
 	uc, calls := newSeedUsecase(t, cg, card, user, userCG)
 
@@ -708,7 +641,6 @@ func TestSeedForNewUser_SecondCall_NoOps(t *testing.T) {
 	require.NotNil(t, seeded, "no-op path returns a non-nil empty slice, not nil")
 	require.Empty(t, seeded, "no cardgroups seeded on no-op path")
 
-	// Guard short-circuits before listing starters or copying anything.
 	assert.Equal(t, 1, userCG.calls)
 	assert.Equal(t, 0, cg.startersCall, "default starters are not listed when the guard trips")
 	assert.Equal(t, 0, cg.findCalls, "no master deck is looked up on the no-op path")
@@ -722,22 +654,17 @@ func TestSeedForNewUser_TakesAdvisoryLockBeforeCounting(t *testing.T) {
 	cg := &fakeMasterCGRepo{starters: nil}
 	card := &fakeMasterCardRepo{}
 	user := &fakeUserCardRepo{}
-	userCG := &fakeUserCG{count: 5} // short-circuit after the lock
+	userCG := &fakeUserCG{count: 5}
 
 	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
 	_, err := uc.SeedForNewUser(context.Background(), "lock-user")
 	require.NoError(t, err)
 
-	// The advisory lock (now owned by the repository) is taken exactly once and
-	// before the idempotency COUNT: lockCountAtCall snapshots the CountByOwnerTx
-	// call counter at lock time, so 0 proves the lock came first.
 	assert.Equal(t, 1, userCG.lockCalls, "the advisory lock is taken once")
 	assert.Equal(t, 0, userCG.lockCountAtCall, "the lock is taken before the idempotency count")
-	// The lock is keyed on the user id, so two distinct users never contend on
-	// the same advisory lock.
+	// Per-user locks avoid contention between unrelated signups.
 	assert.Equal(t, "lock-user", userCG.lockUser)
-	// The count runs on the locked transaction, not on a pooled connection.
 	require.NotNil(t, userCG.lockTx)
 	assert.Same(t, userCG.lockTx, userCG.countTx)
 }
@@ -851,7 +778,7 @@ func TestSeedForNewUser_ListStartersError_PropagatesChain(t *testing.T) {
 	cg := &fakeMasterCGRepo{startersErr: errors.New("starters query failed")}
 	card := &fakeMasterCardRepo{}
 	user := &fakeUserCardRepo{}
-	userCG := &fakeUserCG{count: 0} // brand-new user → guard passes, then list fails
+	userCG := &fakeUserCG{count: 0}
 
 	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
 
@@ -862,18 +789,10 @@ func TestSeedForNewUser_ListStartersError_PropagatesChain(t *testing.T) {
 	assert.Empty(t, user.captured, "no cards persisted when listing starters fails")
 }
 
-// TestSeedForNewUser_StarterLeftCatalog_SkipsAndSeedsTheRest pins the skip half
-// of the seed contract. A starter can leave the catalog between
-// ListPublishedDefaultStartersTx and its copy — unpublished, deleted, or emptied
-// of its last card — and all three surface as repository.ErrNotFound. Failing
-// the whole seed would turn a rare admin action into a broken signup, so the
-// loop skips that starter and seeds the rest. The guarantee being protected is
-// "never seed an empty deck", not "seed every listed starter".
+// An admin removing a starter during seeding should not break signup.
 func TestSeedForNewUser_StarterLeftCatalog_SkipsAndSeedsTheRest(t *testing.T) {
 	t.Parallel()
 
-	// Two default starters: m1 copies fine; m2 is absent from byID, so its
-	// catalog-scoped lookup returns ErrNotFound.
 	cg := &fakeMasterCGRepo{
 		byID:     map[string]*domain.MasterCardgroup{"m1": masterCG("m1", "Deck One")},
 		starters: []*domain.MasterCardgroup{masterCG("m1", "Deck One"), masterCG("m2", "Deck Two")},
@@ -893,10 +812,6 @@ func TestSeedForNewUser_StarterLeftCatalog_SkipsAndSeedsTheRest(t *testing.T) {
 	require.Len(t, user.captured, 1, "the skipped starter writes no cards")
 }
 
-// TestSeedForNewUser_StarterEmptied_IsSkipped is the emptiness-specific case of
-// the skip above: the starter is still present and published, but its card
-// enumeration comes back empty. The copy's len(cards) guard turns that into the
-// same ErrNotFound, so the learner is never handed an empty deck.
 func TestSeedForNewUser_StarterEmptied_IsSkipped(t *testing.T) {
 	t.Parallel()
 
@@ -909,7 +824,7 @@ func TestSeedForNewUser_StarterEmptied_IsSkipped(t *testing.T) {
 	}
 	card := &fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{
 		"m1": {masterCard("a1", "m1", "f1", "b1", 0)},
-		"m2": {}, // emptied between the listing and the copy
+		"m2": {},
 	}}
 	user := &fakeUserCardRepo{}
 	userCG := &fakeUserCG{count: 0}
@@ -923,11 +838,7 @@ func TestSeedForNewUser_StarterEmptied_IsSkipped(t *testing.T) {
 	assert.Equal(t, 1, userCG.createCalls, "no cardgroup row is created for the emptied starter")
 }
 
-// TestSeedForNewUser_MidLoopInfraFailure_AbortsBatch pins the other half of the
-// contract: only the catalog-visibility sentinel is skippable. An infrastructure
-// failure mid-loop still aborts the whole batch, so a database fault is never
-// silently downgraded into a partial seed. The real transaction rollback is
-// exercised by the integration test; here we prove the loop stops.
+// A database failure must not silently leave a user with a partial seed.
 func TestSeedForNewUser_MidLoopInfraFailure_AbortsBatch(t *testing.T) {
 	t.Parallel()
 
@@ -943,7 +854,6 @@ func TestSeedForNewUser_MidLoopInfraFailure_AbortsBatch(t *testing.T) {
 	userCG := &fakeUserCG{count: 0}
 
 	uc, _ := newSeedUsecase(t, cg, card, user, userCG)
-	// Fail the SECOND starter's master lookup with a non-sentinel error.
 	cg.findErrOnCall = 2
 	cg.findErr = boom
 
@@ -1023,9 +933,7 @@ func TestCopyMasterToUser_CreateCGError_PropagatesChain(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, got)
 	assertInternalChain(t, err, "usecase: master deck: copy master to user")
-	// CreateTx was attempted once before failing.
 	assert.Equal(t, 1, userCG.createCalls, "CreateTx was attempted")
-	// No cards are inserted when the cardgroup creation fails.
 	assert.Empty(t, user.captured, "no cards persisted when cardgroup creation fails")
 }
 
@@ -1047,22 +955,14 @@ func TestCopyMasterToUser_UpsertCardsError_PropagatesChain(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, got)
 	assertInternalChain(t, err, "usecase: master deck: copy master to user")
-	// The bulk insert was attempted (one batch captured) before the error.
 	assert.Equal(t, 1, user.upsertCall, "the card insert was attempted")
 	require.Len(t, user.captured, 1)
 }
 
-// --- MergeMasterIntoCardgroup helpers and tests ----------------------------
-
-// stubTxRunner is a minimal repository.TxRunner for merge tests: it calls fn with a nil
-// repository.Tx. All fakes ignore the repository.Tx argument so nil is safe here.
 var stubTxRunner = repository.TxRunner(func(ctx context.Context, fn func(tx repository.Tx) error) error {
 	return fn(nil)
 })
 
-// mustCardgroup builds a *domain.Cardgroup directly from the given IDs and name,
-// bypassing NewCardgroup's ID generator. Use only in tests where a deterministic
-// ID is required (e.g. to pre-populate the byID map in fakeUserCG).
 func mustCardgroup(t *testing.T, id, ownerID, name string) *domain.Cardgroup {
 	t.Helper()
 	return &domain.Cardgroup{
@@ -1122,7 +1022,6 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_AddsAndUpdates(t *testing.T)
 	const destID = "22222222-2222-7222-8222-222222222222"
 	const masterID = "master-id"
 
-	// Two master cards to merge.
 	masterCards := []*domain.MasterCard{
 		masterCard("mc-1", masterID, "alpha", "first", 0),
 		masterCard("mc-2", masterID, "beta", "second", 1),
@@ -1131,7 +1030,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_AddsAndUpdates(t *testing.T)
 	user := &fakeUserCardRepo{result: repository.UpsertManyTxResult{Inserted: 1, Updated: 1}}
 
 	uc := NewMasterDeckUsecase(
-		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}}, // published-scoped re-read (runs outside the tx)
+		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: masterCards}},
 		user,
 		&fakeUserCG{byID: map[string]*domain.Cardgroup{destID: destCG}},
@@ -1169,13 +1068,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_NotOwned_Unauthenticated(t *
 	require.ErrorIs(t, err, ucerr.ErrUnauthenticated)
 }
 
-// TestMasterDeckUsecase_MergeMasterIntoCardgroup_PublishedProbeRunsOnTxHandle
-// pins the wiring the unpublish fix rests on: the merge's published probe goes
-// through FindPublishedByIDTx on the SAME repository.Tx the card upsert writes
-// through, never through the pooled FindPublishedByID. Handle identity is what
-// puts the repository's FOR SHARE lock inside the write's transaction; a probe on
-// a pooled connection would release its lock immediately and leave the window
-// open, while still passing every state-based assertion in this file.
+// A pooled read would release the FOR SHARE lock before the write, a race that final-state assertions miss.
 func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PublishedProbeRunsOnTxHandle(t *testing.T) {
 	t.Parallel()
 	const ownerID = "11111111-1111-7111-8111-111111111111"
@@ -1208,9 +1101,6 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PublishedProbeRunsOnTxHandle
 		"the published probe and the card upsert must share one transaction handle")
 }
 
-// TestMasterDeckUsecase_CopyMasterToUser_PublishedProbeRunsOnTxHandle is the
-// copy-path mirror of the merge assertion above: same handle-identity contract,
-// exercised through CopyMasterToUser (which SeedForNewUser shares).
 func TestMasterDeckUsecase_CopyMasterToUser_PublishedProbeRunsOnTxHandle(t *testing.T) {
 	t.Parallel()
 	const masterID = "m-txhandle"
@@ -1242,7 +1132,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_DestNotFound_Validation(t *t
 	t.Parallel()
 	uc := NewMasterDeckUsecase(
 		&fakeMasterCGRepo{}, &fakeMasterCardRepo{}, &fakeUserCardRepo{},
-		&fakeUserCG{byID: map[string]*domain.Cardgroup{}}, // FindByID → ErrNotFound
+		&fakeUserCG{byID: map[string]*domain.Cardgroup{}},
 		&mockAdminRoleTxReader{},
 		stubTxRunner, newTestLogger(),
 	)
@@ -1252,23 +1142,13 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_DestNotFound_Validation(t *t
 	assert.Equal(t, "cardgroupId", ve.Field)
 }
 
-// TestMasterDeckUsecase_MergeMasterIntoCardgroup_MasterUnpublishedMidFlight_NoImport
-// pins the TOCTOU window on the merge write path. The destination
-// ownership gate passes, but the master is no longer in the published set when the
-// merge re-reads it (modelling an unpublish that landed after
-// MasterCatalogUsecase's FindPublishedByID gate). The published-scoped re-read
-// yields repository.ErrNotFound, so no master cards are listed or upserted. This
-// covers the state the re-read observes; that the re-read also serialises an
-// unpublish arriving later is a property of its FOR SHARE lock, pinned by the
-// real-DB tests in the repository package.
+// A master can be unpublished after the catalog check but before the merge reads it again.
 func TestMasterDeckUsecase_MergeMasterIntoCardgroup_MasterUnpublishedMidFlight_NoImport(t *testing.T) {
 	t.Parallel()
 	const ownerID = "11111111-1111-7111-8111-111111111111"
 	const destID = "22222222-2222-7222-8222-222222222222"
 	const masterID = "master-id"
 
-	// The master has cards, but is ABSENT from the published set (byID) — the state
-	// after an unpublish that landed once the caller's gate had already passed.
 	card := &fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{
 		masterID: {masterCard("mc-1", masterID, "alpha", "first", 0)},
 	}}
@@ -1276,7 +1156,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_MasterUnpublishedMidFlight_N
 	destCG := mustCardgroup(t, destID, ownerID, "My Deck")
 
 	uc := NewMasterDeckUsecase(
-		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{}}, // empty published set → FindPublishedByID → ErrNotFound
+		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{}},
 		card,
 		user,
 		&fakeUserCG{byID: map[string]*domain.Cardgroup{destID: destCG}},
@@ -1292,12 +1172,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_MasterUnpublishedMidFlight_N
 	assert.Empty(t, user.captured, "no draft content is snapshotted into the destination")
 }
 
-// TestMasterDeckUsecase_MergeMasterIntoCardgroup_EmptyDeck_ReturnsNotFound is
-// the merge-side mirror of the copy case: a deck that lost its last card between
-// the catalog probe and the enumeration must not report a successful 0/0 merge
-// against a deck that has left the catalog. It collapses into
-// repository.ErrNotFound, which MergeMaster maps to its not-found outcome, and
-// the destination is left untouched.
+// Deleting the last card after the catalog check could make an empty merge look successful.
 func TestMasterDeckUsecase_MergeMasterIntoCardgroup_EmptyDeck_ReturnsNotFound(t *testing.T) {
 	t.Parallel()
 	const ownerID = "11111111-1111-7111-8111-111111111111"
@@ -1308,8 +1183,8 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_EmptyDeck_ReturnsNotFound(t 
 	userCard := &fakeUserCardRepo{}
 
 	uc := NewMasterDeckUsecase(
-		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}}, // the catalog probe still passes (and runs outside the tx)
-		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: {}}},                        // ...but the enumeration is empty
+		&fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{masterID: masterCG(masterID, "Master")}},
+		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{masterID: {}}},
 		userCard,
 		&fakeUserCG{byID: map[string]*domain.Cardgroup{destID: destCG}},
 		&mockAdminRoleTxReader{},
@@ -1484,7 +1359,6 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxFindByID_ContextCancel
 	const destID = "22222222-2222-7222-8222-222222222222"
 	const masterID = "master-id"
 
-	// One card so the tx body executes and reaches the post-tx FindByID.
 	masterCards := []*domain.MasterCard{
 		masterCard("mc-1", masterID, "alpha", "first", 0),
 	}
@@ -1497,7 +1371,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxFindByID_ContextCancel
 		&fakeUserCG{
 			byID:              map[string]*domain.Cardgroup{destID: destCG},
 			findByIDErr:       context.Canceled,
-			findByIDErrOnCall: 2, // call 1 = ownership gate (succeeds), call 2 = post-tx read (fails)
+			findByIDErrOnCall: 2,
 		},
 		&mockAdminRoleTxReader{},
 		stubTxRunner,
@@ -1506,7 +1380,6 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxFindByID_ContextCancel
 
 	_, err := uc.MergeMasterIntoCardgroup(context.Background(), masterID, domain.CardgroupID(destID), domain.UserID(ownerID))
 	require.Error(t, err)
-	// The post-tx guard returns the bare context sentinel (no eris wrap).
 	if err != context.Canceled {
 		t.Fatalf("expected bare context.Canceled sentinel, got: %v (%T)", err, err)
 	}
@@ -1519,7 +1392,6 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxFindByIDError_Propagat
 	const destID = "22222222-2222-7222-8222-222222222222"
 	const masterID = "master-id"
 
-	// One card so the tx body executes and reaches the post-tx FindByID.
 	masterCards := []*domain.MasterCard{
 		masterCard("mc-1", masterID, "alpha", "first", 0),
 	}
@@ -1532,7 +1404,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxFindByIDError_Propagat
 		&fakeUserCG{
 			byID:              map[string]*domain.Cardgroup{destID: destCG},
 			findByIDErr:       errors.New("db down"),
-			findByIDErrOnCall: 2, // call 1 = ownership gate (succeeds), call 2 = post-tx read (fails)
+			findByIDErrOnCall: 2,
 		},
 		&mockAdminRoleTxReader{},
 		stubTxRunner,
@@ -1544,20 +1416,13 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxFindByIDError_Propagat
 	assertInternalChain(t, err, "usecase: master deck: merge master into cardgroup: find destination")
 }
 
-// TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxDestVanished_NotErrNotFound
-// pins the translation of the post-commit destination read-back. The merge has
-// already committed when the destination cardgroup is deleted concurrently (no
-// FOR UPDATE is held on that row), so FindByID yields repository.ErrNotFound. The
-// sentinel must NOT travel up: MergeMaster maps any repository.ErrNotFound from
-// this delegate to the master-not-found outcome, which would report the catalog
-// deck as missing and hide the committed merge.
+// If the destination disappears after commit, propagating ErrNotFound would blame the master and hide the committed merge.
 func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxDestVanished_NotErrNotFound(t *testing.T) {
 	t.Parallel()
 	const ownerID = "11111111-1111-7111-8111-111111111111"
 	const destID = "22222222-2222-7222-8222-222222222222"
 	const masterID = "master-id"
 
-	// One card so the tx body executes and reaches the post-tx FindByID.
 	masterCards := []*domain.MasterCard{
 		masterCard("mc-1", masterID, "alpha", "first", 0),
 	}
@@ -1570,7 +1435,7 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxDestVanished_NotErrNot
 		&fakeUserCG{
 			byID:              map[string]*domain.Cardgroup{destID: destCG},
 			findByIDErr:       repository.ErrNotFound,
-			findByIDErrOnCall: 2, // call 1 = ownership gate (succeeds), call 2 = post-tx read (destination deleted)
+			findByIDErrOnCall: 2,
 		},
 		&mockAdminRoleTxReader{},
 		stubTxRunner,
@@ -1582,8 +1447,6 @@ func TestMasterDeckUsecase_MergeMasterIntoCardgroup_PostTxDestVanished_NotErrNot
 	require.NotErrorIs(t, err, repository.ErrNotFound, "the post-commit read-back must not surface the ErrNotFound sentinel")
 	assertInternalChain(t, err, "usecase: master deck: merge master into cardgroup: destination cardgroup vanished after merge commit")
 }
-
-// --- PreviewMergeMasterIntoCardgroup tests ------------------------------------
 
 func TestPreviewMergeMasterIntoCardgroup_CountsAddedAndUpdated(t *testing.T) {
 	t.Parallel()
@@ -1597,8 +1460,6 @@ func TestPreviewMergeMasterIntoCardgroup_CountsAddedAndUpdated(t *testing.T) {
 			masterCard("mc3", masterID, "Cherry", "c", 2),
 		},
 	}}
-	// Destination has case variants of two catalog fronts. Folded matching counts
-	// those as updates while Cherry remains an add.
 	user := &fakeUserCardRepo{existingFronts: map[string]map[string]bool{
 		destID: {"apple": true, "BANANA": true},
 	}}
@@ -1618,11 +1479,7 @@ func TestPreviewMergeMasterIntoCardgroup_CountsAddedAndUpdated(t *testing.T) {
 	assert.Empty(t, cg.txHandles, "a read-only dry run opens no transaction and takes no row lock")
 }
 
-// TestPreviewMergeMasterIntoCardgroup_MasterUnpublished_ReturnsNotFound pins the
-// preview/merge parity decision: the dry run re-verifies published status the way
-// the merge does, so an unpublished deck is refused by both rather than producing
-// a tally the follow-up merge then rejects. Master cards outlive an unpublish, so
-// without this probe the enumeration below would succeed and report a tally.
+// Cards survive unpublishing, so counting them alone could preview a merge that would be rejected.
 func TestPreviewMergeMasterIntoCardgroup_MasterUnpublished_ReturnsNotFound(t *testing.T) {
 	t.Parallel()
 
@@ -1635,7 +1492,6 @@ func TestPreviewMergeMasterIntoCardgroup_MasterUnpublished_ReturnsNotFound(t *te
 	userCG := &fakeUserCG{byID: map[string]*domain.Cardgroup{
 		destID: {ID: domain.CardgroupID(destID), OwnerID: "owner-1", Name: domain.CardgroupName("My Deck")},
 	}}
-	// Empty published set: the deck was unpublished after the catalog gate passed.
 	cg := &fakeMasterCGRepo{byID: map[string]*domain.MasterCardgroup{}}
 
 	uc := NewMasterDeckUsecase(cg, card, user, userCG, &mockAdminRoleTxReader{}, stubTxRunner, newTestLogger())

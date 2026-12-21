@@ -1,13 +1,5 @@
 package repository_test
 
-// TestUserRoleRepository_AdminLockAndCountTx exercises the transaction-scoped
-// pair the last-admin guard depends on. The advisory-lock statement is raw SQL,
-// so only a real Postgres round-trip proves the call shape is valid; a typo in
-// pg_advisory_xact_lock or hashtext would otherwise surface first in production.
-//
-// TestMain, testDB, insertAuthUser are defined in user_test.go and shared
-// across this package. insertRole is defined in user_role_assign_test.go.
-
 import (
 	"context"
 	"testing"
@@ -17,9 +9,9 @@ import (
 	"backend/internal/repository"
 )
 
+// Only a real Postgres call can validate the raw advisory lock SQL.
 func TestUserRoleRepository_AdminLockAndCountTx(t *testing.T) {
-	// Not parallel: the admin count is global, so a concurrent test assigning
-	// the admin role would make the delta assertion flaky.
+	// Concurrent role assignments can change the global admin count and make this test flaky.
 	ctx := context.Background()
 	repo := repository.NewUserRoleRepository(testDB.GORM)
 
@@ -43,8 +35,7 @@ func TestUserRoleRepository_AdminLockAndCountTx(t *testing.T) {
 	userID := insertAuthUser(t, ctx)
 	seedUserRole(t, ctx, userID, adminID)
 
-	// Re-taking the lock in a second transaction proves it was released at the
-	// first transaction's commit rather than leaked for the session's lifetime.
+	// A session lock could survive the first transaction's commit.
 	var after int64
 	if terr := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if lerr := repo.AcquireAdminRoleLockTx(ctx, repository.NewTxForTest(tx)); lerr != nil {
@@ -61,8 +52,6 @@ func TestUserRoleRepository_AdminLockAndCountTx(t *testing.T) {
 	}
 }
 
-// TestUserRoleRepository_AdminLockAndCountTx_NilTx pins the nil-handle guards:
-// both methods must return a wrapped error rather than dereferencing nil.
 func TestUserRoleRepository_AdminLockAndCountTx_NilTx(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

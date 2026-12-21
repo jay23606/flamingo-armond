@@ -11,8 +11,6 @@ import (
 	"backend/internal/domain"
 )
 
-// swipeRecordsAfterStateColumns maps each post-swipe column that
-// 20260927000008_drop_swipe_records_after_state drops to its initial-schema type.
 var swipeRecordsAfterStateColumns = map[string]string{
 	"due":            "timestamp with time zone",
 	"stability":      "double precision",
@@ -23,12 +21,7 @@ var swipeRecordsAfterStateColumns = map[string]string{
 	"last_review":    "timestamp with time zone",
 }
 
-// TestDropSwipeRecordsAfterState_DownUpRoundtrip pins the rollback shape: the
-// down restores the seven columns as NOT NULL with no default over an existing
-// row, difficulty survives both directions, and the restored state is a valid
-// FSRSPhase, which the pre-drop mapper requires on every read.
-//
-// t.Parallel() is intentionally absent: migrations change global suite state.
+// Global migrations would race other tests if run in parallel.
 func TestDropSwipeRecordsAfterState_DownUpRoundtrip(t *testing.T) {
 	// Named versions avoid relative step counts that drift after new migrations.
 	const (

@@ -12,13 +12,10 @@ import (
 	"backend/internal/textdic"
 )
 
-// testSyncNow is the fixed timestamp injected in place of a clock.
 var testSyncNow = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 
 const testPlanCardgroupID = "mcg-plan"
 
-// hasKeepFront reports whether front is in the plan's keep-set, applying the
-// same case-insensitive key the diff-prune step uses.
 func hasKeepFront(plan notionSyncPlan, front string) bool {
 	_, ok := plan.KeepFronts[domain.CardText(front).MatchKey()]
 	return ok
@@ -49,7 +46,6 @@ func TestComputeSyncPlan_Property_MatchesRules(t *testing.T) {
 				w.Back = invalidText.Draw(t, "invalidBackText")
 			}
 			rows[i] = ParsedRow{Front: w.Front, Back: w.Back, Line: w.Line, SourcePageID: pageID.Draw(t, "page")}
-			// The front fails first if both sides are invalid.
 			switch {
 			case invalidFront:
 				wantSkips = append(wantSkips, expectedSkip{position: i, field: "front"})
@@ -109,10 +105,7 @@ func TestComputeSyncPlan_Property_MatchesRules(t *testing.T) {
 	})
 }
 
-// TestComputeSyncPlan_EmptyInput pins the empty plan: no rows means nothing to
-// upsert and an empty keep-set, but NothingValidToPersist must stay false — the
-// empty payload is the grammar-skip short-circuit's business, and reporting it
-// as a domain-validation wipe would attribute the wrong cause.
+// Treating empty input as a domain validation failure would misdiagnose a grammar skip.
 func TestComputeSyncPlan_EmptyInput(t *testing.T) {
 	t.Parallel()
 

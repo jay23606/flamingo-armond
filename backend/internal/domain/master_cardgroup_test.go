@@ -55,9 +55,6 @@ func TestNewMasterCardgroup(t *testing.T) {
 	t.Run("name length invariant is surfaced upstream via CardgroupName", func(t *testing.T) {
 		t.Parallel()
 
-		// The constructor takes a parsed CardgroupName, so the 1..CardgroupNameMax
-		// invariant is enforced by ParseCardgroupName before construction — mirroring
-		// NewCardgroup. An over-long name never reaches NewMasterCardgroup.
 		_, err := ParseCardgroupName(strings.Repeat("a", CardgroupNameMax+1))
 		require.ErrorIs(t, err, ErrCardgroupNameTooLong)
 	})

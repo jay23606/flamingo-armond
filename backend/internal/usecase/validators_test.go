@@ -63,7 +63,6 @@ func TestTranslateFieldErrors(t *testing.T) {
 	for _, tc := range translators {
 		t.Run(tc.stage, func(t *testing.T) {
 			t.Parallel()
-			// Successful domain validation must remain successful at the usecase boundary.
 			require.NoError(t, tc.translate(nil))
 
 			err := tc.translate(errors.New("surprise"))

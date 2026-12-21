@@ -8,22 +8,15 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// repoRoot walks up from the directory of this source file to find the
-// repository root (the directory that contains go.mod for the backend module).
-// It uses runtime.Caller so the path is evaluated at compile time relative
-// to the source file, which is reliable regardless of the working directory
-// the test binary is run from.
+// Using the source path keeps the test independent of the working directory.
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
-	// file is .../backend/cmd/schema-lint/schema_lint_integration_test.go
-	// Go up three levels: schema-lint/ -> cmd/ -> backend/ -> repo root
 	root := filepath.Join(filepath.Dir(file), "..", "..", "..")
 	root = filepath.Clean(root)
-	// Sanity check: schema/*.graphql should exist at the root.
 	matches, err := filepath.Glob(filepath.Join(root, "schema", "*.graphql"))
 	if err != nil {
 		t.Fatalf("repoRoot: bad schema glob under %s: %v", root, err)
@@ -34,7 +27,6 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
-// liveInputs resolves the canonical live-tree paths for all walkers.
 func liveInputs(t *testing.T) (schemaPath, resolverPath, resolverStructPath, usecaseDir, allowlistPath string) {
 	t.Helper()
 	root := repoRoot(t)
@@ -47,8 +39,6 @@ func liveInputs(t *testing.T) (schemaPath, resolverPath, resolverStructPath, use
 	return
 }
 
-// runLivePipeline runs all walkers + classifier against the live tree and
-// returns violations, drifts, and the loaded allowlist (or a fatal).
 func runLivePipeline(t *testing.T, al Allowlist) ([]Violation, []Drift) {
 	t.Helper()
 	schemaPath, resolverPath, resolverStructPath, usecaseDir, _ := liveInputs(t)
@@ -82,9 +72,6 @@ func runLivePipeline(t *testing.T, al Allowlist) ([]Violation, []Drift) {
 	return Classify(schemaMutations, resolverResult, usecaseMethods, fieldMap, al, cfg)
 }
 
-// TestIntegration_LiveTree_NoViolations asserts that the full lint pipeline
-// reports zero violations and zero drifts against the current working tree
-// when the production allowlist is applied.
 func TestIntegration_LiveTree_NoViolations(t *testing.T) {
 	_, _, _, _, allowlistPath := liveInputs(t)
 
@@ -103,10 +90,6 @@ func TestIntegration_LiveTree_NoViolations(t *testing.T) {
 	}
 }
 
-// TestIntegration_AllowlistReleaseValve confirms that removing a known
-// bare-emit entry from the allowlist causes the classifier to report a
-// violation for that mutation. The test operates on an in-memory copy of the
-// allowlist, leaving the on-disk file untouched.
 func TestIntegration_AllowlistReleaseValve(t *testing.T) {
 	_, _, _, _, allowlistPath := liveInputs(t)
 
@@ -115,8 +98,6 @@ func TestIntegration_AllowlistReleaseValve(t *testing.T) {
 		t.Fatalf("LoadAllowlist: %v", err)
 	}
 
-	// "importCards" is a known bare-emit mutation frozen in the allowlist.
-	// Remove it from the in-memory copy to simulate a line deletion.
 	const targetMutation = "importCards"
 	if _, present := al[targetMutation]; !present {
 		t.Fatalf("test precondition failed: %q not found in allowlist; update the test if the mutation was promoted", targetMutation)
@@ -137,10 +118,6 @@ func TestIntegration_AllowlistReleaseValve(t *testing.T) {
 	}
 }
 
-// TestIntegration_LiveTree_NoAllowlistRot is a tripwire that asserts every
-// entry in the on-disk allowlist still corresponds to a bare-emit mutation in
-// the live tree. A future PR that promotes a mutation without removing the
-// allowlist entry will fail this test.
 func TestIntegration_LiveTree_NoAllowlistRot(t *testing.T) {
 	schemaPath, resolverPath, resolverStructPath, usecaseDir, allowlistPath := liveInputs(t)
 
@@ -182,14 +159,6 @@ func TestIntegration_LiveTree_NoAllowlistRot(t *testing.T) {
 	}
 }
 
-// TestIntegration_PromotedMutations_NotInAllowlist_NotViolation verifies that
-// every mutation promoted to a result-union return type satisfies two
-// invariants:
-//   - The mutation name must NOT appear in the on-disk allowlist (it was
-//     removed when the return type became a union).
-//   - Running the classifier with the production allowlist must NOT produce a
-//     violation for the mutation (the union return type eliminates the bare
-//     object that triggers the lint rule).
 func TestIntegration_PromotedMutations_NotInAllowlist_NotViolation(t *testing.T) {
 	_, _, _, _, allowlistPath := liveInputs(t)
 

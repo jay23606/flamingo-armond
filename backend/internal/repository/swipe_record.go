@@ -19,7 +19,7 @@ type gormSwipeRecord struct {
 	Rating      int       `gorm:"column:rating"`
 	ReviewedAt  time.Time `gorm:"column:reviewed_at"`
 	Difficulty  float64   `gorm:"column:difficulty"`
-	// Pre-swipe snapshot columns. All three are NOT NULL.
+	// All three snapshot columns are NOT NULL.
 	PhaseBefore     int16     `gorm:"column:phase_before"`
 	StabilityBefore float64   `gorm:"column:stability_before"`
 	DueBefore       time.Time `gorm:"column:due_before"`
@@ -29,7 +29,6 @@ func (gormSwipeRecord) TableName() string { return "swipe_records" }
 
 type SwipeRecordRepository interface {
 	TallyReviewsByUser(ctx context.Context, userID string, window domain.ReviewTallyWindow) ([]domain.ReviewTally, error)
-	// SaveReviewTx stores an accepted review: the schedule and its record, in one statement.
 	SaveReviewTx(ctx context.Context, tx Tx, review domain.CardReview) error
 }
 
@@ -39,16 +38,8 @@ func NewSwipeRecordRepository(db *gorm.DB) SwipeRecordRepository {
 	return &swipeRecordRepo{db: db}
 }
 
-// TallyReviewsByUser groups reviews by learn day, window membership and
-// pre-swipe facts. AT TIME ZONE 'UTC' plus domain.LearnDayUTCOffset keeps the
-// learn and due days independent of the session TimeZone. on_time compares
-// JST dates, so a review on its due day is on time.
-//
-// Known explicitly excludes NaN because PostgreSQL sorts NaN above every
-// number, making NaN >= LearnedStabilityDays true in PostgreSQL and false in Go.
-// Rows with out-of-range phase_before or non-finite difficulty fail the call
-// with the invalid row count and one example ID instead of silently dropping
-// those reviews from the metrics.
+// The UTC offset keeps review and due dates independent of the session time zone.
+// PostgreSQL ranks NaN above every number, so NaN meets the stability threshold in SQL but not in Go.
 func (r *swipeRecordRepo) TallyReviewsByUser(ctx context.Context, userID string, window domain.ReviewTallyWindow) ([]domain.ReviewTally, error) {
 	const query = `
 WITH classified AS (

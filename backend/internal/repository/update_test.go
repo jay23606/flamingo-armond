@@ -1,9 +1,5 @@
 package repository
 
-// White-box tests for refetchAfterUpdate, the shared tail of the aggregate Update
-// methods. The helper is unexported so the tests live in the same package. No live
-// DB is required — the refetch closure is a fake.
-
 import (
 	"errors"
 	"strings"

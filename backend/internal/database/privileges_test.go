@@ -15,10 +15,7 @@ var (
 	apiTablePrivileges = []string{"INSERT", "UPDATE", "DELETE", "TRUNCATE", "SELECT"}
 )
 
-// requireAPIWritePrivileges asserts every public table grants anon and authenticated
-// SELECT plus writes only when writesWant; schema_migrations grants them nothing.
-// INSERT/UPDATE use has_any_column_privilege because a column-level grant such as
-// UPDATE (version) is invisible to has_table_privilege.
+// Column-level grants such as UPDATE (version) are invisible to has_table_privilege.
 func requireAPIWritePrivileges(t *testing.T, ctx context.Context, sqlDB *sql.DB, writesWant bool) {
 	t.Helper()
 	rows, err := sqlDB.QueryContext(ctx, `
@@ -71,9 +68,6 @@ func requireAPIWritePrivileges(t *testing.T, ctx context.Context, sqlDB *sql.DB,
 	}
 }
 
-// requireDefaultAPIWritePrivileges asserts a table created by the migration role
-// inherits SELECT for anon and authenticated, plus writes only when writesWant.
-// The probe table lives in a transaction that is always rolled back.
 func requireDefaultAPIWritePrivileges(t *testing.T, ctx context.Context, sqlDB *sql.DB, writesWant bool) {
 	t.Helper()
 	tx, err := sqlDB.BeginTx(ctx, nil)

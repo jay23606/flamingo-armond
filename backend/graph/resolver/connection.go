@@ -12,7 +12,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// cursorEncoderFor picks v1 for a zero Ordering and v2 otherwise.
 func cursorEncoderFor[T any](conn *usecase.Connection[T]) func(string) string {
 	if conn.Ordering == (usecase.PageOrdering{}) {
 		return cursor.Encode
@@ -20,10 +19,7 @@ func cursorEncoderFor[T any](conn *usecase.Connection[T]) func(string) string {
 	return orderedCursorEncoder(conn.Ordering, conn.OrderKeys)
 }
 
-// encodeBoundaryCursor applies enc to a raw boundary id, or returns nil for the
-// empty id that means "this page has no boundary row". Splitting it out lets
-// PageInfo share the exact encoder the edges use, so startCursor/endCursor and
-// the first/last edge cursor are always byte-identical.
+// Boundary cursors must match the corresponding edge cursors byte for byte.
 func encodeBoundaryCursor(enc func(string) string, id string) *string {
 	if id == "" {
 		return nil
@@ -32,14 +28,7 @@ func encodeBoundaryCursor(enc func(string) string, id string) *string {
 	return &s
 }
 
-// orderedCursorEncoder returns the per-id encoder for a connection with
-// explicit ordering. It emits v2 cursors carrying the ordering the page
-// was served under plus the ordering-key value the row held at serve time, so
-// the next page fetch compares against that captured value instead of
-// re-reading a row the client may have edited in the meantime. keys is the
-// usecase output's node-id → serialized-ordering-key map; a node missing from
-// it yields an empty key, which is also the correct value when the ordering
-// key IS the id.
+// A client may edit the ordering key between page requests, so the cursor needs its original value.
 func orderedCursorEncoder(ord usecase.PageOrdering, keys map[string]string) func(string) string {
 	return func(id string) string {
 		return cursor.EncodeV2(cursor.Payload{
@@ -51,7 +40,6 @@ func orderedCursorEncoder(ord usecase.PageOrdering, keys map[string]string) func
 	}
 }
 
-// buildPageInfo combines page flags with boundaries encoded by encodeBoundaryCursor.
 func buildPageInfo(hasNext, hasPrev bool, start, end *string) *model.PageInfo {
 	return &model.PageInfo{
 		HasNextPage:     hasNext,
@@ -61,7 +49,6 @@ func buildPageInfo(hasNext, hasPrev bool, start, end *string) *model.PageInfo {
 	}
 }
 
-// buildEdges skips nil nodes and encodes each edge once with the same encoder as PageInfo.
 func buildEdges[Item any, Node any, Edge any](
 	ctx context.Context,
 	items []Item,

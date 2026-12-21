@@ -8,11 +8,7 @@ import (
 	"backend/internal/database"
 )
 
-// TestDropPingRecordsUpdatedAt_DownUpRoundtrip pins the rollback shape: the
-// down restores ping_records.updated_at as timestamptz NOT NULL DEFAULT now()
-// on a table that already holds a row, and the up drops it again.
-//
-// t.Parallel() is intentionally absent: migrations change global suite state.
+// Parallel execution would race other tests because migrations change global suite state.
 func TestDropPingRecordsUpdatedAt_DownUpRoundtrip(t *testing.T) {
 	// Named versions avoid relative step counts that drift after new migrations.
 	const (

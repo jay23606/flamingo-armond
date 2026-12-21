@@ -19,7 +19,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// mockUserRepository satisfies usecase.UserRepository.
 type mockUserRepository struct {
 	findResult    *domain.User
 	findErr       error
@@ -45,19 +44,14 @@ func (m *mockUserRepository) AuthUserExists(_ context.Context, _ string) (bool, 
 	return true, nil
 }
 
-// ptr returns a pointer to s.
 func ptr(s string) *string { return &s }
 
-// dnPtr returns a *domain.DisplayName for the supplied string. Used by User
-// fixture builders because Go does not allow taking the address of a conversion
-// expression like &domain.DisplayName(s).
+// Go does not allow taking the address of a conversion such as domain.DisplayName(s).
 func dnPtr(s string) *domain.DisplayName {
 	d := domain.DisplayName(s)
 	return &d
 }
 
-// newServer builds a gqlgen handler.Server backed by a resolver that uses the
-// given mock repository.
 func newServer(mock *mockUserRepository) *handler.Server {
 	uc := usecase.NewUserUsecase(nil, mock, nil, newDiscardLogger())
 	r := resolver.NewResolver(uc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
@@ -66,8 +60,6 @@ func newServer(mock *mockUserRepository) *handler.Server {
 	return srv
 }
 
-// gqlRequest posts a GraphQL operation to the server with the given context,
-// and returns a decoded response envelope.
 func gqlRequest(t *testing.T, srv *handler.Server, ctx context.Context, body string) map[string]any {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/query", bytes.NewBufferString(body))
@@ -82,12 +74,10 @@ func gqlRequest(t *testing.T, srv *handler.Server, ctx context.Context, body str
 	return out
 }
 
-// authedCtx returns a context with an authenticated user.
 func authedCtx(sub string) context.Context {
 	return auth.ContextWithUser(context.Background(), &auth.AuthUser{Sub: sub})
 }
 
-// errCode extracts response.errors[0].extensions.code.
 func errCode(t *testing.T, resp map[string]any) string {
 	t.Helper()
 	errs, ok := resp["errors"].([]any)
@@ -99,11 +89,8 @@ func errCode(t *testing.T, resp map[string]any) string {
 	return code
 }
 
-// meQuery is the GraphQL query used in Me tests.
 const meQuery = `{"query":"{ me { id displayName bio avatarUrl } }"}`
 
-// TestResolver_Me_Authenticated verifies that a context with an authenticated
-// user returns the expected User shape.
 func TestResolver_Me_Authenticated(t *testing.T) {
 	t.Parallel()
 	mock := &mockUserRepository{
@@ -128,9 +115,7 @@ func TestResolver_Me_Authenticated(t *testing.T) {
 	}
 }
 
-// TestResolver_Me_ProvisioningRace_EmptyUser verifies that when the auth.users
-// row is present but the handle_new_user trigger has not run yet, an empty
-// user is returned without a GraphQL error.
+// The auth.users row may exist before the handle_new_user trigger runs.
 func TestResolver_Me_ProvisioningRace_EmptyUser(t *testing.T) {
 	t.Parallel()
 	mock := &mockUserRepository{findErr: repository.ErrNotFound}
@@ -150,9 +135,6 @@ func TestResolver_Me_ProvisioningRace_EmptyUser(t *testing.T) {
 	}
 }
 
-// updateProfileMutation returns a JSON-encoded GraphQL mutation body.
-// The query selects across both union variants so tests can assert either
-// the UpdateProfileSuccess or InputValidationError shape.
 func updateProfileMutation(displayName string, bio *string) string {
 	type vars struct {
 		Input struct {
@@ -177,9 +159,6 @@ func updateProfileMutation(displayName string, bio *string) string {
 	return string(b)
 }
 
-// TestResolver_UpdateProfile_BioVariants verifies how the resolver passes the
-// bio field through to the repository layer. Each sub-test issues the union
-// query and asserts the UpdateProfileSuccess.user.bio passthrough.
 func TestResolver_UpdateProfile_BioVariants(t *testing.T) {
 	t.Parallel()
 
@@ -246,12 +225,6 @@ func TestResolver_UpdateProfile_BioVariants(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// TestResolver_UpdateProfile_* — standard four-case coverage
-// ---------------------------------------------------------------------------
-
-// TestResolver_UpdateProfile_HappyPath verifies that a successful profile
-// update returns the UpdateProfileSuccess union variant with the updated user.
 func TestResolver_UpdateProfile_HappyPath(t *testing.T) {
 	t.Parallel()
 
@@ -281,16 +254,12 @@ func TestResolver_UpdateProfile_HappyPath(t *testing.T) {
 	}
 }
 
-// TestResolver_UpdateProfile_InputValidation verifies that a display name that
-// fails validation is surfaced as the InputValidationError union variant
-// (errors as data), not as a GraphQL protocol error.
 func TestResolver_UpdateProfile_InputValidation(t *testing.T) {
 	t.Parallel()
 
 	mock := &mockUserRepository{}
 	srv := newServer(mock)
 
-	// An empty displayName fails the 1-50 char validation inside UserUsecase.
 	resp := gqlRequest(t, srv, authedCtx("u1"), updateProfileMutation("", nil))
 
 	if _, hasErrs := resp["errors"]; hasErrs {
@@ -309,8 +278,6 @@ func TestResolver_UpdateProfile_InputValidation(t *testing.T) {
 	}
 }
 
-// newDeleteMyAccountSrv builds a server whose UserUsecase is wired with the
-// admin-guard dependencies DeleteMyAccount needs.
 func newDeleteMyAccountSrv(repo *mockUserRepository) *handler.Server {
 	uc := usecase.NewUserUsecase(nil, repo, &mockRoleByUserIDRepo{}, newDiscardLogger())
 	r := resolver.NewResolver(uc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
@@ -321,8 +288,6 @@ func newDeleteMyAccountSrv(repo *mockUserRepository) *handler.Server {
 
 const deleteMyAccountMutation = `{"query":"mutation { deleteMyAccount }"}`
 
-// TestUserResolver_DeleteMyAccount_Success verifies the mutation returns true
-// when the usecase deletes the caller's account.
 func TestUserResolver_DeleteMyAccount_Success(t *testing.T) {
 	t.Parallel()
 

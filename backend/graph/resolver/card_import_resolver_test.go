@@ -21,7 +21,6 @@ func (cardImportResolverCardgroupRepo) FindByID(_ context.Context, _ string) (*d
 	return nil, nil
 }
 
-// mockUserRoleRepository is a shared resolver-test stub for auth.Service callers.
 type mockUserRoleRepository struct {
 	isAdmin bool
 	err     error
@@ -35,8 +34,6 @@ func (m *mockUserRoleRepository) HasRoleTx(_ context.Context, _ repository.Tx, _
 	return m.isAdmin, m.err
 }
 
-// newCardImportOnlySrv builds a server with only CardImportUsecase wired; only
-// the validateCardImport resolver is exercised here.
 func newCardImportOnlySrv() *handler.Server {
 	cardImportUC := usecase.NewCardImportUsecase(cardImportResolverCardgroupRepo{}, nil, nil)
 	r := resolver.NewResolver(nil, nil, nil, nil, cardImportUC, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
@@ -49,15 +46,11 @@ func validateCardImportQuery(payload string) string {
 	return `{"query":"{ validateCardImport(input: { payload: \"` + payload + `\" }) { valid parsedCards { front back line } errors { line message kind } } }"}`
 }
 
-// TestValidateCardImport_AuthenticatedHappyPath verifies that an authenticated
-// caller receives a valid result with parsed cards when the payload contains a
-// well-formed entry.
 func TestValidateCardImport_AuthenticatedHappyPath(t *testing.T) {
 	t.Parallel()
 
 	srv := newCardImportOnlySrv()
-	// "apple" + U+3000 ideographic space + hiragana "ringo" (apple), built
-	// from UTF-8 byte literals so committed source stays ASCII-only.
+	// Use UTF-8 byte literals to keep the source ASCII-only.
 	raw := "apple\xe3\x80\x80\xe3\x82\x8a\xe3\x82\x93\xe3\x81\x94"
 	payload := base64.StdEncoding.EncodeToString([]byte(raw))
 	resp := gqlRequest(t, srv, authedCtx("u1"), validateCardImportQuery(payload))
@@ -83,12 +76,6 @@ func TestValidateCardImport_AuthenticatedHappyPath(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// mockCardImportUsecase — in-package stub for importCards resolver tests.
-// ---------------------------------------------------------------------------
-
-// mockCardImportUsecase satisfies usecase.CardImportUsecase. The returnOut
-// field drives the import result.
 type mockCardImportUsecase struct {
 	returnOut   usecase.ImportCardsOutput
 	validateOut usecase.ValidateCardImportOutcome
@@ -106,8 +93,6 @@ func (m *mockCardImportUsecase) Validate(_ context.Context, _ string) (usecase.V
 	return m.validateOut, nil
 }
 
-// newImportCardsSrv builds a server with the given CardImportUsecase mock
-// wired.
 func newImportCardsSrv(cardImportUC usecase.CardImportUsecase) *handler.Server {
 	r := resolver.NewResolver(nil, nil, nil, nil, cardImportUC, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: r}))
@@ -115,18 +100,10 @@ func newImportCardsSrv(cardImportUC usecase.CardImportUsecase) *handler.Server {
 	return srv
 }
 
-// importCardsMutation returns a JSON-encoded GraphQL mutation body for
-// importCards. Both arguments are embedded literally so the caller must
-// escape them if needed; for test use the values are always safe ASCII/base64.
 func importCardsMutation(cardgroupID, payload string) string {
 	return `{"query":"mutation { importCards(input: { cardgroupId: \"` + cardgroupID + `\", payload: \"` + payload + `\" }) { inserted updated errors { line message kind } } }"}`
 }
 
-// TestImportCards_ResolverHappyPath drives the full GraphQL transport with
-// a mock CardImportUsecase that returns a known ImportCardsOutput. The
-// test asserts the GraphQL response payload's inserted, updated, and errors[0]
-// fields, which catches int64->int truncation regressions and nil-vs-empty
-// errors slice mismatches.
 func TestImportCards_ResolverHappyPath(t *testing.T) {
 	t.Parallel()
 
@@ -152,7 +129,6 @@ func TestImportCards_ResolverHappyPath(t *testing.T) {
 		t.Fatalf("expected data.importCards, got nil; response: %v", resp)
 	}
 
-	// JSON numbers decode as float64 in Go's encoding/json.
 	if got, _ := result["inserted"].(float64); int(got) != 7 {
 		t.Fatalf("expected inserted=7, got %v", result["inserted"])
 	}
@@ -173,9 +149,6 @@ func TestImportCards_ResolverHappyPath(t *testing.T) {
 	}
 }
 
-// TestImportCards_ResolverMapsValidationErrorLine verifies that when the
-// CardImportUsecase returns a CardImportError on the duplicate-front dedup
-// path, the resolver carries its line number into the GraphQL response.
 func TestImportCards_ResolverMapsValidationErrorLine(t *testing.T) {
 	t.Parallel()
 
@@ -217,17 +190,11 @@ func TestImportCards_ResolverMapsValidationErrorLine(t *testing.T) {
 	}
 }
 
-// TestValidateCardImport_ResolverKind verifies that the validateCardImport
-// resolver maps the kind field from the usecase output to the GraphQL
-// response wire shape. A lone-front payload ("orphan" with no back) must
-// produce an error whose kind is "FRONT_ONLY" (see
-// TestImportCards_ResolverKindHard for the HARD counterpart).
 func TestValidateCardImport_ResolverKind(t *testing.T) {
 	t.Parallel()
 
 	srv := newCardImportOnlySrv()
 
-	// A lone front with no back produces one FRONT_ONLY skip error.
 	raw := "orphan"
 	payload := base64.StdEncoding.EncodeToString([]byte(raw))
 	resp := gqlRequest(t, srv, authedCtx("u1"), validateCardImportQuery(payload))
@@ -246,16 +213,12 @@ func TestValidateCardImport_ResolverKind(t *testing.T) {
 	}
 	entry, _ := errs[0].(map[string]any)
 
-	// kind must be the FRONT_ONLY enum value.
 	if kind, _ := entry["kind"].(string); kind != "FRONT_ONLY" {
 		t.Fatalf("errors[0].kind = %q, want %q", kind, "FRONT_ONLY")
 	}
 }
 
-// TestImportCards_ResolverKindHard verifies that the importCards resolver maps
-// a hard parser error to the HARD kind. Every whole-payload reject is a
-// top-level BAD_USER_INPUT that never reaches the resolver's mapper, so this
-// test uses the mock usecase to inject a HARD-kind error directly.
+// Inject HARD directly because whole-payload rejections bypass the resolver mapper.
 func TestImportCards_ResolverKindHard(t *testing.T) {
 	t.Parallel()
 
@@ -290,14 +253,11 @@ func TestImportCards_ResolverKindHard(t *testing.T) {
 	}
 	entry, _ := errs[0].(map[string]any)
 
-	// kind must be the HARD enum value.
 	if kind, _ := entry["kind"].(string); kind != "HARD" {
 		t.Fatalf("errors[0].kind = %q, want %q", kind, "HARD")
 	}
 }
 
-// TestImportCards_ResolverKindDuplicate verifies that the importCards resolver
-// maps a dedupe duplicate to the DUPLICATE kind.
 func TestImportCards_ResolverKindDuplicate(t *testing.T) {
 	t.Parallel()
 
@@ -334,7 +294,6 @@ func TestImportCards_ResolverKindDuplicate(t *testing.T) {
 	}
 	entry, _ := errs[0].(map[string]any)
 
-	// kind must be the DUPLICATE enum value.
 	if kind, _ := entry["kind"].(string); kind != "DUPLICATE" {
 		t.Fatalf("errors[0].kind = %q, want %q", kind, "DUPLICATE")
 	}

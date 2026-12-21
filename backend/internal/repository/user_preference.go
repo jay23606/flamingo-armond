@@ -13,9 +13,7 @@ import (
 	"backend/internal/logging"
 )
 
-// gormUserPreference is the row mapping for public.user_preferences.
-// Package-private so callers cannot bypass the domain conversion.
-// All writes go through raw UPSERT with now(); no GORM auto-fill.
+// Keep the row type private so callers cannot bypass domain conversion.
 type gormUserPreference struct {
 	UserID                string    `gorm:"column:user_id;primaryKey;type:uuid"`
 	LastViewedCardgroupID *string   `gorm:"column:last_viewed_cardgroup_id;type:uuid"`
@@ -27,40 +25,18 @@ type gormUserPreference struct {
 
 func (gormUserPreference) TableName() string { return "user_preferences" }
 
-// ErrCardgroupNotFound is returned when UpsertLastViewedCardgroup targets a
-// cardgroup that is missing OR not owned by the calling user. Joined with
-// ErrNotFound so generic 'not found' classifiers (logging, metrics) keep working
-// without learning the specific sentinel.
-//
-// Both "missing" and "not owned" collapse to the same sentinel deliberately:
-// surfacing distinct sentinels would let a caller distinguish the two cases
-// and probe the existence of cardgroups owned by other users.
+// Generic logging and metrics rely on ErrNotFound.
+// Distinct errors would reveal whether another user's cardgroup exists.
 var ErrCardgroupNotFound = errors.Join(
 	errors.New("repository: cardgroup not found"),
 	ErrNotFound,
 )
 
-// UserPreferenceRepository provides persistence operations for the
-// UserPreference aggregate.
 type UserPreferenceRepository interface {
 	FindByUserIDs(ctx context.Context, userIDs []string) ([]*domain.UserPreference, error)
-	// UpsertLastViewedCardgroup records userID's last-viewed cardgroup atomically,
-	// verifying ownership in the same SQL statement. The INSERT fires only when
-	// the cardgroup exists AND is owned by userID. Returns ErrCardgroupNotFound
-	// when no row is written — the same sentinel for "cardgroup missing" and
-	// "cardgroup not owned" so the caller cannot probe other users' cardgroups
-	// via error shape.
 	UpsertLastViewedCardgroup(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID) error
-	// UpsertLearnDisplayMode upserts userID's learn display mode. The mode string
-	// is the persisted form of a domain.LearnDisplayMode converted via
-	// mode.String() at the usecase call site; unvalidated strings are never passed
-	// here. The column CHECK constraint is a backstop for direct DB writes that
-	// bypass the usecase layer.
+	// Database CHECK constraints protect against direct writes that bypass domain validation.
 	UpsertLearnDisplayMode(ctx context.Context, userID, mode string) error
-	// UpsertNewCardRatio upserts the userID's new-card ratio. num/den are the reduced
-	// fraction from a domain.NewCardRatio (numerator = new share, denominator =
-	// total); the VO guarantees the invariant before this is called. The column
-	// CHECK is a backstop for direct DB writes.
 	UpsertNewCardRatio(ctx context.Context, userID string, num, den int) error
 }
 
@@ -69,10 +45,6 @@ type userPreferenceRepo struct {
 	logger *slog.Logger
 }
 
-// NewUserPreferenceRepository builds the repository. logger receives the
-// read-path WARN emitted when a stored new-card ratio fails domain validation;
-// a nil logger falls back to slog.Default() so callers that do not thread one
-// keep working.
 func NewUserPreferenceRepository(db *gorm.DB, logger *slog.Logger) UserPreferenceRepository {
 	if logger == nil {
 		logger = slog.Default()
@@ -81,7 +53,7 @@ func NewUserPreferenceRepository(db *gorm.DB, logger *slog.Logger) UserPreferenc
 }
 
 func (r *userPreferenceRepo) FindByUserIDs(ctx context.Context, userIDs []string) ([]*domain.UserPreference, error) {
-	// GORM turns WHERE user_id IN () into an unfiltered scan, so short-circuit.
+	// An empty IN list can cause GORM to scan the entire table.
 	if len(userIDs) == 0 {
 		return []*domain.UserPreference{}, nil
 	}
@@ -96,13 +68,7 @@ func (r *userPreferenceRepo) FindByUserIDs(ctx context.Context, userIDs []string
 	return out, nil
 }
 
-// UpsertLastViewedCardgroup performs an ownership-checked UPSERT in a single
-// SQL statement. A missing or non-owned cardgroup causes the
-// INSERT ... SELECT ... WHERE EXISTS to insert zero rows, yielding
-// RowsAffected == 0, which is reported as ErrCardgroupNotFound. A concurrent
-// DELETE on the cardgroup row between the EXISTS check and the actual insert
-// (TOCTOU race) raises Postgres FK violation 23503; the classifier maps it to
-// the same sentinel so both code paths converge.
+// A concurrent delete between EXISTS and INSERT can trigger a foreign key violation.
 func (r *userPreferenceRepo) UpsertLastViewedCardgroup(ctx context.Context, userID domain.UserID, cardgroupID domain.CardgroupID) error {
 	sql := `INSERT INTO user_preferences (user_id, last_viewed_cardgroup_id, updated_at)
 SELECT ?, ?, now()
@@ -126,12 +92,8 @@ SET last_viewed_cardgroup_id = EXCLUDED.last_viewed_cardgroup_id,
 	return nil
 }
 
-// classifyUserPreferenceCardgroupFKError maps a last-viewed-cardgroup FK
-// violation or malformed cardgroup id to ErrCardgroupNotFound. The former
-// closes the delete-after-EXISTS race; the latter enforces the id contract.
-// Unrelated errors return nil so the caller can fall through to eris.Wrap.
 func classifyUserPreferenceCardgroupFKError(err error) error {
-	// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; cardgroupID is the only one here.
+	// SQLSTATE 22P02 is unambiguous only because cardgroupID is the sole client-controlled parameter.
 	if pgInvalidTextRepresentation(err) {
 		return ErrCardgroupNotFound
 	}
@@ -168,9 +130,7 @@ SET new_card_ratio_num = EXCLUDED.new_card_ratio_num,
 	return nil
 }
 
-// toDomainUserPreference converts a raw database row to a domain.UserPreference.
-// Unset and rejected settings retain their zero values. Log each rejected
-// setting once so operators can identify the affected row.
+// Operators need to identify rows with rejected settings.
 func toDomainUserPreference(ctx context.Context, logger *slog.Logger, g gormUserPreference) *domain.UserPreference {
 	mode, err := domain.ParseLearnDisplayMode(g.LearnDisplayMode)
 	if err != nil && g.LearnDisplayMode != "" {

@@ -173,7 +173,6 @@ func TestMasterNotionSyncUsecase_DiffMerge(t *testing.T) {
 	if len(cards.upserted) != 2 {
 		t.Fatalf("upserted len = %d, want 2", len(cards.upserted))
 	}
-	// Cards land via the master upsert path, scoped to the master cardgroup id.
 	if cards.upserted[0].MasterCardgroupID != "mcg-target" {
 		t.Fatalf("upserted master cardgroup = %q, want mcg-target", cards.upserted[0].MasterCardgroupID)
 	}
@@ -223,11 +222,9 @@ func TestMasterNotionSyncUsecase_DuplicateFrontLastWins(t *testing.T) {
 	if len(cards.upserted) != 1 || string(cards.upserted[0].Back) != uniqueBack(2) {
 		t.Fatalf("upserted = %+v, want latest back", cards.upserted)
 	}
-	// The winner keeps its position in the original input.
 	if cards.upserted[0].Position != 1 {
 		t.Fatalf("upserted[0].Position = %d, want 1", cards.upserted[0].Position)
 	}
-	// Partial success (rows>0, parseErrs>0): persistence must still run.
 	if cardgroups.calls != 1 {
 		t.Fatalf("EnsureByName calls = %d, want 1", cardgroups.calls)
 	}
@@ -242,10 +239,7 @@ func TestMasterNotionSyncUsecase_DuplicateFrontLastWins(t *testing.T) {
 func TestMasterNotionSyncUsecase_CaseInsensitivePrune(t *testing.T) {
 	t.Parallel()
 
-	// The DB stored "Apple" (capitalized). Notion now has "apple" (lowercase),
-	// which the citext upsert reconciles onto the same row. The diff-prune must
-	// NOT treat "Apple" as stale just because its stored case differs from the
-	// Notion line. A genuinely absent front ("stale") is still pruned.
+	// The citext upsert treats fronts that differ only in case as the same row.
 	fetcher := &stubNotionFetcher{pages: []notion.Page{
 		{ID: "page-1", Text: "apple " + uniqueBack(1) + "\n"},
 	}}
@@ -273,9 +267,6 @@ func TestMasterNotionSyncUsecase_CaseInsensitivePrune(t *testing.T) {
 func TestMasterNotionSyncUsecase_InputValidation(t *testing.T) {
 	t.Parallel()
 
-	// Each case proves a specific failure branch in Sync's input-validation
-	// preamble. All must surface as ErrNotionSyncInvalidInput so the handler
-	// can map them to a 4xx response.
 	t.Run("empty page ids", func(t *testing.T) {
 		t.Parallel()
 		uc := newMasterValidationUsecase()
@@ -349,10 +340,6 @@ func newMasterValidationUsecase() *MasterNotionSyncUsecase {
 func TestMasterNotionSyncUsecase_SoftParseFailure(t *testing.T) {
 	t.Parallel()
 
-	// Page text where every line is a lexer-level failure. textdic.Process
-	// returns err == nil with len(words) == 0 and len(errs) > 0, so Sync must
-	// surface ErrNotionSyncParse (HTTP 422) rather than silently succeeding
-	// with an empty persist.
 	fetcher := &stubNotionFetcher{pages: []notion.Page{
 		{ID: "page-1", Text: "@\n"},
 	}}
@@ -368,7 +355,6 @@ func TestMasterNotionSyncUsecase_SoftParseFailure(t *testing.T) {
 	if !errors.Is(err, ErrNotionSyncParse) {
 		t.Fatalf("err = %v, want ErrNotionSyncParse", err)
 	}
-	// Persistence must be skipped entirely when all rows fail to parse.
 	if cardgroups.calls != 0 {
 		t.Fatalf("EnsureByName calls = %d, want 0 (persistence must be skipped)", cardgroups.calls)
 	}
@@ -380,10 +366,6 @@ func TestMasterNotionSyncUsecase_SoftParseFailure(t *testing.T) {
 func TestMasterNotionSyncUsecase_MixedSkipAndLexerErrorIsNotSkipOnly(t *testing.T) {
 	t.Parallel()
 
-	// "orphan\n@\n" produces zero parsed rows, one skip (line 1: lone front),
-	// and one lexer-level failure (line 2: '@'). The skip-only short-circuit
-	// MUST NOT fire because not every error is a skip — the call must surface
-	// ErrNotionSyncParse and skip persistence.
 	fetcher := &stubNotionFetcher{pages: []notion.Page{
 		{ID: "page-1", Text: "orphan\n@\n"},
 	}}
@@ -399,8 +381,6 @@ func TestMasterNotionSyncUsecase_MixedSkipAndLexerErrorIsNotSkipOnly(t *testing.
 	if !errors.Is(err, ErrNotionSyncParse) {
 		t.Fatalf("err = %v, want ErrNotionSyncParse (mixed skip + lexer error is not skip-only)", err)
 	}
-	// Persistence must be skipped entirely: no master cardgroup creation, no
-	// repo calls, no tx open.
 	if cardgroups.calls != 0 {
 		t.Fatalf("EnsureByName calls = %d, want 0 (persistence must be skipped)", cardgroups.calls)
 	}
@@ -416,9 +396,6 @@ func TestMasterNotionSyncUsecase_MixedSkipAndLexerErrorIsNotSkipOnly(t *testing.
 func TestMasterNotionSyncUsecase_OverSizePageIsHardErrorAndSiblingStillSyncs(t *testing.T) {
 	t.Parallel()
 
-	// The decoded-payload byte cap lives in the usecase layer, so parseNotionPages
-	// applies it per page: an over-size page contributes one HARD error and no
-	// rows, while the remaining pages sync normally.
 	fetcher := &stubNotionFetcher{pages: []notion.Page{
 		{ID: "page-oversize", Text: overCapPayload()},
 		{ID: "page-ok", Text: "apple " + uniqueBack(1) + "\n"},
@@ -448,16 +425,12 @@ func TestMasterNotionSyncUsecase_OverSizePageIsHardErrorAndSiblingStillSyncs(t *
 		t.Fatalf("ParseErrors[1] = %+v, want {Line: 0, Kind: %s, Message: %q}",
 			deferral, CardImportErrKindHard, pruneDeferredMessage(1))
 	}
-	// A HARD entry is not a soft skip, so the skip-only short-circuit must not
-	// fire and the sibling page's row must still reach persistence.
 	if len(out.Parsed) != 1 || out.Parsed[0].SourcePageID != "page-ok" {
 		t.Fatalf("Parsed = %+v, want exactly one row sourced from page-ok", out.Parsed)
 	}
 	if len(cards.upserted) != 1 || cards.upserted[0].Front != "apple" {
 		t.Fatalf("upserted = %+v, want the single apple card from page-ok", cards.upserted)
 	}
-	// The skipped page makes the keep-set incomplete, so the prune is deferred:
-	// no list, no delete, and the output reports zero deletions.
 	if out.Deleted != 0 {
 		t.Fatalf("out.Deleted = %d, want 0 (prune deferred)", out.Deleted)
 	}
@@ -472,15 +445,10 @@ func TestMasterNotionSyncUsecase_OverSizePageIsHardErrorAndSiblingStillSyncs(t *
 	}
 }
 
-// pruneDeferredMessage is the diagnostic Sync appends when a skipped page
-// defers the stale-card prune, parameterized by the skipped-page count.
 func pruneDeferredMessage(skippedPages int) string {
 	return fmt.Sprintf("stale-card pruning deferred: %d page(s) skipped; deletion resumes on the next fully-parsed sync", skippedPages)
 }
 
-// TestMasterNotionSyncUsecase_SkippedPageDefersPrune pins the data-loss guard:
-// a card previously synced from the now-skipped page must survive the sync.
-// The upsert of the surviving page still runs; only the diff-prune is deferred.
 func TestMasterNotionSyncUsecase_SkippedPageDefersPrune(t *testing.T) {
 	t.Parallel()
 
@@ -489,8 +457,7 @@ func TestMasterNotionSyncUsecase_SkippedPageDefersPrune(t *testing.T) {
 		{ID: "page-ok", Text: "apple " + uniqueBack(1) + "\n"},
 	}}
 	cardgroups := &mockMasterCardgroupRepo{cg: &domain.MasterCardgroup{ID: "mcg-target"}}
-	// "stale-from-skipped" was synced from the now-skipped page; a prune against
-	// the incomplete keep-set would delete it.
+	// Pruning with an incomplete keep-set would delete cards from the skipped page.
 	cards := &mockMasterCardRepo{
 		existingFronts: []string{"apple", "stale-from-skipped"},
 		upsertResult:   repository.UpsertManyTxResult{Updated: 1},
@@ -665,9 +632,6 @@ func assertZeroCardPruneDiagnostics(t *testing.T, errs []CardImportError, skippe
 	}
 }
 
-// TestMasterNotionSyncUsecase_PruneDeferredLogFields pins the structured warn
-// the deferral emits, keyed on cardgroup_id and skipped_pages. Not parallel:
-// injects a logger directly into the usecase.
 func TestMasterNotionSyncUsecase_PruneDeferredLogFields(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -702,15 +666,11 @@ func TestMasterNotionSyncUsecase_PruneDeferredLogFields(t *testing.T) {
 	if deferRec["cardgroup_id"] != "mcg-target" {
 		t.Errorf("cardgroup_id = %v, want %q", deferRec["cardgroup_id"], "mcg-target")
 	}
-	// skipped_pages: JSON numbers decode as float64 in map[string]any.
 	if sp, ok := deferRec["skipped_pages"].(float64); !ok || int(sp) != 1 {
 		t.Errorf("skipped_pages = %v (%T), want 1", deferRec["skipped_pages"], deferRec["skipped_pages"])
 	}
 }
 
-// TestNewMasterNotionSyncUsecase_NilDepPanics pins the constructor guard: the
-// route is mounted only when every Notion dependency is wired, so a nil
-// fetcher or repository is a composition-root bug, never caller input.
 func TestNewMasterNotionSyncUsecase_NilDepPanics(t *testing.T) {
 	t.Parallel()
 
@@ -820,9 +780,6 @@ func TestMasterNotionSyncUsecase_PersistError(t *testing.T) {
 func TestMasterNotionSyncUsecase_CardgroupEnsureError(t *testing.T) {
 	t.Parallel()
 
-	// EnsureByName fails before the transaction is opened. Sync must surface
-	// ErrNotionSyncPersist and the underlying db error, and must not enter the
-	// tx or touch the card repository at all.
 	dbErr := errors.New("db error")
 	fetcher := &stubNotionFetcher{pages: []notion.Page{
 		{ID: "page-1", Text: "apple " + uniqueBack(1) + "\n"},
@@ -845,7 +802,6 @@ func TestMasterNotionSyncUsecase_CardgroupEnsureError(t *testing.T) {
 	if !strings.Contains(err.Error(), "db error") {
 		t.Fatalf("err.Error() = %q, want it to contain \"db error\"", err.Error())
 	}
-	// The transaction must not have been entered; no card repo method should run.
 	if *txCalls != 0 {
 		t.Fatalf("tx calls = %d, want 0 (tx must not be entered on EnsureByName failure)", *txCalls)
 	}
@@ -858,9 +814,6 @@ func TestMasterNotionSyncUsecase_CardgroupEnsureError(t *testing.T) {
 func TestMasterNotionSyncUsecase_ListFrontsError(t *testing.T) {
 	t.Parallel()
 
-	// ListFrontsByMasterCardgroupTx fails inside the transaction. Sync must
-	// surface ErrNotionSyncPersist and the underlying list error so the caller
-	// can distinguish a persistence failure from a fetch or parse failure.
 	listErr := errors.New("list error")
 	fetcher := &stubNotionFetcher{pages: []notion.Page{
 		{ID: "page-1", Text: "apple " + uniqueBack(1) + "\n"},
@@ -883,27 +836,17 @@ func TestMasterNotionSyncUsecase_ListFrontsError(t *testing.T) {
 	if !strings.Contains(err.Error(), "list error") {
 		t.Fatalf("err.Error() = %q, want it to contain \"list error\"", err.Error())
 	}
-	// The tx was entered (upsert ran before list), but must have been rolled back.
 	if *txCalls != 1 {
 		t.Fatalf("tx calls = %d, want 1", *txCalls)
 	}
-	// UpsertManyTx runs before ListFrontsByMasterCardgroupTx; it must have been called.
 	if cards.upsertCalls != 1 {
 		t.Fatalf("upsert calls = %d, want 1", cards.upsertCalls)
 	}
-	// Delete must not have been reached after the list failure.
 	if cards.deleteCalls != 0 {
 		t.Fatalf("delete calls = %d, want 0 (must not be reached after list error)", cards.deleteCalls)
 	}
 }
 
-// TestMasterNotionSyncUsecase_SkipOnlyLogFields verifies that the skip-only
-// branch emits an InfoContext log record whose structured fields include
-// first_line, first_kind, and first_snippet, pinned to the known values for a
-// lone-front input ("apple\n" → line 1, kind "FRONT_ONLY", snippet "apple").
-//
-// Not parallel: injects a logger directly into the usecase, so it does not
-// mutate the global slog default.
 func TestMasterNotionSyncUsecase_SkipOnlyLogFields(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -926,7 +869,6 @@ func TestMasterNotionSyncUsecase_SkipOnlyLogFields(t *testing.T) {
 	if len(out.ParseErrors) != 1 {
 		t.Fatalf("ParseErrors len = %d, want 1", len(out.ParseErrors))
 	}
-	// Skip-only: persistence must be bypassed.
 	if cardgroups.calls != 0 || cards.upsertCalls != 0 || *txCalls != 0 {
 		t.Fatalf("persistence ran: cardgroups=%d upserts=%d tx=%d, want all zero",
 			cardgroups.calls, cards.upsertCalls, *txCalls)
@@ -945,7 +887,6 @@ func TestMasterNotionSyncUsecase_SkipOnlyLogFields(t *testing.T) {
 			"notion sync: skip-only payload, no persistence", buf.String())
 	}
 
-	// first_line: JSON numbers decode as float64 in map[string]any.
 	if fl, ok := skipRec["first_line"].(float64); !ok || int(fl) != 1 {
 		t.Errorf("first_line = %v (%T), want 1", skipRec["first_line"], skipRec["first_line"])
 	}
@@ -957,8 +898,6 @@ func TestMasterNotionSyncUsecase_SkipOnlyLogFields(t *testing.T) {
 	}
 }
 
-// TestAllCardImportErrorsSkipped verifies the allCardImportErrorsSkipped
-// predicate across the full domain of CardImportErrorKind values.
 func TestAllCardImportErrorsSkipped(t *testing.T) {
 	t.Parallel()
 
@@ -1015,15 +954,6 @@ func TestAllCardImportErrorsSkipped(t *testing.T) {
 	}
 }
 
-// TestMasterNotionSyncUsecase_WarnBranchLogFields verifies that the warn branch
-// (rows == 0, parseErrs > 0, not skip-only) emits a WarnContext log record
-// with structured fields anchored to the first error.
-//
-// Input "@broken\n" yields one UNRECOGNIZED parse error, which is not a
-// skip-only kind, so the warn branch fires and persistence is skipped.
-//
-// Not parallel: injects a logger directly into the usecase, so it does not
-// mutate the global slog default.
 func TestMasterNotionSyncUsecase_WarnBranchLogFields(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -1043,7 +973,6 @@ func TestMasterNotionSyncUsecase_WarnBranchLogFields(t *testing.T) {
 	if !errors.Is(err, ErrNotionSyncParse) {
 		t.Fatalf("expected ErrNotionSyncParse, got %v", err)
 	}
-	// Persistence must be bypassed.
 	if cardgroups.calls != 0 || cards.upsertCalls != 0 || *txCalls != 0 {
 		t.Fatalf("persistence ran: cardgroups=%d upserts=%d tx=%d, want all zero",
 			cardgroups.calls, cards.upsertCalls, *txCalls)
@@ -1062,7 +991,6 @@ func TestMasterNotionSyncUsecase_WarnBranchLogFields(t *testing.T) {
 			"notion sync: all rows failed to parse", buf.String())
 	}
 
-	// parse_error_count: JSON numbers decode as float64 in map[string]any.
 	if v, ok := warnRec["parse_error_count"].(float64); !ok || int(v) != 1 {
 		t.Errorf("parse_error_count = %v (%T), want 1", warnRec["parse_error_count"], warnRec["parse_error_count"])
 	}
@@ -1077,10 +1005,6 @@ func TestMasterNotionSyncUsecase_WarnBranchLogFields(t *testing.T) {
 	}
 }
 
-// TestMasterNotionSyncUsecase_SkippedRowWarnFields pins the structured warn Sync
-// emits per dropped row, keyed on (cardgroupID, position, field, reason). Two
-// invalid rows, not one, so the multiplicity is pinned and not just the first
-// record's shape. Not parallel: injects a logger into the usecase.
 func TestMasterNotionSyncUsecase_SkippedRowWarnFields(t *testing.T) {
 	overLongBack := jpRunes(domain.CardTextMax + 1)
 	fetcher := &stubNotionFetcher{pages: []notion.Page{
@@ -1102,7 +1026,6 @@ func TestMasterNotionSyncUsecase_SkippedRowWarnFields(t *testing.T) {
 		t.Fatalf("Sync: %v", err)
 	}
 
-	// Every warn, not just the first: a collapse of the fan-out must fail here.
 	type skip struct {
 		position int
 		field    string
@@ -1120,7 +1043,6 @@ func TestMasterNotionSyncUsecase_SkippedRowWarnFields(t *testing.T) {
 		if rec["reason"] == nil || rec["reason"] == "" {
 			t.Errorf("reason is empty for record %v, want the constructor error text", rec)
 		}
-		// position: JSON numbers decode as float64 in map[string]any.
 		pos, ok := rec["position"].(float64)
 		if !ok {
 			t.Errorf("position = %v (%T), want a number", rec["position"], rec["position"])
@@ -1128,7 +1050,6 @@ func TestMasterNotionSyncUsecase_SkippedRowWarnFields(t *testing.T) {
 		field, _ := rec["field"].(string)
 		got[skip{int(pos), field}] = true
 	}
-	// Positions 1 and 2 index the full parsed row list before validation and deduplication.
 	want := []skip{{1, "back"}, {2, "back"}}
 	if warnCount != len(want) {
 		t.Fatalf("warn records = %d, want %d (log output:\n%s)", warnCount, len(want), buf.String())
@@ -1140,12 +1061,6 @@ func TestMasterNotionSyncUsecase_SkippedRowWarnFields(t *testing.T) {
 	}
 }
 
-// TestMasterNotionSyncUsecase_DeleteError verifies that a failure in
-// DeleteByMasterCardgroupAndFrontsTx (the prune-stale step) surfaces as
-// ErrNotionSyncPersist with the underlying delete error preserved in the
-// chain. UpsertManyTx runs before the delete, so it must have been called
-// exactly once even though the transaction is rolled back on the delete
-// failure.
 func TestMasterNotionSyncUsecase_DeleteError(t *testing.T) {
 	t.Parallel()
 
@@ -1154,8 +1069,6 @@ func TestMasterNotionSyncUsecase_DeleteError(t *testing.T) {
 		{ID: "page-1", Text: "apple " + uniqueBack(1) + "\n"},
 	}}
 	cardgroups := &mockMasterCardgroupRepo{cg: &domain.MasterCardgroup{ID: "mcg-target"}}
-	// "stale" is present in the cardgroup but absent from the Notion payload, so
-	// frontsToDelete yields ["stale"] and the prune-stale delete runs.
 	cards := &mockMasterCardRepo{existingFronts: []string{"apple", "stale"}, deleteErr: deleteErr}
 	tx, txCalls := dictTxRunner()
 	uc := NewMasterNotionSyncUsecase(fetcher, cardgroups, cards, tx, newTestLogger())
@@ -1173,12 +1086,9 @@ func TestMasterNotionSyncUsecase_DeleteError(t *testing.T) {
 	if !strings.Contains(err.Error(), "delete error") {
 		t.Fatalf("err.Error() = %q, want it to contain \"delete error\"", err.Error())
 	}
-	// The tx was entered, but must have been rolled back on the delete failure.
 	if *txCalls != 1 {
 		t.Fatalf("tx calls = %d, want 1", *txCalls)
 	}
-	// UpsertManyTx runs before DeleteByMasterCardgroupAndFrontsTx; it must have
-	// run exactly once before the delete failed.
 	if cards.upsertCalls != 1 {
 		t.Fatalf("upsert calls = %d, want 1", cards.upsertCalls)
 	}
@@ -1187,11 +1097,6 @@ func TestMasterNotionSyncUsecase_DeleteError(t *testing.T) {
 	}
 }
 
-// TestMasterNotionSyncUsecase_OverCapRejected covers the parsed-row cap gate at
-// the usecase level: a Notion payload that parses to more than
-// cardImportParsedRowCap rows is rejected with ErrNotionSyncInvalidInput before
-// any persistence runs. Mirrors TestCardImportUsecase_PayloadOverCapBadInput on
-// the card-import path.
 func TestMasterNotionSyncUsecase_OverCapRejected(t *testing.T) {
 	t.Parallel()
 
@@ -1216,8 +1121,6 @@ func TestMasterNotionSyncUsecase_OverCapRejected(t *testing.T) {
 	if !errors.Is(err, ErrNotionSyncInvalidInput) {
 		t.Fatalf("err = %v, want ErrNotionSyncInvalidInput (over-cap payload)", err)
 	}
-	// The cap gate runs before EnsureByName and the transaction, so no
-	// persistence may have happened.
 	if cardgroups.calls != 0 {
 		t.Fatalf("EnsureByName calls = %d, want 0 (cap gate precedes persistence)", cardgroups.calls)
 	}
@@ -1230,12 +1133,6 @@ func TestMasterNotionSyncUsecase_OverCapRejected(t *testing.T) {
 	}
 }
 
-// TestMasterNotionSyncUsecase_NoDeletions pins the prune "nothing stale" branch:
-// when the Notion fronts exactly match the cardgroup's existing fronts,
-// frontsToDelete is empty, but DeleteByMasterCardgroupAndFrontsTx is still
-// invoked once with an empty slice. The repository's empty-IN guard treats an
-// empty slice as a no-op, so the destructive path stays harmless while the call
-// itself remains unconditional.
 func TestMasterNotionSyncUsecase_NoDeletions(t *testing.T) {
 	t.Parallel()
 
@@ -1243,7 +1140,6 @@ func TestMasterNotionSyncUsecase_NoDeletions(t *testing.T) {
 		{ID: "page-1", Text: "apple " + uniqueBack(1) + "\nbanana " + uniqueBack(2) + "\n"},
 	}}
 	cardgroups := &mockMasterCardgroupRepo{cg: &domain.MasterCardgroup{ID: "mcg-target"}}
-	// existingFronts == notionFronts, so nothing is stale.
 	cards := &mockMasterCardRepo{
 		existingFronts: []string{"apple", "banana"},
 		upsertResult:   repository.UpsertManyTxResult{Updated: 2},
@@ -1264,7 +1160,6 @@ func TestMasterNotionSyncUsecase_NoDeletions(t *testing.T) {
 	if cards.upsertCalls != 1 {
 		t.Fatalf("upsert calls = %d, want 1", cards.upsertCalls)
 	}
-	// The delete is unconditional even with nothing to prune.
 	if cards.deleteCalls != 1 {
 		t.Fatalf("delete calls = %d, want 1 (delete is called unconditionally)", cards.deleteCalls)
 	}
@@ -1276,11 +1171,7 @@ func TestMasterNotionSyncUsecase_NoDeletions(t *testing.T) {
 	}
 }
 
-// TestMasterNotionSyncUsecase_AllRowsFailDomainValidation pins the whole-payload
-// guard: every row parses at the grammar level but fails domain construction, so
-// the keep-set would be empty and the diff-prune would wipe the master cardgroup.
-// The payload is rejected before the persistence transaction, but the warns are
-// not skipped along with it: they are emitted ahead of the guard's early return.
+// Pruning with an empty keep-set would wipe the master cardgroup.
 func TestMasterNotionSyncUsecase_AllRowsFailDomainValidation(t *testing.T) {
 	t.Parallel()
 
@@ -1312,7 +1203,6 @@ func TestMasterNotionSyncUsecase_AllRowsFailDomainValidation(t *testing.T) {
 	if len(cards.deletedFronts) != 0 {
 		t.Fatalf("deletedFronts = %v, want none (existing master cards must survive)", cards.deletedFronts)
 	}
-	// One per-row warn per skipped row, emitted before the guard's early return.
 	warnCount := 0
 	for _, rec := range decodeJSONRecords(t, buf.Bytes()) {
 		if rec["msg"] == "notion sync: skipping invalid master card row" {
@@ -1324,10 +1214,6 @@ func TestMasterNotionSyncUsecase_AllRowsFailDomainValidation(t *testing.T) {
 	}
 }
 
-// TestMasterNotionSyncUsecase_PartiallyInvalidBatchStillPrunes pins the
-// complement of the guard above: when at least one row survives domain
-// construction, the per-row prune semantics are unchanged — a row dropped by
-// NewMasterCard is absent from the keep-set and its stale card is pruned.
 func TestMasterNotionSyncUsecase_PartiallyInvalidBatchStillPrunes(t *testing.T) {
 	t.Parallel()
 

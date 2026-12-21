@@ -4,12 +4,10 @@ import (
 	"time"
 )
 
-// FSRSPhase mirrors go-fsrs card states without leaking that dependency
-// into the domain package.
+// Mirror go-fsrs card states to keep the domain independent of the library.
 type FSRSPhase int
 
-// Learning and Relearning occur only on legacy rows written before the
-// long-term scheduler switch. Their next swipe absorbs them into Review.
+// Learning and Relearning are retained for compatibility with persisted rows.
 const (
 	FSRSPhaseNew FSRSPhase = iota
 	FSRSPhaseLearning
@@ -17,52 +15,31 @@ const (
 	FSRSPhaseRelearning
 )
 
-// IsValid reports whether the phase is a recognised FSRSPhase constant.
 func (p FSRSPhase) IsValid() bool {
 	return p >= FSRSPhaseNew && p <= FSRSPhaseRelearning
 }
 
-// MinDifficulty and MaxDifficulty bound the FSRS difficulty scale. go-fsrs
-// clamps every difficulty it produces into this closed range, and
-// NewCardDifficulty sits mid-scale, so no difficulty the application persists
-// can fall outside it.
+// go-fsrs clamps every computed difficulty to this range.
 const (
 	MinDifficulty = 1.0
 	MaxDifficulty = 10.0
 )
 
-// MinStability and MaxStability bound the FSRS stability scale, mirroring
-// go-fsrs' sMin and sMax the way MinDifficulty and MaxDifficulty mirror dMin and
-// dMax. constrainStability clamps every stability the scheduler produces into
-// this closed range.
-//
-// MinStability is the load-bearing end. go-fsrs rejects a non-New card whose
-// stability is below it, and FSRSScheduler.Apply turns that rejection into a
-// panic, so a row under this floor is the one persisted value that can fail a
-// routine swipe. MaxStability is hygiene: the library accepts an over-large
-// stability, it simply cannot have produced one.
+// go-fsrs' constrainStability clamps scheduler output to this range.
+// Stability below the minimum for a non-New card makes go-fsrs reject the card and FSRSScheduler.Apply panic.
 const (
 	MinStability = 0.001
 	MaxStability = 36500.0
 )
 
-// IsValidStability reports whether s is a stability the scheduler can produce:
-// finite and within [MinStability, MaxStability]. Both ends matter. Below
-// MinStability, go-fsrs rejects the card and FSRSScheduler.Apply panics, so
-// admitting such a row only defers the failure to the next swipe. The bounds also
-// reject NaN and both infinities.
 func IsValidStability(s float64) bool {
 	return s >= MinStability && s <= MaxStability
 }
 
-// IsValidDifficulty reports whether d sits within [MinDifficulty, MaxDifficulty].
-// NaN and the infinities fail the comparison and are therefore rejected too.
 func IsValidDifficulty(d float64) bool {
 	return d >= MinDifficulty && d <= MaxDifficulty
 }
 
-// FSRSState is an immutable value object. Repository code persists it as a
-// flat column block, but domain consumers treat it as one scheduling state.
 type FSRSState struct {
 	Due           time.Time
 	Stability     float64
@@ -74,18 +51,12 @@ type FSRSState struct {
 	LastReview    time.Time
 }
 
-// NewCardStability and NewCardDifficulty are the placeholder scheduling values a
-// card carries until its first review. The scheduler overwrites both on that
-// first review, so neither ever influences a computed interval: they exist so a
-// never-reviewed card has a displayable, in-range state, and so the first swipe
-// records a non-zero StabilityBefore snapshot (which the statistics known-review
-// gate reads).
+// These placeholders keep new cards displayable and in range, and ensure a non-zero StabilityBefore snapshot for the statistics known-review gate.
 const (
 	NewCardStability  = 2.5
 	NewCardDifficulty = 5.0
 )
 
-// NewFSRSStateForNewCard returns the initial scheduling state for a new card.
 func NewFSRSStateForNewCard(now time.Time) FSRSState {
 	return FSRSState{
 		Due:        now,
