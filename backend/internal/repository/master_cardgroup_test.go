@@ -1,9 +1,6 @@
 package repository_test
 
-// TestMain, testDB, and sqlDBHandle are defined in user_test.go and shared
-// across this package. Master cardgroup tests do NOT need insertAuthUser because
-// master_cardgroups has no owner_id column — the privileged testDB connection
-// bypasses RLS and can insert/query directly.
+// The test connection bypasses RLS, and master_cardgroups has no owner_id.
 
 import (
 	"context"
@@ -22,9 +19,6 @@ import (
 	"backend/internal/repository"
 )
 
-// newMasterCardgroup builds a fully-populated MasterCardgroup ready for Create.
-// All optional pointer fields are set to non-nil values to exercise the full
-// round-trip path. Use newMasterCardgroupMinimal for the nil-field path.
 func newMasterCardgroup(name string) *domain.MasterCardgroup {
 	now := time.Now().UTC()
 	desc := "Test description"
@@ -45,8 +39,6 @@ func newMasterCardgroup(name string) *domain.MasterCardgroup {
 	}
 }
 
-// newMasterCardgroupMinimal builds a MasterCardgroup with the optional Description
-// field cleared. This exercises the NULL round-trip path.
 func newMasterCardgroupMinimal(name string) *domain.MasterCardgroup {
 	now := time.Now().UTC()
 	return &domain.MasterCardgroup{
@@ -61,10 +53,6 @@ func newMasterCardgroupMinimal(name string) *domain.MasterCardgroup {
 		UpdatedAt:        now,
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Create + FindByID round-trip
-// ---------------------------------------------------------------------------
 
 func TestMasterCardgroupRepository_CreateAndFindByID_AllFields(t *testing.T) {
 	t.Parallel()
@@ -113,10 +101,6 @@ func TestMasterCardgroupRepository_CreateAndFindByID_NullOptionalFields(t *testi
 	require.Equal(t, 0, got.SortOrder)
 }
 
-// ---------------------------------------------------------------------------
-// FindByID absent
-// ---------------------------------------------------------------------------
-
 func TestMasterCardgroupRepository_FindByID_NotFound(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -126,10 +110,6 @@ func TestMasterCardgroupRepository_FindByID_NotFound(t *testing.T) {
 	require.True(t, errors.Is(err, repository.ErrNotFound),
 		"want ErrNotFound, got %v", err)
 }
-
-// ---------------------------------------------------------------------------
-// EnsureByName idempotency
-// ---------------------------------------------------------------------------
 
 func TestMasterCardgroupRepository_EnsureByName_Idempotent(t *testing.T) {
 	t.Parallel()
@@ -144,12 +124,9 @@ func TestMasterCardgroupRepository_EnsureByName_Idempotent(t *testing.T) {
 	require.NotEmpty(t, first.ID)
 	require.Equal(t, name, first.Name.String())
 	require.True(t, now.Equal(first.CreatedAt), "first call must use the supplied creation time")
-	// The create branch builds its row in-place, so the only source of
-	// updated_at is the RETURNING clause; dropping it leaves the zero time here.
 	require.False(t, first.UpdatedAt.IsZero(),
 		"EnsureByName must return the database-assigned updated_at")
 
-	// Call again with the SAME name — must return same ID, no duplicate row.
 	second, err := repo.EnsureByName(ctx, name, now.Add(time.Hour))
 	require.NoError(t, err)
 	require.Equal(t, first.ID, second.ID, "second call must return the same ID")
@@ -158,7 +135,6 @@ func TestMasterCardgroupRepository_EnsureByName_Idempotent(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, now.Equal(stored.CreatedAt), "the stored creation time must remain unchanged")
 
-	// Verify default values on create.
 	require.Equal(t, 1, first.Version)
 	require.Equal(t, domain.MasterStatusDraft, first.Status)
 	require.False(t, first.IsDefaultStarter)
@@ -183,13 +159,7 @@ func TestMasterCardgroupRepository_EnsureByName_DifferentNames_DifferentIDs(t *t
 	require.NotEqual(t, a.ID, b.ID, "different names must yield different IDs")
 }
 
-// TestMasterCardgroupRepository_EnsureByName_InvalidName proves EnsureByName
-// routes its name through domain.ParseCardgroupName before touching the
-// database, so the domain grapheme cap bounds the stored name rather than the
-// far wider master_cardgroups_name_length CHECK (1..2000 code points). A blank
-// name previously died on that CHECK's lower bound as an unclassified
-// constraint violation; a 101-code-point over-cap name sat inside the CHECK and
-// was persisted silently. Both now surface the typed domain sentinel instead.
+// The database allows up to 2,000 code points, beyond the domain grapheme limit.
 func TestMasterCardgroupRepository_EnsureByName_InvalidName(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -224,10 +194,6 @@ func TestMasterCardgroupRepository_EnsureByName_InvalidName(t *testing.T) {
 	}
 }
 
-// TestMasterCardgroupRepository_EnsureByName_TrimsName pins that the parsed
-// (trimmed) name is what the lookup and the insert both key on, so a
-// whitespace-padded name resolves to the same row as its trimmed form instead of
-// creating a second one.
 func TestMasterCardgroupRepository_EnsureByName_TrimsName(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -274,10 +240,6 @@ func TestMasterCardgroupRepository_EnsureByName_Race(t *testing.T) {
 		"concurrent EnsureByName must produce exactly one row")
 }
 
-// ---------------------------------------------------------------------------
-// Update patch
-// ---------------------------------------------------------------------------
-
 func TestMasterCardgroupRepository_Update_PartialPatch(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -292,17 +254,14 @@ func TestMasterCardgroupRepository_Update_PartialPatch(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Changed fields.
 	require.Equal(t, 5, got.SortOrder)
 
-	// Unchanged fields should be preserved.
 	require.Equal(t, m.Name.String(), got.Name.String())
 	require.Equal(t, m.Version, got.Version)
 	require.Equal(t, m.Status, got.Status)
 	require.Nil(t, got.Description.Ptr())
 	require.False(t, got.IsDefaultStarter)
 
-	// Verify the returned row is from DB (re-fetched state).
 	refetched, err := repo.FindByID(ctx, m.ID)
 	require.NoError(t, err)
 	require.Equal(t, got.Status, refetched.Status)
@@ -370,10 +329,6 @@ func TestMasterCardgroupRepository_Update_NotFound(t *testing.T) {
 		"want ErrNotFound for non-existent id, got %v", err)
 }
 
-// ---------------------------------------------------------------------------
-// Delete
-// ---------------------------------------------------------------------------
-
 func TestMasterCardgroupRepository_Delete_Success(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -399,16 +354,11 @@ func TestMasterCardgroupRepository_Delete_NotFound(t *testing.T) {
 		"want ErrNotFound for non-existent id, got %v", err)
 }
 
-// ---------------------------------------------------------------------------
-// ListPublishedDefaultStartersTx filter + ordering
-// ---------------------------------------------------------------------------
-
 func TestMasterCardgroupRepository_ListPublishedDefaultStartersTx_FilterAndOrder(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := repository.NewMasterCardgroupRepository(testDB.GORM)
 
-	// (a) published + starter + 1 card, sort_order=2
 	mA := newMasterCardgroupMinimal("Starter A " + uuid.NewString())
 	mA.Status = domain.MasterStatusPublished
 	mA.IsDefaultStarter = true
@@ -416,7 +366,6 @@ func TestMasterCardgroupRepository_ListPublishedDefaultStartersTx_FilterAndOrder
 	require.NoError(t, repo.Create(ctx, mA))
 	insertMasterCards(t, ctx, mA.ID, 1)
 
-	// (b) published + starter + 1 card, sort_order=1
 	mB := newMasterCardgroupMinimal("Starter B " + uuid.NewString())
 	mB.Status = domain.MasterStatusPublished
 	mB.IsDefaultStarter = true
@@ -424,23 +373,19 @@ func TestMasterCardgroupRepository_ListPublishedDefaultStartersTx_FilterAndOrder
 	require.NoError(t, repo.Create(ctx, mB))
 	insertMasterCards(t, ctx, mB.ID, 1)
 
-	// (c) published + NOT starter
 	mC := newMasterCardgroupMinimal("Not Starter " + uuid.NewString())
 	mC.Status = domain.MasterStatusPublished
 	mC.IsDefaultStarter = false
 	require.NoError(t, repo.Create(ctx, mC))
 	insertMasterCards(t, ctx, mC.ID, 1)
 
-	// (d) draft + starter
 	mD := newMasterCardgroupMinimal("Draft Starter " + uuid.NewString())
 	mD.Status = domain.MasterStatusDraft
 	mD.IsDefaultStarter = true
 	require.NoError(t, repo.Create(ctx, mD))
 	insertMasterCards(t, ctx, mD.ID, 1)
 
-	// (e) published + starter but ZERO cards. Seeding a learner with an empty
-	// deck is worse than seeding them with nothing, so the catalog-visibility
-	// predicate excludes it here exactly as it does in the catalog listing.
+	// Giving a learner an empty deck is worse than giving them no deck.
 	mE := newMasterCardgroupMinimal("Empty Starter " + uuid.NewString())
 	mE.Status = domain.MasterStatusPublished
 	mE.IsDefaultStarter = true
@@ -450,10 +395,8 @@ func TestMasterCardgroupRepository_ListPublishedDefaultStartersTx_FilterAndOrder
 	all, err := repo.ListPublishedDefaultStartersTx(ctx, repository.NewTxForTest(testDB.GORM))
 	require.NoError(t, err)
 
-	// Filter down to only the rows we created in this test.
 	ours := filterMasterCardgroupsByIDs(all, []string{mA.ID, mB.ID, mC.ID, mD.ID, mE.ID})
 
-	// Only (a) and (b) should be in the result.
 	require.Len(t, ours, 2, "only published+starter rows holding at least one card should be returned")
 
 	ids := make([]string, len(ours))
@@ -466,12 +409,9 @@ func TestMasterCardgroupRepository_ListPublishedDefaultStartersTx_FilterAndOrder
 	assert.NotContains(t, ids, mD.ID, "draft+starter (d) must NOT be in list")
 	assert.NotContains(t, ids, mE.ID, "published+starter with zero cards (e) must NOT be in list")
 
-	// Ordering: sort_order ASC — (b) sort_order=1 must come before (a) sort_order=2.
 	require.Equal(t, mB.ID, ours[0].ID, "lower sort_order (b) must come first")
 	require.Equal(t, mA.ID, ours[1].ID, "higher sort_order (a) must come second")
 
-	// Self-healing: adding a card to (e) makes it a valid starter again with no
-	// admin action, and it lands last by sort_order.
 	insertMasterCards(t, ctx, mE.ID, 1)
 	all, err = repo.ListPublishedDefaultStartersTx(ctx, repository.NewTxForTest(testDB.GORM))
 	require.NoError(t, err)
@@ -480,7 +420,6 @@ func TestMasterCardgroupRepository_ListPublishedDefaultStartersTx_FilterAndOrder
 		"restoring a card returns the starter to the seed set (self-healing)")
 }
 
-// masterCardgroupIDs extracts the ids from a slice of master cardgroups.
 func masterCardgroupIDs(rows []*domain.MasterCardgroup) []string {
 	out := make([]string, len(rows))
 	for i, row := range rows {
@@ -489,9 +428,7 @@ func masterCardgroupIDs(rows []*domain.MasterCardgroup) []string {
 	return out
 }
 
-// filterMasterCardgroupsByIDs returns only the rows whose IDs appear in wantIDs,
-// preserving the original order. This isolates parallel-test cross-pollution
-// from the shared testcontainers DB.
+// Parallel tests can leave unrelated rows in the shared database.
 func filterMasterCardgroupsByIDs(rows []*domain.MasterCardgroup, wantIDs []string) []*domain.MasterCardgroup {
 	set := make(map[string]struct{}, len(wantIDs))
 	for _, id := range wantIDs {

@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Constraint names from pg_constraint in the migrated public schema.
+// Constraint names come from pg_constraint in the migrated public schema.
 const (
 	cardgroupsOwnerFK = "cardgroups_owner_id_fkey"
 	cardgroupsPK      = "cardgroups_pkey"
@@ -32,8 +32,6 @@ const (
 	userRolesUserFK = "user_roles_user_id_fkey"
 )
 
-// Each list contains only constraints on the classifier's own table, plus
-// the unique front index where applicable.
 var (
 	cardgroupsConstraints      = []string{cardgroupsOwnerFK, cardgroupsPK}
 	cardsConstraints           = []string{cardsCardgroupFK, cardsPK, cardsFrontIndex}
@@ -45,7 +43,7 @@ var (
 
 type acceptedViolation struct {
 	code       string
-	constraint string // Empty means any constraint name.
+	constraint string
 	want       error
 }
 

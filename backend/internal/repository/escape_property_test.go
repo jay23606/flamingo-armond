@@ -8,9 +8,7 @@ import (
 	"pgregory.net/rapid"
 )
 
-// likeMatch is a reference model of Postgres `s LIKE p` with the default
-// ESCAPE '\': % matches any run of characters, _ exactly one, and \x matches x
-// literally. It works on runes, as Postgres does for a UTF-8 database.
+// PostgreSQL LIKE matches individual Unicode characters in UTF-8 databases.
 func likeMatch(s, p string) bool {
 	sr, pr := []rune(s), []rune(p)
 	memo := map[[2]int]bool{}
@@ -39,12 +37,6 @@ func likeMatch(s, p string) bool {
 	return match(0, 0)
 }
 
-// TestEscapeLikePattern_Property_MatchesLiteralSubstring: for any needle and
-// haystack over an alphabet dense in LIKE meta-characters, the pattern
-// "%" + escapeLikePattern(needle) + "%" matches exactly when the haystack
-// contains the needle as a literal substring. A third of the draws replace
-// the needle's % and _ with 'a' in the haystack, so it matches only if a
-// meta-character is left unescaped.
 func TestEscapeLikePattern_Property_MatchesLiteralSubstring(t *testing.T) {
 	t.Parallel()
 	wildcardsAsLetters := strings.NewReplacer("_", "a", "%", "a")

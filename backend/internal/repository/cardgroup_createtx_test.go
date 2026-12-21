@@ -1,8 +1,5 @@
 package repository_test
 
-// TestMain, testDB, insertAuthUser, and the newCardgroup helper are defined in
-// sibling files (user_test.go, cardgroup_test.go) and shared across this package.
-
 import (
 	"context"
 	"testing"
@@ -15,9 +12,6 @@ import (
 	"backend/internal/repository"
 )
 
-// TestCardgroupRepository_CreateTx verifies the transaction-scoped insert path:
-// a cardgroup created via CreateTx inside an explicit transaction lands with the
-// supplied owner_id and name and is then readable through the non-tx FindByID.
 func TestCardgroupRepository_CreateTx(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -42,7 +36,6 @@ func TestCardgroupRepository_CreateTx(t *testing.T) {
 }
 
 // A deleted owner's JWT can still authenticate after the public.users row is gone.
-// CreateTx must classify the resulting foreign key violation as ErrCardgroupOwnerNotFound.
 func TestCardgroupRepository_CreateTx_DeletedOwner_ReturnsOwnerNotFound(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -56,16 +49,10 @@ func TestCardgroupRepository_CreateTx_DeletedOwner_ReturnsOwnerNotFound(t *testi
 		return repo.CreateTx(ctx, repository.NewTxForTest(tx), newCardgroup(ownerID, "Imported deck for a deleted account"))
 	})
 	require.ErrorIs(t, err, repository.ErrCardgroupOwnerNotFound)
-	// Standalone sentinel: a missing owner must not read as a missing cardgroup,
-	// or the import path would collapse it into the not-found outcome reserved
-	// for an unpublished master.
+	// Import reserves the not-found outcome for unpublished masters.
 	require.NotErrorIs(t, err, repository.ErrNotFound)
 }
 
-// TestCardgroupRepository_CreateTx_RollsBackOnError proves the insert
-// participates in the caller's transaction: when the transaction function
-// returns an error after the CreateTx insert, the row is rolled back and no
-// cardgroup is left behind.
 func TestCardgroupRepository_CreateTx_RollsBackOnError(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -79,7 +66,6 @@ func TestCardgroupRepository_CreateTx_RollsBackOnError(t *testing.T) {
 		if err := repo.CreateTx(ctx, repository.NewTxForTest(tx), cg); err != nil {
 			return err
 		}
-		// Force a rollback after the insert.
 		return wantErr
 	})
 	require.ErrorIs(t, err, wantErr)
