@@ -5,12 +5,9 @@ import (
 	"log/slog"
 )
 
-// ContextLookup retrieves a string value from a context.
-// Using a function rather than importing middleware directly avoids an import cycle.
+// A lookup function avoids an import cycle with middleware.
 type ContextLookup func(context.Context) string
 
-// ContextHandler is an slog.Handler that enriches every log record with
-// values extracted from the record's context via a ContextLookup function.
 type ContextHandler struct {
 	inner  slog.Handler
 	lookup ContextLookup

@@ -14,15 +14,12 @@ import (
 	"backend/internal/repository"
 )
 
-// Handler holds dependencies for the /internal/ping endpoint.
 type Handler struct {
 	repo  repository.PingRecordRepository
 	token string
 }
 
-// New builds a Handler. The panic on empty token is a programmer-error guard
-// (defense in depth); production startup is gated earlier by the PING_TOKEN
-// fail-fast in run().
+// The empty-token guard provides defense in depth alongside startup validation.
 func New(repo repository.PingRecordRepository, token string) *Handler {
 	if token == "" {
 		panic("ping.New: token must not be empty")
@@ -30,18 +27,11 @@ func New(repo repository.PingRecordRepository, token string) *Handler {
 	return &Handler{repo: repo, token: token}
 }
 
-// internalError logs the given message and returns a sanitized 500 response.
 func internalError(c *echo.Context, msg string, err error) error {
 	slog.ErrorContext(c.Request().Context(), msg, "err", err)
 	return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal server error"})
 }
 
-// Handle is the echo.HandlerFunc for POST /internal/ping.
-// Behavior:
-//   - 401 + {"error":"unauthorized"} on missing/invalid bearer token (constant-time compare).
-//   - On insert: 200 {"action":"created","count":1}.
-//   - On update: 200 {"action":"updated","count":1}.
-//   - On any repo error: 500 + {"error":"internal server error"}.
 func (h *Handler) Handle(c *echo.Context) error {
 	tokenBytes := []byte(h.token)
 	authHeader := c.Request().Header.Get("Authorization")
@@ -65,8 +55,6 @@ func (h *Handler) Handle(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"action": action, "count": 1})
 }
 
-// RateLimiter returns the per-IP rate limiter middleware configured for this endpoint.
-// Config: Rate=1 req/s, Burst=5, ExpiresIn=3m, key=c.RealIP().
 func (h *Handler) RateLimiter() echo.MiddlewareFunc {
 	return middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
 		Store: middleware.NewRateLimiterMemoryStoreWithConfig(

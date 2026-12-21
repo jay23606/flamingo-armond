@@ -8,12 +8,7 @@ import (
 	"backend/internal/database"
 )
 
-// TestNewCardRatioCheckDownUpRoundtrip pins the tightened
-// user_preferences_new_card_ratio_check against a real Postgres and proves the
-// down migration restores the looser three-clause form.
-//
-// t.Parallel() is intentionally absent: the test runs a global migration
-// down/up that would race other tests in the package.
+// Parallel execution would race other tests because migrations change global suite state.
 func TestNewCardRatioCheckDownUpRoundtrip(t *testing.T) {
 	const (
 		beforeTightenCheck uint = 20260727000000
@@ -31,17 +26,13 @@ func TestNewCardRatioCheckDownUpRoundtrip(t *testing.T) {
 
 	sqlDB := sqlDBForTest(t, db)
 
-	// Tightened constraint in force.
 	requireRatioAccepted(t, ctx, sqlDB, 4, 5)
 	requireRatioAccepted(t, ctx, sqlDB, 3, 10)
-	requireRatioRejected(t, ctx, sqlDB, 1, 3)   // 3 does not divide the 20-card session
-	requireRatioRejected(t, ctx, sqlDB, 1, 21)  // reduced denominator above the cap
-	requireRatioRejected(t, ctx, sqlDB, 19, 20) // new share above 4/5
-	requireRatioRejected(t, ctx, sqlDB, 20, 21) // admitted by the previous loose CHECK
-	// SQL does not guarantee AND short-circuits, so a zero denominator may be
-	// rejected by `num < den` (23514) or by evaluating `20 % 0` (22012). Only the
-	// rejection is pinned; asserting one SQLSTATE would pin an evaluation order
-	// the planner is free to change.
+	requireRatioRejected(t, ctx, sqlDB, 1, 3)
+	requireRatioRejected(t, ctx, sqlDB, 1, 21)
+	requireRatioRejected(t, ctx, sqlDB, 19, 20)
+	requireRatioRejected(t, ctx, sqlDB, 20, 21)
+	// SQL does not guarantee AND short-circuiting, so asserting one SQLSTATE would depend on planner evaluation order.
 	requireRatioRejected(t, ctx, sqlDB, 1, 0)
 
 	m, err := database.NewMigrateInstanceForTest(testDSN)
@@ -54,7 +45,6 @@ func TestNewCardRatioCheckDownUpRoundtrip(t *testing.T) {
 		}
 	}()
 
-	// Restore the looser CHECK.
 	if err := m.Migrate(beforeTightenCheck); err != nil {
 		t.Fatalf("migrate to version %d: %v", beforeTightenCheck, err)
 	}
@@ -71,9 +61,7 @@ func TestNewCardRatioCheckDownUpRoundtrip(t *testing.T) {
 	requireRatioAccepted(t, ctx, sqlDB, 4, 5)
 }
 
-// insertRatioPref inserts a user_preferences row carrying num/den for a fresh
-// user and returns the error the INSERT produced (nil on success). A new user
-// per call keeps the PK-keyed 1:1 table free of ON CONFLICT interference.
+// A new user per call avoids ON CONFLICT interference in the PK-keyed 1:1 table.
 func insertRatioPref(t *testing.T, ctx context.Context, sqlDB *sql.DB, num, den int) error {
 	t.Helper()
 	userID := insertRLSAuthUser(t, ctx, sqlDB)

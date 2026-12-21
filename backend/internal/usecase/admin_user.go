@@ -16,8 +16,6 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// AdminEditUserInput captures the atomic admin edit shape. DisplayName and
-// Bio are patch fields; RoleIDs is the final declarative role set.
 type AdminEditUserInput struct {
 	DisplayName     *string
 	Bio             *string
@@ -25,9 +23,6 @@ type AdminEditUserInput struct {
 	ExpectedVersion int64
 }
 
-// AdminEditUserOutcome is the result of adminUserUsecase.EditUser. Exactly one
-// of User, Validation, CannotRevokeOwnAdmin, or ConcurrentUpdate is active on
-// a nil-error return.
 type AdminEditUserOutcome struct {
 	User                 *domain.User
 	Validation           *InputValidationInfo
@@ -35,7 +30,6 @@ type AdminEditUserOutcome struct {
 	ConcurrentUpdate     bool
 }
 
-// AdminUserUsecase is the admin-only user management surface.
 type AdminUserUsecase interface {
 	List(
 		ctx context.Context,
@@ -44,15 +38,10 @@ type AdminUserUsecase interface {
 	) (*Connection[*domain.User], error)
 	Get(ctx context.Context, id string) (*domain.User, error)
 	EditUser(ctx context.Context, id string, input AdminEditUserInput) (AdminEditUserOutcome, error)
-	// DeleteUser permanently deletes the user identified by id and all associated
-	// data. Returns a forbidden error when the caller targets their own id or the
-	// target is the last admin, and a validation error when the user is not found.
 	DeleteUser(ctx context.Context, id string) error
 }
 
-// adminUserRepository is the subset of repository.UserRepository the
-// AdminUser usecase consumes. Declaring a narrow interface keeps the
-// usecase test scaffolding small.
+// A narrow interface keeps test scaffolding small.
 type adminUserRepository interface {
 	FindByID(ctx context.Context, id string) (*domain.User, error)
 	UpdateTxVersioned(ctx context.Context, tx repository.Tx, id string, patch repository.UserUpdate, expectedVersion int64) error
@@ -63,43 +52,22 @@ type adminUserRepository interface {
 		search *string,
 	) ([]*domain.User, error)
 	CountMatching(ctx context.Context, search *string) (int64, error)
-	// DeleteAuthUserTx deletes the target's auth.users row inside the caller's
-	// transaction, cascading to all associated data. See
-	// repository.UserRepository.DeleteAuthUserTx for details.
 	DeleteAuthUserTx(ctx context.Context, tx repository.Tx, id string) error
 }
 
-// adminRoleRepository is the subset of repository.RoleRepository used by the
-// EditUser self-demotion guard. The lookup is tx-scoped and row-locking (FOR
-// UPDATE) so role names are read without risk of a concurrent rename/delete
-// between the guard check and the role-set write.
+// FOR UPDATE prevents role renames or deletions between the guard check and the role write.
 type adminRoleRepository interface {
 	FindByIDsTx(ctx context.Context, tx repository.Tx, ids []string) (map[string]*domain.Role, error)
 }
 
-// adminUserRoleRepository is the subset of repository.UserRoleRepository used
-// by the AdminUser usecase: atomic membership replacement (EditUser) and the
-// last-admin / target-is-admin checks (EditUser's demote-other branch and
-// DeleteUser). It supplies the lock, membership read, and count used by
-// guardAdminRemovalTx.
 type adminUserRoleRepository interface {
 	SetUserRolesTx(ctx context.Context, tx repository.Tx, userID string, roleIDs []string) error
-	// HasRoleTx reports whether the user holds the named role, read inside the
-	// caller's transaction. Used to decide whether the last-admin guard applies
-	// to the target; it must be read under AcquireAdminRoleLockTx so a
-	// concurrent promotion cannot make the answer stale before the mutation.
+	// Without the admin lock, a concurrent promotion could invalidate the membership check.
 	HasRoleTx(ctx context.Context, tx repository.Tx, userID string, roleName domain.RoleName) (bool, error)
-	// AcquireAdminRoleLockTx serializes admin-count-changing mutations; see
-	// repository.UserRoleRepository for the race it closes.
 	AcquireAdminRoleLockTx(ctx context.Context, tx repository.Tx) error
-	// CountAdminsTx returns the number of users holding the admin role, read
-	// inside the caller's transaction under the lock above.
 	CountAdminsTx(ctx context.Context, tx repository.Tx) (int64, error)
 }
 
-// adminUserUsecase wires the admin gate, the user repository, the role
-// repository, the user-role repository, and the transaction runner that scopes
-// the atomic profile+roles write inside EditUser.
 type adminUserUsecase struct {
 	users     adminUserRepository
 	roles     adminRoleRepository
@@ -108,7 +76,6 @@ type adminUserUsecase struct {
 	adminGate *AdminGate
 }
 
-// NewAdminUser accepts the repository operations needed for managing users and their roles.
 func NewAdminUser(
 	tx repository.TxRunner,
 	users adminUserRepository,
@@ -122,12 +89,6 @@ func NewAdminUser(
 	return &adminUserUsecase{tx: tx, users: users, roles: roles, userRoles: userRoles, adminGate: adminGate}
 }
 
-// List paginates the users table with forward-only Relay-style cursors
-// (first, after). Default page size is maxPageSize (100); the same value is
-// the absolute cap.
-//
-// An `after` without a positive `first` is rejected with BAD_USER_INPUT before
-// the repository is touched (see validateRelayArgs).
 func (u *adminUserUsecase) List(
 	ctx context.Context,
 	first *int,
@@ -142,16 +103,11 @@ func (u *adminUserUsecase) List(
 		return nil, err
 	}
 
-	// Decode the opaque inbound cursor to a raw user id before the repository's
-	// id-based hydration. A malformed v1 cursor is BAD_USER_INPUT; the repository
-	// looks up the cursor row by raw id, so it must never receive the v1 envelope.
 	afterCur, afterPresent, err := decodeCursorOrBadInput(after, "after")
 	if err != nil {
 		return nil, err
 	}
-	// The admin-users listing orders by the immutable created_at, so its cursors
-	// stay on the v1 envelope and only the raw id is consumed here; a cursor
-	// carrying ordering metadata cannot have come from this connection.
+	// Ordering by immutable created_at means this connection never issues cursors with ordering metadata.
 	if err := rejectOrderedCursor(afterCur, "after"); err != nil {
 		return nil, err
 	}
@@ -181,8 +137,6 @@ func (u *adminUserUsecase) List(
 	})
 }
 
-// Get returns a single user by id. Missing rows resolve to (nil, nil) so the
-// resolver renders the GraphQL field as null without erroring.
 func (u *adminUserUsecase) Get(ctx context.Context, id string) (*domain.User, error) {
 	if _, err := u.adminGate.Require(ctx, "usecase: admin user: check admin"); err != nil {
 		return nil, err
@@ -197,28 +151,8 @@ func (u *adminUserUsecase) Get(ctx context.Context, id string) (*domain.User, er
 	return user, nil
 }
 
-// EditUser atomically patches profile fields and replaces the user's role set.
-// Validation failures surface as outcome data; when the caller is editing
-// their own row and the submitted final role set drops the admin role,
-// outcome.CannotRevokeOwnAdmin is set instead. The transaction covers both
-// the profile update and role replacement; the returned user is refetched
-// after the transaction commits so role loaders see the final state.
-//
-// checkRoleChangeTx first takes the admin lock and re-checks the caller on
-// every edit. It compares UUID values to identify self-edits.
-//
-// The role-set guards run at the front of the transaction and read role names
-// with a FOR UPDATE lock (FindByIDsTx), so the role-name read is atomic with
-// the role-set write. This closes the TOCTOU window where a concurrent admin
-// could rename or delete the admin role between the guard read and the role-set
-// replacement. Two guards branch off the same "the submitted set drops admin"
-// condition: editing your own row yields outcome.CannotRevokeOwnAdmin, while
-// demoting somebody else calls guardAdminRemovalTx to lock before reading
-// membership and counting admins. This serializes the edit with concurrent
-// promotions and demotions that could otherwise leave the system without an admin.
-//
-// Only after all guards pass does applyUserEditTx update the profile and
-// replace the roles. A blocked outcome leaves both unchanged.
+// Refetch after commit so role loaders see the final state.
+// The admin lock prevents concurrent role changes from leaving the system without an admin.
 func (u *adminUserUsecase) EditUser(ctx context.Context, id string, input AdminEditUserInput) (AdminEditUserOutcome, error) {
 	callerID, err := u.adminGate.Require(ctx, "usecase: admin user: check admin")
 	if err != nil {
@@ -275,8 +209,6 @@ func (u *adminUserUsecase) EditUser(ctx context.Context, id string, input AdminE
 	return AdminEditUserOutcome{User: user}, nil
 }
 
-// checkRoleChangeTx runs every guard that may block the edit. It performs no write.
-// A non-nil blocked outcome means the edit must stop without writing.
 func (u *adminUserUsecase) checkRoleChangeTx(ctx context.Context, tx repository.Tx, callerID, targetID string, roleIDs []string) (blocked *AdminEditUserOutcome, err error) {
 	if err := requireAdminCallerTx(ctx, tx, u.userRoles, callerID, "usecase: admin user edit"); err != nil {
 		return nil, err
@@ -290,7 +222,6 @@ func (u *adminUserUsecase) checkRoleChangeTx(ctx context.Context, tx repository.
 		resolved = domain.NewRoleSet(slices.Collect(maps.Values(roles))...)
 	}
 
-	// For other users, SetUserRolesTx rejects unknown roles after target ID validation.
 	switch domain.EvaluateRoleChange(sameUserID(callerID, targetID), len(roleIDs), resolved) {
 	case domain.RoleChangeUnknownRole:
 		return &AdminEditUserOutcome{Validation: NewInputValidationInfo("roleIds", "role not found")}, nil
@@ -309,7 +240,6 @@ func (u *adminUserUsecase) checkRoleChangeTx(ctx context.Context, tx repository.
 	return nil, nil
 }
 
-// applyUserEditTx performs the writes. Any error rolls the transaction back.
 func (u *adminUserUsecase) applyUserEditTx(ctx context.Context, tx repository.Tx, targetID string, patch repository.UserUpdate, expectedVersion int64, roleIDs []string) error {
 	if err := u.users.UpdateTxVersioned(ctx, tx, targetID, patch, expectedVersion); err != nil {
 		return wrapInfraErr(err, "usecase: admin user edit: update profile")
@@ -320,25 +250,9 @@ func (u *adminUserUsecase) applyUserEditTx(ctx context.Context, tx repository.Tx
 	return nil
 }
 
-// DeleteUser permanently deletes the user identified by id and all associated
-// data. The delete cascades through public.users and every child row via the
-// schema's ON DELETE CASCADE foreign keys; no application-level multi-step
-// delete is needed.
-//
-// Guard order:
-//  1. Admin gate: non-admin / unauthenticated callers are rejected.
-//  2. Self-deletion block: an admin cannot delete their own account from the
-//     admin surface (they must use DeleteMyAccount), preventing an accidental
-//     lockout; the comparison is on the uuid value, not its spelling.
-//  3. Take the admin lock and recheck the caller in the transaction.
-//  4. Last-admin guard: when the target holds the admin role and is the only
-//     admin, the deletion is refused so the system is never left without an
-//     admin. The membership read, the count and the delete share one
-//     transaction that holds the admin-role advisory lock from before the
-//     membership read, so neither a concurrent admin removal nor a concurrent
-//     promotion of the target can slip between the checks and the delete.
-//
-// A missing target maps to a validation error on "id" (BAD_USER_INPUT).
+// ON DELETE CASCADE makes separate child deletions unnecessary.
+// Blocking self-deletion prevents accidental lockout.
+// The admin lock prevents promotions or removals between the membership check and deletion.
 func (u *adminUserUsecase) DeleteUser(ctx context.Context, id string) error {
 	callerID, err := u.adminGate.Require(ctx, "usecase: admin user: check admin")
 	if err != nil {
@@ -376,32 +290,25 @@ func (u *adminUserUsecase) DeleteUser(ctx context.Context, id string) error {
 	})
 }
 
-// sameUserID reports whether a and b name the same user row. Postgres compares
-// uuid values, so both are keyed by canonicalUUIDKey (every uuid_in spelling, plus
-// urn:uuid:, which only over-matches); other ids fall back to exact equality.
+// Postgres compares UUID values even when their spellings differ.
 func sameUserID(a, b string) bool {
 	return canonicalUUIDKey(a) == canonicalUUIDKey(b)
 }
 
-// canonicalUUIDKey returns the canonical lower-case form of s when Postgres
-// (parsePgUUID) or google/uuid Validate accepts it, and s unchanged otherwise.
 func canonicalUUIDKey(s string) string {
-	// Not uuid.Parse alone: it rejects Postgres-only spellings (39-char, braced
-	// hyphen-less) that still select the same row.
+	// uuid.Parse rejects some Postgres spellings, including braced UUIDs without hyphens.
 	if u, ok := parsePgUUID(s); ok {
 		return u.String()
 	}
-	// Not dropping the uuid.Parse fallback: the repository accepts only canonical
-	// ids, so a urn:uuid: spelling would appear missing and escape the duplicate check.
-	// Not uuid.Parse unguarded: its 38-char case never checks the braces.
+	// Without the fallback, urn:uuid: aliases could evade duplicate detection.
+	// uuid.Parse skips brace checks for 38-character inputs.
 	if u, err := uuid.Parse(s); err == nil && uuid.Validate(s) == nil {
 		return u.String()
 	}
 	return s
 }
 
-// parsePgUUID mirrors Postgres uuid_in: an optional matched {} pair around 32 hex
-// digits, with one optional '-' after each group of 4 digits except the last.
+// Postgres uuid_in allows matching braces and optional hyphens between four-digit groups.
 func parsePgUUID(s string) (uuid.UUID, bool) {
 	src, braced := strings.CutPrefix(s, "{")
 	if braced {
@@ -434,11 +341,7 @@ func mapAdminEditMutationError(err error) (*InputValidationInfo, error) {
 	})
 }
 
-// maxAdminEditRoleIDs caps the number of role ids accepted by a single
-// adminEditUser call. The cap is a defensive bound mirroring the bulk-path
-// convention (maxBulkDelete = 100): an unbounded slice would allocate O(n) maps
-// and issue a WHERE id IN (… n …) query inside a FOR UPDATE transaction. The
-// real role universe is tiny, so 100 is generous headroom.
+// Unbounded role lists would inflate maps and the IN clause inside a FOR UPDATE transaction.
 const maxAdminEditRoleIDs = 100
 
 func normalizeAdminEditRoleIDs(roleIDs []string) ([]string, *InputValidationInfo) {

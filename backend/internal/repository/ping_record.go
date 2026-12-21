@@ -10,11 +10,7 @@ import (
 
 const keepAlivePingRecordID = "00000000-0000-0000-0000-000000000001"
 
-// PingRecordRepository maintains the keep-alive row in public.ping_records.
-// Its created_at column records the time of the last ping.
 type PingRecordRepository interface {
-	// Touch upserts the single keep-alive row in one statement and reports
-	// whether it was inserted (true) or updated (false). Every call writes.
 	Touch(ctx context.Context) (inserted bool, err error)
 }
 

@@ -8,11 +8,7 @@ import (
 	"backend/internal/domain"
 )
 
-// TestCardTextMatchKey_AgreesWithPostgresFold pins the CardText.MatchKey
-// precondition relied on by Notion sync dedupe and prune and by
-// CountMatchingFrontsFold. The database LC_CTYPE must be a Unicode-aware
-// UTF-8 locale. Under C or POSIX, cases that rely on non-ASCII lowercasing
-// would fail.
+// Non-ASCII lowercasing requires a Unicode-aware UTF-8 locale for LC_CTYPE.
 func TestCardTextMatchKey_AgreesWithPostgresFold(t *testing.T) {
 	var ctype string
 	require.NoError(t, testDB.GORM.Raw("SELECT datctype FROM pg_database WHERE datname = current_database()").Scan(&ctype).Error)

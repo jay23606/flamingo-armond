@@ -8,14 +8,12 @@ import (
 	"github.com/rotisserie/eris"
 )
 
-// Config holds the required configuration for JWT verification.
 type Config struct {
 	JWKSURL  string
 	Audience string
 	Issuer   string
 }
 
-// Validate returns a non-nil error if any required Config field is empty.
 func (c Config) Validate() error {
 	if c.JWKSURL == "" {
 		return eris.New("auth: SUPABASE_JWKS_URL is required")
@@ -41,11 +39,8 @@ func ConfigFromEnv() (Config, error) {
 	return cfg, nil
 }
 
-// NewJWKSKeyfunc initializes a keyfunc that fetches JWKS from cfg.JWKSURL and
-// refreshes in the background. The refresh goroutine stops when ctx is canceled.
 func NewJWKSKeyfunc(ctx context.Context, cfg Config) (keyfunc.Keyfunc, error) {
-	// The zero-value Override has NoErrorReturnFirstHTTPReq=true, which silently
-	// swallows initial fetch failure. Override to false so a bad URL surfaces at boot.
+	// The default suppresses initial fetch failures, so override it to surface bad URLs at boot.
 	kf, err := keyfunc.NewDefaultOverrideCtx(ctx, []string{cfg.JWKSURL}, keyfunc.Override{
 		NoErrorReturnFirstHTTPReq: new(bool),
 	})

@@ -38,11 +38,7 @@ func BadUserInput(field, message string) *gqlerror.Error {
 	}
 }
 
-// Internal logs err at ERROR level and returns a generic INTERNAL gqlerror. The
-// optional attrs are attached to the log line only — the wire response is always
-// the same {code: INTERNAL, message: "internal server error"} shape. Use attrs
-// to attach triage-relevant context (e.g. entity IDs) that must not leak to the
-// client but helps operators distinguish a known race from a real regression.
+// Keep triage context in logs to help operators distinguish known races from regressions without leaking details to clients.
 func Internal(ctx context.Context, err error, attrs ...slog.Attr) *gqlerror.Error {
 	logging.LogError(ctx, slog.Default(), "internal error", err, attrs...)
 	return &gqlerror.Error{
@@ -53,9 +49,7 @@ func Internal(ctx context.Context, err error, attrs ...slog.Attr) *gqlerror.Erro
 	}
 }
 
-// NewForbidden returns a FORBIDDEN GraphQL error. The caller supplies a
-// human-readable message; do not include sensitive details (e.g. "user X is
-// not admin") — keep the message generic.
+// Keep the message generic to avoid exposing sensitive details to clients.
 func NewForbidden(msg string) *gqlerror.Error {
 	return &gqlerror.Error{
 		Message: msg,
@@ -65,10 +59,7 @@ func NewForbidden(msg string) *gqlerror.Error {
 	}
 }
 
-// Cancelled returns a typed CANCELLED gqlerror. When err is non-nil it is
-// logged at WARN with the underlying cause; pass the original error from
-// IsAdmin / context to preserve the eris chain. The helper covers both
-// context.Canceled and context.DeadlineExceeded; callers decide which to use.
+// Pass the original error to preserve the eris chain.
 func Cancelled(ctx context.Context, err error) *gqlerror.Error {
 	logging.LogWarn(ctx, slog.Default(), "request cancelled", err)
 	return &gqlerror.Error{

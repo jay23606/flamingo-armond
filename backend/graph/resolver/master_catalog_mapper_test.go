@@ -16,9 +16,7 @@ import (
 
 func strPtr(s string) *string { return &s }
 
-// TestToMasterCardgroupStatusModel maps the lowercase domain status to the
-// uppercase wire enum, with an unrecognised status surfacing as the empty enum
-// so the non-null field still serializes.
+// The status field must still serialize when the domain status is unknown.
 func TestToMasterCardgroupStatusModel(t *testing.T) {
 	t.Parallel()
 
@@ -38,8 +36,6 @@ func TestToMasterCardgroupStatusModel(t *testing.T) {
 	}
 }
 
-// TestToMasterCardgroupModel_FullMapping verifies every field crosses to the
-// wire model, including the int64 cardCount narrowing and the status enum.
 func TestToMasterCardgroupModel_FullMapping(t *testing.T) {
 	t.Parallel()
 
@@ -74,8 +70,6 @@ func TestToMasterCardgroupModel_FullMapping(t *testing.T) {
 	assert.Equal(t, updated, got.UpdatedAt)
 }
 
-// TestToMasterCardgroupModel_Nil guards both nil shapes the mapper must reject
-// so the [MasterCardgroup!] edge list never carries a nil node.
 func TestToMasterCardgroupModel_Nil(t *testing.T) {
 	t.Parallel()
 
@@ -83,8 +77,6 @@ func TestToMasterCardgroupModel_Nil(t *testing.T) {
 	assert.Nil(t, toMasterCardgroupModel(&usecase.MasterCatalogItem{Cardgroup: nil, CardCount: 1}))
 }
 
-// TestToMasterCatalogConnectionModel_Nil returns an empty (non-nil) connection
-// so the resolver never returns a null connection for a zero-result page.
 func TestToMasterCatalogConnectionModel_Nil(t *testing.T) {
 	t.Parallel()
 
@@ -96,8 +88,6 @@ func TestToMasterCatalogConnectionModel_Nil(t *testing.T) {
 	assert.Nil(t, got.PageInfo.EndCursor)
 }
 
-// TestToMasterCatalogConnectionModel_Mapping verifies edge construction, opaque
-// cursor encoding, pageInfo, and totalCount narrowing.
 func TestToMasterCatalogConnectionModel_Mapping(t *testing.T) {
 	t.Parallel()
 
@@ -117,10 +107,7 @@ func TestToMasterCatalogConnectionModel_Mapping(t *testing.T) {
 
 	got := toMasterCatalogConnectionModel(context.Background(), out)
 	require.Len(t, got.Edges, 2)
-	// The catalog orders by the admin-mutable sort_order column, so cursors are
-	// v2 envelopes carrying the page's ordering plus the row's captured
-	// ordering-key value. They stay opaque to clients; assert they equal the
-	// canonical encoding for the node.
+	// Cursors capture the sort key because admins can change sort_order.
 	wantA := cursor.EncodeV2(cursor.Payload{ID: "a", OrderBy: "sort_order", Direction: "ASC", OrderKey: "1"})
 	wantB := cursor.EncodeV2(cursor.Payload{ID: "b", OrderBy: "sort_order", Direction: "ASC", OrderKey: "2"})
 	assert.Equal(t, wantA, got.Edges[0].Cursor)
@@ -135,9 +122,6 @@ func TestToMasterCatalogConnectionModel_Mapping(t *testing.T) {
 	assert.Equal(t, wantB, *got.PageInfo.EndCursor)
 }
 
-// TestToMasterCatalogConnectionModel_SkipsNilNode exercises the defensive branch
-// that drops an item whose Cardgroup is nil, so the [MasterCatalogEdge!] list
-// never carries a nil node even if the usecase emits a malformed item.
 func TestToMasterCatalogConnectionModel_SkipsNilNode(t *testing.T) {
 	t.Parallel()
 

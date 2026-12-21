@@ -7,7 +7,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// toCardImportErrorKindModel maps the usecase classifier onto the GraphQL enum.
 func toCardImportErrorKindModel(k usecase.CardImportErrorKind) (model.CardImportErrorKind, error) {
 	switch k {
 	case usecase.CardImportErrKindHard:

@@ -1,9 +1,5 @@
 package repository_test
 
-// Docker-gated integration test for control characters in card text.
-// TestMain, testDB, insertAuthUser, insertCardgroup and newCard are
-// defined in sibling test files and shared across the package.
-
 import (
 	"context"
 	"testing"
@@ -14,8 +10,6 @@ import (
 	"backend/internal/repository"
 )
 
-// TestCardRepository_ControlCharacter_RoundTrips proves that a card front
-// containing the accepted control character U+0001 can be stored and read back unchanged.
 func TestCardRepository_ControlCharacter_RoundTrips(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

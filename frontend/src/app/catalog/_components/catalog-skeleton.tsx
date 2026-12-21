@@ -2,11 +2,7 @@ import { SkeletonRows } from "@/components/layout/list-skeleton";
 import { ListingPageShell } from "@/components/layout/listing-page-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for the /catalog route. Mirrors the resolved single-column
- * list layout (CatalogListItem rows — name + card-count stat over a badge row)
- * to prevent CLS while the GraphQL fetch streams in.
- */
+// Matching the list layout prevents layout shifts while data loads.
 export function CatalogSkeleton() {
   return (
     <ListingPageShell

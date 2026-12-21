@@ -10,14 +10,12 @@ import (
 	"pgregory.net/rapid"
 )
 
-// requiredTextVO describes one trimmed, grapheme-bounded, required text VO:
-// parse returns the stored string or a sentinel.
 type requiredTextVO struct {
 	name                                string
 	max                                 int
 	required, tooLong, invalidCharacter error
 	parse                               func(string) (string, error)
-	extra                               func(trimmed string) error // additional rule after the length checks, nil if none
+	extra                               func(trimmed string) error
 }
 
 var requiredTextVOs = []requiredTextVO{
@@ -49,8 +47,7 @@ var requiredTextVOs = []requiredTextVO{
 	},
 }
 
-// hasVisibleRune checks for a visible rune independently of isInvisibleRune
-// so a bug in the production predicate cannot also change the test oracle.
+// A bug in the production predicate must not also change the test oracle.
 func hasVisibleRune(s string) bool {
 	for _, r := range s {
 		if !unicode.In(r, unicode.White_Space, unicode.Cc, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
@@ -60,8 +57,6 @@ func hasVisibleRune(s string) bool {
 	return false
 }
 
-// TestTextValues_Property_AcceptedTextIsStorable checks that all accepted
-// text is valid UTF-8 and contains no NUL.
 func TestTextValues_Property_AcceptedTextIsStorable(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -84,8 +79,6 @@ func TestTextValues_Property_AcceptedTextIsStorable(t *testing.T) {
 	})
 }
 
-// TestRequiredTextVO_Property_AcceptedTextHasVisibleRune checks that every
-// accepted required value contains at least one visible rune.
 func TestRequiredTextVO_Property_AcceptedTextHasVisibleRune(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -99,11 +92,6 @@ func TestRequiredTextVO_Property_AcceptedTextHasVisibleRune(t *testing.T) {
 	})
 }
 
-// TestRequiredTextVO_Property_TrimAndGraphemeCap checks that parsing trims
-// with strings.TrimSpace, returns invalidCharacter for invalid UTF-8 or NUL,
-// returns required if no rune is visible, then returns tooLong above max
-// graphemes. Subject to any extra rule, the stored value is exactly the
-// trimmed input and is a fixed point of parse.
 func TestRequiredTextVO_Property_TrimAndGraphemeCap(t *testing.T) {
 	t.Parallel()
 	for _, vo := range requiredTextVOs {
@@ -157,11 +145,6 @@ func TestCardTextMatchKey_Property_ASCIICaseInvariant(t *testing.T) {
 	})
 }
 
-// TestTrinaryText_Property_BioAndDescription checks that nil stays unset.
-// For non-nil input, parsing trims with strings.TrimSpace, returns invalidCharacter
-// for invalid UTF-8 or NUL, stores an explicit empty string if no rune is visible,
-// then returns tooLong above max graphemes. Otherwise it stores the trimmed input.
-// Ptr returns a fresh copy and FromPtr copies its input verbatim.
 func TestTrinaryText_Property_BioAndDescription(t *testing.T) {
 	t.Parallel()
 	type trinaryVO struct {

@@ -11,16 +11,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// DB bundles a single pgxpool with a GORM handle that shares the same
-// underlying connections. The two fields must be obtained together via Open;
-// reassigning them after construction breaks the shared-pool invariant.
+// Reassigning either field after construction breaks the shared-pool invariant.
 type DB struct {
 	Pool *pgxpool.Pool
 	GORM *gorm.DB
 }
 
-// Open parses cfg.URL, applies pool tuning, verifies connectivity with a Ping,
-// and wires up GORM over the same pool via database/sql's stdlib adapter.
 func Open(ctx context.Context, cfg Config) (*DB, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -63,9 +59,6 @@ func Open(ctx context.Context, cfg Config) (*DB, error) {
 	return &DB{Pool: pool, GORM: gormDB}, nil
 }
 
-// Close releases pool resources. Tolerates a nil receiver and a nil pool, but
-// must be called at most once on a live DB — pgxpool.Close panics on a
-// double-close.
 func (d *DB) Close() {
 	if d == nil || d.Pool == nil {
 		return

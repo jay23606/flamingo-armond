@@ -8,11 +8,7 @@ import (
 	"pgregory.net/rapid"
 )
 
-// TestFSRSPhaseIsValid pins the recognised-phase predicate. Every consumer of a
-// persisted phase gates on it: the repository read guard rejects the row, and
-// FSRSScheduler.Apply panics rather than feeding an unrecognised value to a
-// library dispatch that has no default arm. Widening the range would let a
-// corrupt column reach both.
+// The scheduler library's phase dispatch has no default arm.
 func TestFSRSPhaseIsValid(t *testing.T) {
 	t.Parallel()
 

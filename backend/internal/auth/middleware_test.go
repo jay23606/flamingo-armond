@@ -34,28 +34,8 @@ func newFixture(t *testing.T) *testFixture {
 		t.Fatal(err)
 	}
 	kid := "test-kid"
-	// Build a JWKS entry for the test JWKS endpoint. The handler below serves
-	// these as JSON Web Keys per RFC 7517/7518: an "EC" key on curve "P-256"
-	// is described by the base64url-encoded x and y coordinates of its public
-	// point (RFC 7518 §6.2.1).
-	//
-	// Go 1.26 deprecated direct access to ecdsa.PublicKey.X / Y because:
-	//   1. *big.Int handles are mutable — callers could overwrite the raw
-	//      coordinates and produce an invalid key.
-	//   2. *big.Int operations are not constant-time, so reading the
-	//      coordinates with .Bytes() leaks timing information on shared
-	//      buffers.
-	//
-	// (*ecdsa.PublicKey).Bytes (added in Go 1.25) returns the SEC1
-	// uncompressed encoding:
-	//
-	//   pub = 0x04 || X (32 bytes, big-endian) || Y (32 bytes, big-endian)
-	//
-	// For P-256 that is exactly 65 bytes, so pub[1:33] is X and pub[33:] is Y.
-	// Unlike (*big.Int).Bytes(), .Bytes() always pads to the curve byte length
-	// (32 for P-256), which is what JWKS requires — the previous code path
-	// could emit a 31-byte coordinate when X or Y happened to have a leading
-	// zero, yielding a JWKS entry that some parsers reject.
+	// PublicKey.Bytes avoids mutable big.Int coordinates and non-constant-time reads.
+	// RFC 7518 §6.2.1 requires 32-byte padded P-256 coordinates, which SEC1 encoding provides.
 	pub, err := priv.PublicKey.Bytes()
 	if err != nil {
 		t.Fatal(err)
@@ -79,8 +59,6 @@ func newFixture(t *testing.T) *testFixture {
 	}
 }
 
-// signJWT signs claims with the given method. If key is nil, the fixture's ES256 private key is used.
-// Pass jwt.UnsafeAllowNoneSignatureType for SigningMethodNone, or []byte for HS*.
 func (f *testFixture) signJWT(t *testing.T, claims jwt.MapClaims, alg jwt.SigningMethod, key any, kid string) string {
 	t.Helper()
 	tok := jwt.NewWithClaims(alg, claims)
@@ -291,20 +269,16 @@ func TestAuthMiddleware_RejectsEmptyConfig(t *testing.T) {
 }
 
 func TestRejectAttachesErrorChainAttribute(t *testing.T) {
-	// Not parallel: mutates the global slog default.
+	// Keep this test serial because it mutates the global slog default.
 	prev := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	buf := &bytes.Buffer{}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 
-	// Send a malformed Authorization header (non-Bearer scheme) so that
-	// extractBearer returns an eris error and reject() is called, which emits
-	// a structured WARN log containing the error_chain attribute.
 	f := newFixture(t)
 	rec := send(f.newEcho(t), "Token not-a-bearer-token")
 
-	// Confirm the request was rejected with 401 before inspecting logs.
 	assert401(t, rec)
 
 	var logRec map[string]any

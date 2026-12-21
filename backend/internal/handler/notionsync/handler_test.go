@@ -35,11 +35,7 @@ func (s *stubSyncUsecase) Sync(_ context.Context, in usecase.SyncToMasterInput) 
 	return s.out, nil
 }
 
-// blockingSyncUsecase blocks until the request context is cancelled, then
-// returns ctx.Err(). It models a sync that runs longer than the handler's
-// timeout budget. The time.After arm is a safety valve: an unpatched handler
-// passes an uncancelled request context, so this stub fails fast (returning a
-// non-timeout error) instead of hanging the suite.
+// The fallback timer prevents the suite from hanging if the request context is never cancelled.
 type blockingSyncUsecase struct {
 	calls int
 }
@@ -54,12 +50,6 @@ func (s *blockingSyncUsecase) Sync(ctx context.Context, _ usecase.SyncToMasterIn
 	}
 }
 
-// TestHandle_SyncExceedsDeadline_Returns504 verifies that a sync exceeding the
-// handler's timeout budget is cancelled and produces a deliverable 504 response,
-// rather than running to completion and having the deferred write fail against
-// the server's WriteTimeout (a connection reset for work that succeeded). The
-// handler wraps the request context with syncTimeout below the write deadline;
-// it is shortened here so the deadline fires quickly.
 func TestHandle_SyncExceedsDeadline_Returns504(t *testing.T) {
 	t.Parallel()
 
@@ -110,7 +100,7 @@ func TestHandlerUnauthorizedVariants(t *testing.T) {
 
 	cases := []struct {
 		name string
-		auth string // value of Authorization header; "" omits the header
+		auth string
 	}{
 		{name: "wrong token", auth: "Bearer wrong"},
 		{name: "malformed header (no Bearer prefix)", auth: "foo bar"},
@@ -183,9 +173,7 @@ func TestHandlerSuccess(t *testing.T) {
 	if body["cardgroupId"] != "cg-1" {
 		t.Fatalf("cardgroupId = %v, want cg-1", body["cardgroupId"])
 	}
-	// JSON numbers decode as float64; assert each count survives the wire
-	// contract — these keys are consumed by the scheduler runbook so a
-	// rename would break external tooling silently.
+	// Renaming these keys would silently break the scheduler runbook tooling.
 	if body["inserted"] != float64(2) {
 		t.Fatalf("inserted = %v, want 2", body["inserted"])
 	}
@@ -239,7 +227,6 @@ func TestHandlerSuccess_ParseErrorsJSONShape(t *testing.T) {
 		t.Fatalf("parseErrors len = %d, want 2", len(parseErrors))
 	}
 
-	// Entry 0: all four fields must be present with correct values.
 	e0 := parseErrors[0]
 	if e0["line"] != float64(2) {
 		t.Fatalf("parseErrors[0].line = %v, want 2", e0["line"])
@@ -254,7 +241,6 @@ func TestHandlerSuccess_ParseErrorsJSONShape(t *testing.T) {
 		t.Fatalf("parseErrors[0].back = %v, want fruit", e0["back"])
 	}
 
-	// Entry 1: front and back must be absent (omitempty drops zero-value strings).
 	e1 := parseErrors[1]
 	if e1["line"] != float64(3) {
 		t.Fatalf("parseErrors[1].line = %v, want 3", e1["line"])
@@ -306,17 +292,7 @@ func TestHandlerErrorMapping(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// error_chain shape tests
-// ---------------------------------------------------------------------------
-
-// captureHandlerLogger replaces the global slog default with a JSON logger
-// writing to buf for the duration of the test, then constructs a Handler that
-// picks up the new default.
-//
-// Must not be called from any test (or subtest) marked t.Parallel() because
-// it mutates global slog state. Run error_chain tests as top-level sequential
-// functions, not as subtests of a parallel table-driven test.
+// Tests calling this helper must run sequentially because it mutates global slog state.
 func captureHandlerLogger(t *testing.T, buf *bytes.Buffer, uc SyncUsecase, cfg Config) *Handler {
 	t.Helper()
 	prev := slog.Default()
@@ -325,7 +301,6 @@ func captureHandlerLogger(t *testing.T, buf *bytes.Buffer, uc SyncUsecase, cfg C
 	return New(uc, cfg)
 }
 
-// decodeLogLinesNotionSync parses newline-delimited JSON log records from buf.
 func decodeLogLinesNotionSync(t *testing.T, buf *bytes.Buffer) []map[string]any {
 	t.Helper()
 	var records []map[string]any
@@ -342,13 +317,7 @@ func decodeLogLinesNotionSync(t *testing.T, buf *bytes.Buffer) []map[string]any 
 	return records
 }
 
-// TestHandle_FetchError_AttachesErrorChain verifies that an ErrNotionSyncFetch
-// failure produces a WARN log with error_chain present. This is a representative
-// test for the LogWarn paths in handleError; the exact stack-depth assertion is
-// intentionally loose because the stub uses eris.Wrap and the handler does not
-// add a second wrap on warn paths.
 func TestHandle_FetchError_AttachesErrorChain(t *testing.T) {
-	// Not parallel: captureHandlerLogger mutates global slog default.
 	var buf bytes.Buffer
 	uc := &stubSyncUsecase{err: eris.Wrap(usecase.ErrNotionSyncFetch, "notion api: 503")}
 	h := captureHandlerLogger(t, &buf, uc, Config{Token: "secret"})
@@ -379,12 +348,7 @@ func TestHandle_FetchError_AttachesErrorChain(t *testing.T) {
 	}
 }
 
-// TestHandle_PersistError_AttachesErrorChain verifies that a persist failure
-// produces an ERROR log with a rich error_chain (root + stack), not just an
-// external-only shape. The stub uses eris.New so the chain has a real root with
-// a stack trace.
 func TestHandle_PersistError_AttachesErrorChain(t *testing.T) {
-	// Not parallel: captureHandlerLogger mutates global slog default.
 	var buf bytes.Buffer
 	uc := &stubSyncUsecase{err: eris.Wrap(usecase.ErrNotionSyncPersist, "db: connection refused")}
 	h := captureHandlerLogger(t, &buf, uc, Config{Token: "secret"})

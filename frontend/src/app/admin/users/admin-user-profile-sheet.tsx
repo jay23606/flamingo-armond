@@ -18,25 +18,12 @@ import { updateProfileSchema } from "@/schemas/profile";
 import type { AdminRoleView } from "../roles/queries";
 import { AdminEditUserMutation, type AdminUserProfileView } from "./queries";
 
-// The displayName/bio block is validated through the shared profile schema —
-// the same source of truth the /profile and onboarding forms use — so the
-// admin sheet never duplicates the field rules inline.
 const displayNameFieldSchema = updateProfileSchema.shape.displayName;
 const bioFieldSchema = updateProfileSchema.shape.bio;
 
-/**
- * Values owned by the TanStack form (the profile block). Roles stage separately.
- * `bio` is `string | undefined` so it matches the optional `bio` field schema's
- * input type — the same shape the /profile form uses.
- */
 type ProfileFieldValues = { displayName: string; bio: string | undefined };
 
-/**
- * Thin wrapper around {@link useForm} that pins the value type so the form
- * instance can be passed to {@link AdminUserProfileSheetBody} with a concrete
- * type (TanStack's `useForm` exposes ~12 generics that are awkward to spell out
- * by hand).
- */
+// Inferring the form type avoids spelling out TanStack’s many useForm generics.
 function useProfileFieldsForm(opts: {
   defaultValues: ProfileFieldValues;
   onSubmit: (ctx: {
@@ -58,11 +45,6 @@ type Props = {
   onDismiss: () => void;
   onSaved: () => void;
   onReloadRequested?: () => void;
-  /**
-   * Deletes the user by id. Resolves on success (the parent closes the sheet and
-   * surfaces a toast); rejects with a GraphQL error on failure so the danger
-   * zone can render the reason. Absent when deletion is not available.
-   */
   onDelete?: (id: string) => Promise<void>;
 };
 
@@ -90,12 +72,8 @@ export function AdminUserProfileSheet({
   const [saveError, setSaveError] = useState("");
   const [stagedRoleIds, setStagedRoleIds] = useState<Set<string>>(() => new Set());
   const [runEdit, { loading: saving, reset: resetEdit }] = useMutation(AdminEditUserMutation);
-  // Tracks the id whose data the form last synced to. A ConcurrentUpdateError
-  // auto-triggers a parent refetch that re-delivers the *same* user with fresh
-  // server values (possibly across several object-identity swaps, since the list
-  // refetch and detail reload both rewrite the shared cache entity). We must keep
-  // the conflict banner across those same-id reloads and only clear it when the
-  // form switches to a *different* user.
+  // After a conflict, list and detail refetches can replace the same user object multiple times.
+  // Relying on object identity would clear the conflict banner too soon.
   const lastSyncedId = useRef<string | null>(null);
 
   const form = useProfileFieldsForm({
@@ -106,8 +84,6 @@ export function AdminUserProfileSheet({
     onSubmit: async ({ value, formApi }) => {
       if (!user) return;
 
-      // Only displayName/bio that actually changed are sent; roles are always
-      // sent as the final staged set.
       const profileDirty = formApi.state.isDirty;
       setSaveError("");
       try {
@@ -118,7 +94,7 @@ export function AdminUserProfileSheet({
             ...(profileDirty
               ? {
                   displayName: trimLikeGo(value.displayName),
-                  // `|| null` alone would leave a cleared bio in place: null means "unchanged".
+                  // The API treats null as unchanged, so clearing a bio requires an empty string.
                   bio: value.bio || (user.bio ? "" : null),
                 }
               : {}),
@@ -136,8 +112,6 @@ export function AdminUserProfileSheet({
             setSaveError(payload.message);
             return;
           case "ConcurrentUpdateError":
-            // The banner survives the same-id reload triggered here — see the
-            // form-sync effect's last-synced-id guard.
             setSaveError(t("concurrentError"));
             onReloadRequested?.();
             return;
@@ -173,15 +147,12 @@ export function AdminUserProfileSheet({
 
   useEffect(() => {
     if (!user) {
-      // Reset on close so reopening the *same* user is treated as a fresh sync
-      // (id differs from null) and clears any leftover banner.
+      // Reopening the same user should not carry over a conflict banner.
       lastSyncedId.current = null;
       return;
     }
     form.reset({ displayName: user.displayName ?? "", bio: user.bio ?? "" });
     setStagedRoleIds(new Set(user.roles.map((role) => role.id)));
-    // Only clear the banner when switching to a different user. A same-id reload
-    // (the concurrent-update refresh) keeps the conflict banner visible.
     if (lastSyncedId.current !== user.id) {
       setSaveError("");
     }
@@ -275,8 +246,6 @@ function AdminUserProfileSheetBody({
     setDeleting(true);
     try {
       await onDelete(user.id);
-      // Success: the parent closes the sheet and shows a toast; this component
-      // unmounts, so no further state updates are needed here.
     } catch (err) {
       const codes = liftGraphQLCodes(err);
       console.warn("[admin/users] adminDeleteUser rejected", {

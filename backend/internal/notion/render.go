@@ -6,8 +6,6 @@ import (
 	"github.com/jomei/notionapi"
 )
 
-// RenderBlocks converts the Notion block subset used by dictionary pages into
-// newline-separated plain text. Unsupported blocks are ignored.
 func RenderBlocks(blocks []notionapi.Block) string {
 	lines := renderBlockLines(blocks)
 	return strings.Join(lines, "\n")

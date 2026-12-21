@@ -1,5 +1,3 @@
-// Package textdic_test exercises the goyacc grammar (grammar.y) and the
-// hand-written lexer (lexer.go) end-to-end via the public Process API.
 package textdic_test
 
 import (
@@ -11,9 +9,6 @@ import (
 func TestGrammar_FrontOnlyLineIsSkippedInPlace(t *testing.T) {
 	t.Parallel()
 
-	// A bare WORD line ("orphan") has no DEFINITION. The `entry: WORD`
-	// production records a front-only skip and parsing continues on the
-	// next line; subsequent lines must keep their original line numbers.
 	input := "alpha " + defDog + "\n" +
 		"orphan\n" +
 		"beta " + defCat + "\n" +
@@ -24,8 +19,6 @@ func TestGrammar_FrontOnlyLineIsSkippedInPlace(t *testing.T) {
 		t.Fatalf("unexpected fatal error: %v", err)
 	}
 
-	// The lines after the skipped row must be emitted with their original
-	// line numbers.
 	fronts := make(map[string]int, len(words))
 	for _, w := range words {
 		fronts[w.Front] = w.Line
@@ -48,12 +41,10 @@ func TestGrammar_FrontOnlyLineIsSkippedInPlace(t *testing.T) {
 		}
 	}
 
-	// "orphan" must never be reported as a successful word.
 	if _, ok := fronts["orphan"]; ok {
 		t.Errorf("malformed row should not yield a word, got %+v", words)
 	}
 
-	// The malformed row must surface as a skipped validation error.
 	if !hasValidationError(errs, 2, "skipped: front-only line (no definition)") {
 		t.Errorf("expected skipped front-only line on line 2, got %+v", errs)
 	}

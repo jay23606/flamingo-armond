@@ -1,10 +1,5 @@
 package repository_test
 
-// Tests for RoleRepository Create, Update, Delete, and FindByID methods.
-//
-// TestMain, testDB, insertAuthUser, and sqlDBHandle are defined in user_test.go
-// and shared across this package. insertRole is defined in user_role_assign_test.go.
-
 import (
 	"context"
 	"errors"
@@ -18,16 +13,12 @@ import (
 	"backend/internal/repository"
 )
 
-// ---------------------------------------------------------------------------
-// FindByID
-// ---------------------------------------------------------------------------
-
 func TestRoleRepository_FindByID_Success(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := repository.NewRoleRepository(testDB.GORM)
 
-	// "admin" is seeded by the initial migration.
+	// The initial migration seeds the admin role.
 	adminID := roleIDByName(t, ctx, "admin")
 
 	got, err := repo.FindByID(ctx, adminID)
@@ -51,15 +42,11 @@ func TestRoleRepository_FindByID_NotFound(t *testing.T) {
 	if !errors.Is(err, repository.ErrRoleNotFound) {
 		t.Fatalf("FindByID(missing): want ErrRoleNotFound, got %v", err)
 	}
-	// ErrRoleNotFound is joined with ErrNotFound for backward compat.
+	// Matching ErrNotFound preserves backward compatibility.
 	if !errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("FindByID(missing): want errors.Is(_, ErrNotFound) true, got %v", err)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// FindByIDsTx
-// ---------------------------------------------------------------------------
 
 func TestRoleRepository_FindByIDsTx_ReturnsRolesInTx(t *testing.T) {
 	t.Parallel()
@@ -88,9 +75,6 @@ func TestRoleRepository_FindByIDsTx_ReturnsRolesInTx(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestRoleRepository_FindByIDsTx_DropsMalformedKeepsValid pins the partial-match
-// contract: malformed and urn:uuid: ids are dropped before the IN query, so
-// the canonical id is still returned.
 func TestRoleRepository_FindByIDsTx_DropsMalformedKeepsValid(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -118,10 +102,6 @@ func TestRoleRepository_FindByIDsTx_NilTx(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestRoleRepository_FindByIDsTx_LocksRowsForUpdate proves FindByIDsTx acquires
-// a FOR UPDATE row lock on the matched roles: a second transaction issuing a
-// SELECT ... FOR UPDATE NOWAIT against the same row must fail to acquire the
-// lock. Mirrors TestCardRepository_LockSwipeTargetTx_LocksCardOnly.
 func TestRoleRepository_FindByIDsTx_LocksRowsForUpdate(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -143,10 +123,6 @@ func TestRoleRepository_FindByIDsTx_LocksRowsForUpdate(t *testing.T) {
 	err = tx2.Raw("SELECT id FROM roles WHERE id = ? FOR UPDATE NOWAIT", roleID).Scan(&id).Error
 	require.Error(t, err, "second transaction should fail to acquire a NOWAIT lock on the row held by FindByIDsTx")
 }
-
-// ---------------------------------------------------------------------------
-// Create
-// ---------------------------------------------------------------------------
 
 func newTestRole(t *testing.T, name string) *domain.Role {
 	t.Helper()
@@ -197,15 +173,10 @@ func TestRoleRepository_Create_Duplicate(t *testing.T) {
 	if !errors.Is(err, repository.ErrRoleDuplicate) {
 		t.Fatalf("Create (duplicate): want ErrRoleDuplicate, got %v", err)
 	}
-	// ErrRoleDuplicate must NOT match ErrNotFound.
 	if errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("ErrRoleDuplicate must not match ErrNotFound, got %v", err)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Update
-// ---------------------------------------------------------------------------
 
 func TestRoleRepository_Update_Success(t *testing.T) {
 	t.Parallel()
@@ -230,7 +201,6 @@ func TestRoleRepository_Update_Success(t *testing.T) {
 		t.Errorf("Update.Name = %q, want %q", updated.Name, newName)
 	}
 
-	// Verify persistence via FindByID.
 	fetched, err := repo.FindByID(ctx, created.ID)
 	if err != nil {
 		t.Fatalf("FindByID after Update: %v", err)
@@ -259,7 +229,6 @@ func TestRoleRepository_Update_Duplicate(t *testing.T) {
 	ctx := context.Background()
 	repo := repository.NewRoleRepository(testDB.GORM)
 
-	// Create two distinct roles.
 	nameA := "upd-dup-a-" + uuid.NewString()
 	nameB := "upd-dup-b-" + uuid.NewString()
 	roleA := newTestRole(t, nameA)
@@ -270,16 +239,11 @@ func TestRoleRepository_Update_Duplicate(t *testing.T) {
 		t.Fatalf("Create B: %v", err)
 	}
 
-	// Attempt to rename A to B's name — must return ErrRoleDuplicate.
 	_, err := repo.Update(ctx, roleA.ID, domain.RoleName(nameB))
 	if !errors.Is(err, repository.ErrRoleDuplicate) {
 		t.Fatalf("Update to duplicate name: want ErrRoleDuplicate, got %v", err)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Delete
-// ---------------------------------------------------------------------------
 
 func TestRoleRepository_Delete_Success(t *testing.T) {
 	t.Parallel()
@@ -296,7 +260,6 @@ func TestRoleRepository_Delete_Success(t *testing.T) {
 		t.Fatalf("Delete: %v", err)
 	}
 
-	// The row must no longer exist.
 	_, err := repo.FindByID(ctx, role.ID)
 	if !errors.Is(err, repository.ErrRoleNotFound) {
 		t.Fatalf("FindByID after Delete: want ErrRoleNotFound, got %v", err)
@@ -317,15 +280,12 @@ func TestRoleRepository_Delete_NotFound(t *testing.T) {
 	}
 }
 
-// TestRoleRepository_Delete_CascadesUserRoles verifies the ON DELETE CASCADE
-// behaviour: deleting a role must also remove all user_roles rows that reference it.
 func TestRoleRepository_Delete_CascadesUserRoles(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := repository.NewRoleRepository(testDB.GORM)
 	userRoleRepo := repository.NewUserRoleRepository(testDB.GORM)
 
-	// Create a role and a user, assign the role.
 	name := "cascade-role-" + uuid.NewString()
 	role := newTestRole(t, name)
 	if err := repo.Create(ctx, role); err != nil {
@@ -334,12 +294,10 @@ func TestRoleRepository_Delete_CascadesUserRoles(t *testing.T) {
 	userID := insertAuthUser(t, ctx)
 	seedUserRole(t, ctx, userID, role.ID)
 
-	// Delete the role — must succeed (CASCADE removes the user_roles row).
 	if err := repo.Delete(ctx, role.ID); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 
-	// The user should now have no roles.
 	rolesByUser, err := userRoleRepo.ListByUserIDs(ctx, []string{userID})
 	if err != nil {
 		t.Fatalf("ListByUserIDs after cascaded Delete: %v", err)

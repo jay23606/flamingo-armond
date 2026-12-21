@@ -16,10 +16,7 @@ import (
 
 const cardsListIndex = "idx_cards_cardgroup_id_id"
 
-// TestCardsOrderIndexes_DownUpRoundtrip checks the card list index definition,
-// its removal and restoration, and that FindPageByCardgroup can scan it without a Sort.
-//
-// t.Parallel() is intentionally absent: migrations change global suite state.
+// Migrations change global suite state, so this test must run serially.
 func TestCardsOrderIndexes_DownUpRoundtrip(t *testing.T) {
 	const (
 		beforeIndex uint = 20260927000008
@@ -98,8 +95,7 @@ func requireCardsListPlan(t *testing.T, ctx context.Context, sqlDB *sql.DB) {
 		}
 	}
 
-	// Keep this first page without search in sync with FindPageByCardgroup
-	// and repository.CardPageOrder.
+	// Keep this first page without search in sync with FindPageByCardgroup and repository.CardPageOrder.
 	var raw string
 	if err := tx.QueryRowContext(ctx, `EXPLAIN (FORMAT JSON)
 		SELECT * FROM public.cards WHERE cards.cardgroup_id = $1

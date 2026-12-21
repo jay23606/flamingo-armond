@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// stubClassifier is a usecase.CEFRClassifier for delegation tests.
 type stubClassifier struct {
 	level domain.CEFRLevel
 	ok    bool

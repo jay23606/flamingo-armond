@@ -17,44 +17,31 @@ import (
 	"backend/internal/textdic"
 )
 
-// ---------------------------------------------------------------------------
-// Write-capable test double
-// ---------------------------------------------------------------------------
-
-// mockMasterCardWriteRepo is a manual test double for the write surface of
-// repository.MasterCardRepository. It embeds panicMasterCardRepo so any method
-// the test under exercise does not call panics loudly.
 type mockMasterCardWriteRepo struct {
 	panicMasterCardRepo
 
-	// Create
 	createErr   error
 	createCalls []*domain.MasterCard
 
-	// FindByMasterCardgroupAndFront (duplicate-lookup)
 	findByFrontResult *domain.MasterCard
 	findByFrontErr    error
 	findByFrontGroup  string
 	findByFrontValue  string
 
-	// Update
 	updateResult *domain.MasterCard
 	updateErr    error
 	updateID     string
 	updatePatch  repository.MasterCardUpdate
 
-	// Delete (single)
 	deleteErr    error
 	deleteID     string
 	deleteCalled bool
 
-	// DeleteMany (bulk)
 	deleteManyResult int64
 	deleteManyErr    error
 	deleteManyIDs    []string
 	deleteManyCalled bool
 
-	// UpsertManyTx (import)
 	upsertResult   repository.UpsertManyTxResult
 	upsertErr      error
 	upsertCaptured []*domain.MasterCard
@@ -111,16 +98,11 @@ func (m *mockMasterCardWriteRepo) UpsertManyTx(_ context.Context, _ repository.T
 	return m.upsertResult, nil
 }
 
-// newMasterCardWriteUC builds a MasterCardUsecase over the write mock with no tx
-// runner (the non-import write methods never open a transaction).
 func newMasterCardWriteUC(t *testing.T, mc repository.MasterCardRepository, isAdmin bool) MasterCardUsecase {
 	t.Helper()
 	return NewMasterCardUsecase(nil, mc, &mockMasterCardgroupReadRepo{}, newTestAdminGate(isAdmin), newTestLogger())
 }
 
-// newMasterCardImportUC builds a MasterCardUsecase with an explicit tx runner and
-// an optional injected parser so import logic can be exercised deterministically
-// without a real database or the textdic grammar.
 func newMasterCardImportUC(
 	t *testing.T,
 	mc repository.MasterCardRepository,
@@ -136,12 +118,7 @@ func newMasterCardImportUC(
 	return uc
 }
 
-// b64 encodes s as a standard base64 payload for the import path.
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
-
-// ---------------------------------------------------------------------------
-// CreateMasterCard
-// ---------------------------------------------------------------------------
 
 func TestMasterCard_CreateMasterCard_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
@@ -171,7 +148,6 @@ func TestMasterCard_CreateMasterCard_Success(t *testing.T) {
 	if out.Card == nil {
 		t.Fatal("expected created card")
 	}
-	// NewMasterCard trims the front through ParseCardFront.
 	if out.Card.Front != domain.CardText("hello") {
 		t.Fatalf("front must be trimmed to %q, got %q", "hello", out.Card.Front)
 	}
@@ -192,7 +168,6 @@ func TestMasterCard_CreateMasterCard_DuplicateAsData(t *testing.T) {
 	}
 	uc := newMasterCardWriteUC(t, mc, true)
 
-	// Submit a case-only-differing front with surrounding whitespace.
 	out, err := uc.CreateMasterCard(authedCtx("admin1"), CreateMasterCardInput{MasterCardgroupID: "m1", Front: "  cat  ", Back: "new-back"})
 	if err != nil {
 		t.Fatalf("expected nil error (duplicate is data), got %v", err)
@@ -209,8 +184,7 @@ func TestMasterCard_CreateMasterCard_DuplicateAsData(t *testing.T) {
 	if out.Duplicate.ExistingBack != "existing-back" {
 		t.Errorf("ExistingBack: want existing-back, got %q", out.Duplicate.ExistingBack)
 	}
-	// The lookup must use the trimmed front and the supplied group; citext makes
-	// the DB match case-insensitive.
+	// PostgreSQL citext matches "cat" and "Cat" case-insensitively.
 	if mc.findByFrontValue != "cat" {
 		t.Errorf("duplicate lookup front: want trimmed %q, got %q", "cat", mc.findByFrontValue)
 	}
@@ -230,10 +204,6 @@ func TestMasterCard_CreateMasterCard_DuplicateLookupRace(t *testing.T) {
 	assertInternalChain(t, err, "usecase: master card: lookup duplicate after 23505")
 }
 
-// A context cancellation during the duplicate re-lookup must pass through
-// unwrapped so the caller's errors.Is identity check succeeds — mirroring the
-// isContextDone pass-through convention used by every other repo-error path in
-// master_card.go.
 func TestMasterCard_CreateMasterCard_DuplicateLookup_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardWriteRepo{
@@ -246,10 +216,6 @@ func TestMasterCard_CreateMasterCard_DuplicateLookup_PropagatesCancelled(t *test
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
 
-// An empty masterCardgroupId is surfaced as a validation error on
-// "masterCardgroupId" before any domain/repo work, mirroring the guard
-// ImportMasterCards already applies — otherwise the empty id reaches the DB and
-// the FK violation is mis-classified as INTERNAL.
 func TestMasterCard_CreateMasterCard_EmptyGroupIDValidation(t *testing.T) {
 	t.Parallel()
 	uc := newMasterCardWriteUC(t, &mockMasterCardWriteRepo{}, true)
@@ -261,8 +227,6 @@ func TestMasterCard_CreateMasterCard_FrontEmptyValidation(t *testing.T) {
 	t.Parallel()
 	uc := newMasterCardWriteUC(t, &mockMasterCardWriteRepo{}, true)
 	_, err := uc.CreateMasterCard(authedCtx("admin1"), CreateMasterCardInput{MasterCardgroupID: "m1", Front: "   ", Back: "b"})
-	// Create surfaces field validation through the error channel (the union has
-	// no InputValidationError variant).
 	assertValidationError(t, err, "front", "")
 }
 
@@ -282,8 +246,6 @@ func TestMasterCard_CreateMasterCard_RepoErrorWrapped(t *testing.T) {
 	assertInternalChain(t, err, "usecase: master card: create")
 }
 
-// A context cancellation from the non-duplicate repo.Create path passes through
-// unwrapped so the caller's errors.Is identity check succeeds.
 func TestMasterCard_CreateMasterCard_CreateRepo_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardWriteRepo{createErr: context.Canceled}
@@ -292,10 +254,6 @@ func TestMasterCard_CreateMasterCard_CreateRepo_PropagatesCancelled(t *testing.T
 	assertCancelled(t, err)
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
-
-// ---------------------------------------------------------------------------
-// UpdateMasterCard
-// ---------------------------------------------------------------------------
 
 func TestMasterCard_UpdateMasterCard_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
@@ -323,7 +281,6 @@ func TestMasterCard_UpdateMasterCard_Success(t *testing.T) {
 	if out.Card == nil || out.Card.ID != "id-1" {
 		t.Fatalf("expected updated card id-1, got %+v", out.Card)
 	}
-	// The patch must carry the trimmed front.
 	if mc.updatePatch.Front == nil || *mc.updatePatch.Front != "new-front" {
 		t.Fatalf("patch front must be trimmed to %q, got %v", "new-front", mc.updatePatch.Front)
 	}
@@ -347,7 +304,6 @@ func TestMasterCard_UpdateMasterCard_EmptyFrontValidationVariant(t *testing.T) {
 	if out.Validation == nil || out.Validation.Field != "front" {
 		t.Fatalf("expected Validation on field 'front', got %+v", out.Validation)
 	}
-	// The repo must not be touched when the patch fails validation.
 	if mc.updateID != "" {
 		t.Fatalf("repo.Update must not be called on validation failure, got id %q", mc.updateID)
 	}
@@ -375,10 +331,6 @@ func TestMasterCard_UpdateMasterCard_NotFound(t *testing.T) {
 	assertValidationError(t, err, "id", "")
 }
 
-// Renaming a master card's front onto an existing front in the same deck
-// surfaces from the repo as ErrCardDuplicateFront (citext 23505 on Update) and
-// must map to a field-level validation error on "front", not an INTERNAL chain
-// — mirroring cardUsecase.Update's duplicate-front branch.
 func TestMasterCard_UpdateMasterCard_DuplicateFrontValidation(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardWriteRepo{updateErr: repository.ErrCardDuplicateFront}
@@ -405,7 +357,6 @@ func TestMasterCard_UpdateMasterCard_Anonymous(t *testing.T) {
 	assertUnauthenticated(t, err)
 }
 
-// A context cancellation from repo.Update passes through unwrapped.
 func TestMasterCard_UpdateMasterCard_Update_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardWriteRepo{updateErr: context.Canceled}
@@ -415,10 +366,6 @@ func TestMasterCard_UpdateMasterCard_Update_PropagatesCancelled(t *testing.T) {
 	assertCancelled(t, err)
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
-
-// ---------------------------------------------------------------------------
-// DeleteMasterCard
-// ---------------------------------------------------------------------------
 
 func TestMasterCard_DeleteMasterCard_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
@@ -462,7 +409,6 @@ func TestMasterCard_DeleteMasterCard_Anonymous(t *testing.T) {
 	assertUnauthenticated(t, err)
 }
 
-// A context cancellation from repo.Delete passes through unwrapped.
 func TestMasterCard_DeleteMasterCard_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardWriteRepo{deleteErr: context.Canceled}
@@ -471,10 +417,6 @@ func TestMasterCard_DeleteMasterCard_PropagatesCancelled(t *testing.T) {
 	assertCancelled(t, err)
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
-
-// ---------------------------------------------------------------------------
-// DeleteMasterCards (bulk)
-// ---------------------------------------------------------------------------
 
 func TestMasterCard_DeleteMasterCards_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
@@ -499,11 +441,7 @@ func TestMasterCard_DeleteMasterCards_Success(t *testing.T) {
 	}
 }
 
-// TestMasterCard_DeleteMasterCards_DropsMalformedIDs verifies malformed
-// (non-UUID) ids are dropped before the SQL runs: the repo receives only the
-// parseable ids, in order. The id column is uuid-typed, so a malformed id
-// cannot match any row; aborting the whole batch with SQLSTATE 22P02 would
-// contradict the silent-skip semantics the user-card sibling documents.
+// A malformed UUID would abort the entire batch with SQLSTATE 22P02.
 func TestMasterCard_DeleteMasterCards_DropsMalformedIDs(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardWriteRepo{deleteManyResult: 2}
@@ -523,8 +461,6 @@ func TestMasterCard_DeleteMasterCards_DropsMalformedIDs(t *testing.T) {
 	}
 }
 
-// TestMasterCard_DeleteMasterCards_AllMalformedNoOp verifies an all-malformed
-// batch short-circuits to (0, nil) without touching the repository.
 func TestMasterCard_DeleteMasterCards_AllMalformedNoOp(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardWriteRepo{}
@@ -583,7 +519,6 @@ func TestMasterCard_DeleteMasterCards_Anonymous(t *testing.T) {
 	assertUnauthenticated(t, err)
 }
 
-// A context cancellation from repo.DeleteMany passes through unwrapped.
 func TestMasterCard_DeleteMasterCards_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardWriteRepo{deleteManyErr: context.Canceled}
@@ -592,10 +527,6 @@ func TestMasterCard_DeleteMasterCards_PropagatesCancelled(t *testing.T) {
 	assertCancelled(t, err)
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
-
-// ---------------------------------------------------------------------------
-// ImportMasterCards
-// ---------------------------------------------------------------------------
 
 func TestMasterCard_ImportMasterCards_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
@@ -685,7 +616,6 @@ func TestMasterCard_ImportMasterCards_InsertsAndUpdates(t *testing.T) {
 	if mc.upsertCalls != 1 || len(mc.upsertCaptured) != 2 {
 		t.Fatalf("expected UpsertManyTx called once with 2 cards, got calls=%d cards=%d", mc.upsertCalls, len(mc.upsertCaptured))
 	}
-	// Cards must be built for the target deck.
 	for _, c := range mc.upsertCaptured {
 		if c.MasterCardgroupID != "m1" {
 			t.Fatalf("imported card must target deck m1, got %q", c.MasterCardgroupID)
@@ -719,11 +649,7 @@ func TestMasterCard_ImportMasterCards_PerLineErrors(t *testing.T) {
 	}
 }
 
-// master_cards.front is citext, so "Apple" and "apple" collide on the
-// uq_master_cards_cg_front unique index. They MUST be deduplicated before the
-// single ON CONFLICT INSERT in upsertManyTx — otherwise Postgres raises 21000
-// ("ON CONFLICT DO UPDATE command cannot affect row a second time") and the whole
-// import aborts. The Go-side dedup key is therefore case-folded; last wins.
+// Case variants collide under citext, and PostgreSQL rejects updating the same row twice in one upsert (SQLSTATE 21000).
 func TestMasterCard_ImportMasterCards_DeduplicatesCaseInsensitiveFront(t *testing.T) {
 	t.Parallel()
 	process := func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error) {
@@ -742,11 +668,7 @@ func TestMasterCard_ImportMasterCards_DeduplicatesCaseInsensitiveFront(t *testin
 	require.Equal(t, domain.CardText("second"), mc.upsertCaptured[0].Back, "last occurrence wins")
 	require.Len(t, out.Errors, 1)
 	require.Equal(t, CardImportErrKindDuplicate, out.Errors[0].Kind)
-	// The dropped row is the earlier "Apple"; its back is "first".
 	require.Equal(t, "first", out.Errors[0].Back)
-	// The diagnostic must name the WINNING back ("second"), not the dropped
-	// row's own back — the winningBack lookup must use the same case-folded key
-	// as the dedup map.
 	require.Contains(t, out.Errors[0].Message, "second", "diagnostic must reference the winning back")
 }
 
@@ -763,21 +685,12 @@ func TestMasterCard_ImportMasterCards_OverCap(t *testing.T) {
 	mc := &mockMasterCardWriteRepo{}
 	uc := newMasterCardImportUC(t, mc, tx, true, process)
 	_, err := uc.ImportMasterCards(authedCtx("admin1"), ImportMasterCardsInput{MasterCardgroupID: "m1", Payload: b64("ignored")})
-	// Same message as the user path (card_import.go): both route the row cap
-	// through the shared validateImportRows checker.
 	assertValidationError(t, err, "payload", fmt.Sprintf("payload exceeds %d row cap", cardImportParsedRowCap))
-	// All-or-nothing: an over-cap payload never opens a tx or reaches the repo.
 	if *calls != 0 || mc.upsertCalls != 0 {
 		t.Fatalf("over-cap payload must not persist, got tx=%d upserts=%d", *calls, mc.upsertCalls)
 	}
 }
 
-// A row whose front exceeds the per-side grapheme cap parses cleanly through
-// textdic but is rejected pre-dedup by the shared validateImportRows checker,
-// with the SAME typed validation error (field "front", identical message) as the
-// user path in card_import.go. Before this parity fix the master path only
-// enforced the grapheme cap at construction time (post-dedup), diverging from
-// the user path and the batch-import preview.
 func TestMasterCard_ImportMasterCards_OverLengthFront(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a", domain.CardTextMax+1)
@@ -797,8 +710,6 @@ func TestMasterCard_ImportMasterCards_OverLengthFront(t *testing.T) {
 	}
 }
 
-// Mirror of the front test for the back side: an over-length back is rejected
-// pre-dedup with the same typed validation error (field "back") as the user path.
 func TestMasterCard_ImportMasterCards_OverLengthBack(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("b", domain.CardTextMax+1)
@@ -842,10 +753,6 @@ func TestMasterCard_ImportMasterCards_EmptyParseNoPersist(t *testing.T) {
 	}
 }
 
-// A context cancellation surfacing from UpsertManyTx propagates so the resolver
-// classifies it as CANCELLED. The tx closure eris-wraps the repo error, but the
-// outer isContextDone guard still detects the cancellation via errors.Is and
-// returns it (errors.Is-matchable), mirroring card_import.go's Import path.
 func TestMasterCard_ImportMasterCards_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	process := func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error) {
@@ -870,9 +777,6 @@ func TestMasterCard_ImportMasterCards_RepoErrorWrapped(t *testing.T) {
 	assertInternalChain(t, err, "usecase: master card: import")
 }
 
-// A nonexistent (well-formed) masterCardgroupId surfaces from the repo as
-// ErrMasterCardgroupNotFound (FK violation 23503) and must map to a typed
-// validation error on masterCardgroupId, not an INTERNAL chain.
 func TestMasterCard_CreateMasterCard_NonexistentGroupValidation(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardWriteRepo{createErr: repository.ErrMasterCardgroupNotFound}
@@ -881,9 +785,6 @@ func TestMasterCard_CreateMasterCard_NonexistentGroupValidation(t *testing.T) {
 	assertValidationError(t, err, "masterCardgroupId", "")
 }
 
-// The import path surfaces the same FK violation from UpsertManyTx (wrapped by
-// the tx closure); errors.Is must see through the eris wrap and map to the same
-// typed validation error.
 func TestMasterCard_ImportMasterCards_NonexistentGroupValidation(t *testing.T) {
 	t.Parallel()
 	process := func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error) {

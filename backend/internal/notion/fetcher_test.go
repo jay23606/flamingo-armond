@@ -120,9 +120,6 @@ func TestFetcherFetchPagesEmptySliceShortCircuits(t *testing.T) {
 func TestFetcherAbortOnBlockChildrenError(t *testing.T) {
 	t.Parallel()
 
-	// When block children fetch fails, the wrap must
-	// carry "fetch block children" so operators can locate the failure
-	// point in production logs.
 	boom := errors.New("blocks down")
 	blocks := &stubBlockService{t: t, err: boom}
 
@@ -130,9 +127,7 @@ func TestFetcherAbortOnBlockChildrenError(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want boom", err)
 	}
-	// The wrap message should call out block children specifically — this is
-	// what the runbook keys on. Substring assertion rather than eris chain
-	// shape because eris.Wrapf wraps `fetch block children %s` here.
+	// The runbook keys on "fetch block children" to locate failures in production logs.
 	if got := err.Error(); !strings.Contains(got, "fetch block children") {
 		t.Fatalf("err = %q, want substring 'fetch block children'", got)
 	}

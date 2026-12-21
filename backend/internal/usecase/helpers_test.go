@@ -13,7 +13,6 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// assertUnauthenticated asserts that err satisfies errors.Is(err, ucerr.ErrUnauthenticated).
 func assertUnauthenticated(t *testing.T, err error) {
 	t.Helper()
 	if !errors.Is(err, ucerr.ErrUnauthenticated) {
@@ -21,9 +20,6 @@ func assertUnauthenticated(t *testing.T, err error) {
 	}
 }
 
-// assertValidationError asserts that err narrows to *ucerr.ValidationError via errors.AsType.
-// When field is non-empty, also asserts ve.Field == field.
-// When message is non-empty, also asserts ve.Message == message.
 func assertValidationError(t *testing.T, err error, field, message string) {
 	t.Helper()
 	ve, ok := errors.AsType[*ucerr.ValidationError](err)
@@ -38,8 +34,6 @@ func assertValidationError(t *testing.T, err error, field, message string) {
 	}
 }
 
-// assertForbidden asserts that err narrows to *ucerr.ForbiddenError via errors.AsType.
-// When message is non-empty, also asserts fe.Message == message.
 func assertForbidden(t *testing.T, err error, message string) {
 	t.Helper()
 	fe, ok := errors.AsType[*ucerr.ForbiddenError](err)
@@ -51,8 +45,6 @@ func assertForbidden(t *testing.T, err error, message string) {
 	}
 }
 
-// assertCancelled asserts that err satisfies errors.Is for context.Canceled or
-// context.DeadlineExceeded.
 func assertCancelled(t *testing.T, err error) {
 	t.Helper()
 	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
@@ -60,11 +52,6 @@ func assertCancelled(t *testing.T, err error) {
 	}
 }
 
-// assertInternalChain asserts that err is non-nil, does not match any of the
-// typed-error narrowings (Unauthenticated, ValidationError, ForbiddenError,
-// Cancelled/DeadlineExceeded), and that at least one frame in the eris unpack
-// chain (ErrChain wrap messages, ErrRoot message, or ErrExternal message)
-// contains wantSubstr.
 func assertInternalChain(t *testing.T, err error, wantSubstr string) {
 	t.Helper()
 	if err == nil {
@@ -85,7 +72,6 @@ func assertInternalChain(t *testing.T, err error, wantSubstr string) {
 
 	unpacked := eris.Unpack(err)
 
-	// Collect all text from the unpack chain.
 	var frames []string
 	for _, link := range unpacked.ErrChain {
 		frames = append(frames, link.Msg)
@@ -105,12 +91,9 @@ func assertInternalChain(t *testing.T, err error, wantSubstr string) {
 	t.Fatalf("assertInternalChain: no frame contains %q; frames: %v", wantSubstr, frames)
 }
 
-// --- Positive-path tests for each helper ---
-
 func TestAssertUnauthenticated_Passes(t *testing.T) {
 	t.Parallel()
 	assertUnauthenticated(t, ucerr.ErrUnauthenticated)
-	// Also passes when wrapped with eris.
 	assertUnauthenticated(t, eris.Wrap(ucerr.ErrUnauthenticated, "outer"))
 }
 
@@ -118,15 +101,15 @@ func TestAssertValidationError_Passes(t *testing.T) {
 	t.Parallel()
 	err := &ucerr.ValidationError{Field: "name", Message: "required"}
 	assertValidationError(t, err, "name", "required")
-	assertValidationError(t, err, "name", "") // skips message check
-	assertValidationError(t, err, "", "")     // skips both checks
+	assertValidationError(t, err, "name", "")
+	assertValidationError(t, err, "", "")
 }
 
 func TestAssertForbidden_Passes(t *testing.T) {
 	t.Parallel()
 	err := &ucerr.ForbiddenError{Message: "no access"}
 	assertForbidden(t, err, "no access")
-	assertForbidden(t, err, "") // skips message check
+	assertForbidden(t, err, "")
 }
 
 func TestAssertCancelled_Passes(t *testing.T) {
@@ -141,17 +124,13 @@ func TestAssertInternalChain_Passes(t *testing.T) {
 	base := errors.New("db: timeout")
 	err := eris.Wrap(base, "usecase: fetch user")
 	assertInternalChain(t, err, "usecase: fetch user")
-	assertInternalChain(t, err, "db: timeout") // matches ErrExternal frame
+	assertInternalChain(t, err, "db: timeout")
 }
 
-// newTestLogger returns a *slog.Logger backed by slog.DiscardHandler so unit
-// tests can construct usecases without producing log noise.
 func newTestLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-// mockAdminChecker is a stub for the AdminChecker interface. Admin-facing
-// usecase tests wrap it via NewAdminGate(...).
 type mockAdminChecker struct {
 	isAdmin bool
 	err     error
@@ -166,9 +145,7 @@ func (m *mockAdminChecker) IsAdmin(_ context.Context, _ string) (bool, error) {
 
 type fakeTx struct{ repository.Tx }
 
-// fakeTxRunner returns a repository.TxRunner that invokes fn with a nil repository.Tx. The
-// repository under test is the mock, which ignores tx anyway, so this is
-// sufficient to exercise HandleSwipe without a real database.
+// The mock repository ignores the transaction, so nil is sufficient.
 func fakeTxRunner() repository.TxRunner {
 	return func(_ context.Context, fn func(tx repository.Tx) error) error {
 		return fn(nil)

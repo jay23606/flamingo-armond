@@ -8,11 +8,8 @@ import (
 	"backend/internal/database"
 )
 
-// TestDropUserCardFSRSLastRating_DownUpRoundtrip pins the rollback shape: the
-// down restores last_rating as a nullable smallint without re-running the
-// swipe_records backfill, which the pre-drop mapper needs to read rows.
-//
-// t.Parallel() is intentionally absent: migrations change global suite state.
+// Rollback must restore a nullable smallint for mapper compatibility.
+// Migrations change global suite state, so this test must run serially.
 func TestDropUserCardFSRSLastRating_DownUpRoundtrip(t *testing.T) {
 	// Named versions avoid relative step counts that drift after new migrations.
 	const (

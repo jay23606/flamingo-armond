@@ -58,8 +58,7 @@ func runTests(m *testing.M) int {
 		tcpostgres.WithDatabase("flamingo_test"),
 		tcpostgres.WithUsername("test"),
 		tcpostgres.WithPassword("test"),
-		// BasicWaitStrategies matches the pattern used by database/repository
-		// tests: the default wait is racy against postgres's init-time restart.
+		// The default wait can race with the PostgreSQL restart during initialization.
 		tcpostgres.BasicWaitStrategies(),
 	)
 	if err != nil {
@@ -108,8 +107,6 @@ func setNotionSyncEnv(t *testing.T) {
 	t.Setenv("NOTION_SYNC_TOKEN", "sync-test-token")
 }
 
-// unsetNotionSyncEnv blanks all four NOTION_* vars so that run() treats
-// notion-sync as disabled and skips registering /internal/notion-sync.
 func unsetNotionSyncEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("NOTION_TOKEN", "")
@@ -161,14 +158,10 @@ func TestHealthEndpoint_Head(t *testing.T) {
 	}
 	defer res.Body.Close()
 
-	// HEAD must succeed (not 405) so external uptime monitors that only issue
-	// HEAD requests classify the service as up while still resetting Render's
-	// free-tier idle timer.
 	if res.StatusCode != http.StatusOK {
 		t.Errorf("status = %d, want %d", res.StatusCode, http.StatusOK)
 	}
 
-	// Per HTTP semantics net/http strips the body from a HEAD response.
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		t.Fatalf("read body: %v", err)
@@ -206,10 +199,6 @@ func TestRootEndpoint_Head(t *testing.T) {
 	}
 }
 
-// TestBuildResolver_WiresResolverAndHandlers is a wiring smoke test: it asserts
-// buildResolver returns a non-nil resolver and ping handler, and a nil notion
-// sync handler when notion sync is disabled. It uses the testcontainer Postgres
-// (testDBURL) opened the same way the other DB-backed tests in this file do.
 func TestBuildResolver_WiresResolverAndHandlers(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -226,7 +215,7 @@ func TestBuildResolver_WiresResolverAndHandlers(t *testing.T) {
 
 	resolvers, pingHandler, notionSyncHandler, err := buildResolver(
 		repos, adminGate, slog.New(slog.DiscardHandler),
-		notionsync.EnvConfig{}, true /* notionSyncDisabled */, "ping-token",
+		notionsync.EnvConfig{}, true, "ping-token",
 	)
 	if err != nil {
 		t.Fatalf("buildResolver returned error: %v", err)
@@ -242,10 +231,6 @@ func TestBuildResolver_WiresResolverAndHandlers(t *testing.T) {
 	}
 }
 
-// TestBuildResolver_NotionEnabledRetryConfigError asserts that when notion sync
-// is enabled, a malformed notion retry-config env var (NOTION_MAX_ATTEMPTS) makes
-// buildResolver propagate notion.RetryConfigFromEnv's error and return a nil
-// resolver. It reuses the same testcontainer Postgres harness as the wiring test.
 func TestBuildResolver_NotionEnabledRetryConfigError(t *testing.T) {
 	t.Setenv("NOTION_MAX_ATTEMPTS", "not-a-number")
 
@@ -264,7 +249,7 @@ func TestBuildResolver_NotionEnabledRetryConfigError(t *testing.T) {
 
 	resolvers, _, _, err := buildResolver(
 		repos, adminGate, slog.New(slog.DiscardHandler),
-		notionsync.EnvConfig{}, false /* notionSyncDisabled */, "ping-token",
+		notionsync.EnvConfig{}, false, "ping-token",
 	)
 	if err == nil {
 		t.Fatal("expected error from invalid NOTION_MAX_ATTEMPTS, got nil")
@@ -274,11 +259,6 @@ func TestBuildResolver_NotionEnabledRetryConfigError(t *testing.T) {
 	}
 }
 
-// TestBuildNotionIntegration_RetryConfigError drives the extracted helper's only
-// error path directly: a malformed NOTION_MAX_ATTEMPTS makes
-// notion.RetryConfigFromEnv fail, so buildNotionIntegration must return that error
-// unchanged and a nil sync handler. The error path returns before any DB-backed
-// wiring, so no testcontainer Postgres is needed.
 func TestBuildNotionIntegration_RetryConfigError(t *testing.T) {
 	t.Setenv("NOTION_MAX_ATTEMPTS", "not-a-number")
 
@@ -364,10 +344,6 @@ func TestRunGracefulShutdown(t *testing.T) {
 	}
 }
 
-// TestRun_NotionSyncDisabledWhenEnvMissing verifies that when all five
-// NOTION_* env vars are absent, run() starts successfully and the router does
-// not register /internal/notion-sync (the nil-guard in newRouter skips it).
-// A POST to that path must return 404.
 func TestRun_NotionSyncDisabledWhenEnvMissing(t *testing.T) {
 	tsJWKS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -396,7 +372,6 @@ func TestRun_NotionSyncDisabledWhenEnvMissing(t *testing.T) {
 
 	waitHealthy(t, port, 3*time.Second)
 
-	// /internal/notion-sync must be absent from the router when the handler is nil.
 	res, err := http.Post("http://127.0.0.1:"+port+"/internal/notion-sync", "application/json", nil)
 	if err != nil {
 		t.Fatalf("POST /internal/notion-sync: %v", err)
@@ -418,9 +393,6 @@ func TestRun_NotionSyncDisabledWhenEnvMissing(t *testing.T) {
 	}
 }
 
-// TestRun_WarnsAtBootWhenNoAdminExists pins the warnIfNoAdmin call inside
-// run(). The helper returns nothing, so deleting the call still compiles and
-// the helper's own unit tests stay green; only run()'s log output notices.
 func TestRun_WarnsAtBootWhenNoAdminExists(t *testing.T) {
 	db, err := database.Open(t.Context(), database.Config{URL: testDBURL})
 	if err != nil {
@@ -576,17 +548,10 @@ func TestGraphQLHealth(t *testing.T) {
 	}
 }
 
-// TestQueryEndpoint_RejectsOversizedBody asserts that a POST to /query whose
-// body exceeds the body-size cap is rejected with 413 before gqlgen buffers it
-// into memory. Without the middleware.BodyLimit guard in newRouter, gqlgen's
-// transport.POST reads the whole body and this request would not return 413.
-// The /query group uses noopAuthMW, so this vector is reachable unauthenticated.
 func TestQueryEndpoint_RejectsOversizedBody(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t)
 
-	// One byte over the cap. Content is irrelevant: BodyLimit rejects on the
-	// Content-Length header before the GraphQL transport reads the body.
 	oversized := bytes.Repeat([]byte("a"), int(queryBodyLimitBytes)+1)
 	res, err := http.Post(ts.URL+"/query", "application/json", bytes.NewReader(oversized))
 	if err != nil {
@@ -599,17 +564,10 @@ func TestQueryEndpoint_RejectsOversizedBody(t *testing.T) {
 	}
 }
 
-// TestQueryEndpoint_AcceptsLargePayloadUnderCap asserts that a legitimately
-// large request — bigger than the 1 MiB card-import cap but under the 2 MiB
-// body limit — still passes the BodyLimit guard and executes normally. The
-// query is padded to ~1.5 MiB with a trailing GraphQL comment, which the lexer
-// ignores, so { health } resolves to "ok".
 func TestQueryEndpoint_AcceptsLargePayloadUnderCap(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t)
 
-	// 1.5 MiB of comment padding: comfortably above the 1 MiB card-import cap,
-	// comfortably below the 2 MiB body limit.
 	padding := strings.Repeat("a", 1536*1024)
 	query := "{ health }\n#" + padding
 	reqBody, err := json.Marshal(map[string]string{"query": query})
@@ -647,9 +605,6 @@ func TestQueryEndpoint_AcceptsLargePayloadUnderCap(t *testing.T) {
 	}
 }
 
-// jwtFixture bundles an ECDSA signing key plus a JWKS endpoint that exposes its
-// public key, so integration tests can mint Supabase-shaped JWTs that the real
-// auth.AuthMiddleware will accept.
 type jwtFixture struct {
 	priv     *ecdsa.PrivateKey
 	kid      string
@@ -665,28 +620,8 @@ func newJWTFixture(t *testing.T) *jwtFixture {
 		t.Fatalf("generate ecdsa key: %v", err)
 	}
 	kid := "test-kid"
-	// Build a JWKS entry for the test JWKS endpoint. The handler below serves
-	// these as JSON Web Keys per RFC 7517/7518: an "EC" key on curve "P-256"
-	// is described by the base64url-encoded x and y coordinates of its public
-	// point (RFC 7518 §6.2.1).
-	//
-	// Go 1.26 deprecated direct access to ecdsa.PublicKey.X / Y because:
-	//   1. *big.Int handles are mutable — callers could overwrite the raw
-	//      coordinates and produce an invalid key.
-	//   2. *big.Int operations are not constant-time, so reading the
-	//      coordinates with .Bytes() leaks timing information on shared
-	//      buffers.
-	//
-	// (*ecdsa.PublicKey).Bytes (added in Go 1.25) returns the SEC1
-	// uncompressed encoding:
-	//
-	//   pub = 0x04 || X (32 bytes, big-endian) || Y (32 bytes, big-endian)
-	//
-	// For P-256 that is exactly 65 bytes, so pub[1:33] is X and pub[33:] is Y.
-	// Unlike (*big.Int).Bytes(), .Bytes() always pads to the curve byte length
-	// (32 for P-256), which is what JWKS requires — the previous code path
-	// could emit a 31-byte coordinate when X or Y happened to have a leading
-	// zero, yielding a JWKS entry that some parsers reject.
+	// RFC 7518 §6.2.1 requires full-width coordinates, including leading zeros.
+	// Uncompressed SEC1 P-256 encoding is 0x04 followed by 32 bytes each for X and Y.
 	pub, err := priv.PublicKey.Bytes()
 	if err != nil {
 		t.Fatalf("public key bytes: %v", err)
@@ -726,8 +661,7 @@ func (f *jwtFixture) sign(t *testing.T, sub string) string {
 	return signed
 }
 
-// insertAuthUser inserts a row into auth.users so the handle_new_user trigger
-// creates the matching public.users row. Returns the generated user id.
+// The handle_new_user trigger creates the matching public.users row.
 func insertAuthUser(t *testing.T, ctx context.Context) string {
 	t.Helper()
 	pool, err := pgxpool.New(ctx, testDBURL)
@@ -753,7 +687,6 @@ func insertAuthUser(t *testing.T, ctx context.Context) string {
 	return id
 }
 
-// postGraphQL sends a GraphQL POST and decodes the envelope.
 func postGraphQL(t *testing.T, url, body, bearer string) map[string]any {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
@@ -835,7 +768,6 @@ func TestGraphQL_UpdateProfile_Authenticated(t *testing.T) {
 		t.Fatalf("expected bio=hi, got %v", user["bio"])
 	}
 
-	// Re-query me to verify persistence.
 	meResp := postGraphQL(t, ts.URL+"/query",
 		`{"query":"{ me { id displayName bio } }"}`, tok)
 	if errs, ok := meResp["errors"].([]any); ok && len(errs) > 0 {
@@ -854,9 +786,6 @@ func TestGraphQL_UpdateProfile_Authenticated(t *testing.T) {
 	}
 }
 
-// build101ComplexityQuery returns a GraphQL query body whose complexity exceeds
-// 100. Each alias of "me { id displayName bio avatarUrl }" costs 5 points
-// (1 for me + 4 scalar fields). 21 aliases = 105 points > limit of 100.
 func build101ComplexityQuery() string {
 	var sb strings.Builder
 	sb.WriteString(`{"query":"query {`)
@@ -867,7 +796,6 @@ func build101ComplexityQuery() string {
 	return sb.String()
 }
 
-// postRaw POSTs body to url and returns the raw response bytes.
 func postRaw(t *testing.T, url, body string) []byte {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
@@ -939,8 +867,6 @@ func TestIntrospection_GatedByEnv(t *testing.T) {
 	}
 }
 
-// getStatus issues a GET and returns only the HTTP status code. Used for
-// routes whose body is not JSON (the Playground UI serves HTML).
 func getStatus(t *testing.T, url string) int {
 	t.Helper()
 	res, err := http.Get(url)
@@ -951,9 +877,6 @@ func getStatus(t *testing.T, url string) int {
 	return res.StatusCode
 }
 
-// installInMemoryTracer wires a fresh in-memory exporter as the global
-// TracerProvider so individual tests can inspect emitted spans.
-// The returned flush function must be called before reading spans.
 func installInMemoryTracer(t *testing.T) (*tracetest.InMemoryExporter, func()) {
 	t.Helper()
 	exp := tracetest.NewInMemoryExporter()
@@ -1004,9 +927,7 @@ func TestGraphQL_Me_EmitsSpans(t *testing.T) {
 	if len(spans) < 2 {
 		t.Fatalf("expected >=2 spans (operation + resolver), got %d: names=%v", len(spans), names)
 	}
-	// otelgqlgen v0.17 emits the operation span as the operation name (e.g. "Me").
-	// Accept either the bare operation name or the "query Me" form so the test
-	// survives a future library bump.
+	// The operation span name can vary across otelgqlgen versions.
 	var sawOperation bool
 	for _, n := range names {
 		if n == "Me" || n == "query Me" || strings.Contains(n, "Me") {
@@ -1040,7 +961,6 @@ func TestGraphQL_APQ_HashOnly_Roundtrip(t *testing.T) {
 	const query = `query Me { me { id displayName } }`
 	hash := sha256Hex(query)
 
-	// 1st POST: full query + hash to populate the APQ cache.
 	firstBody := fmt.Sprintf(
 		`{"query":%q,"extensions":{"persistedQuery":{"version":1,"sha256Hash":%q}}}`,
 		query, hash,
@@ -1054,7 +974,6 @@ func TestGraphQL_APQ_HashOnly_Roundtrip(t *testing.T) {
 		t.Fatalf("1st request: expected data.me, resp=%v", resp1)
 	}
 
-	// 2nd POST: hash-only (no `query` field). Should resolve from APQ cache.
 	secondBody := fmt.Sprintf(
 		`{"extensions":{"persistedQuery":{"version":1,"sha256Hash":%q}}}`,
 		hash,
@@ -1078,13 +997,9 @@ func sha256Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// TestGraphQL_PropagatesTraceparent verifies that an incoming W3C traceparent
-// header is extracted by the otelhttp layer and that all emitted spans share
-// the trace ID supplied by the caller.
 func TestGraphQL_PropagatesTraceparent(t *testing.T) {
 	exp, flush := installInMemoryTracer(t)
 
-	// The /query group uses noopAuthMW so no real JWT is needed here.
 	ts := newTestServer(t)
 
 	const (
@@ -1157,11 +1072,7 @@ func TestGraphQL_PropagatesTraceparent(t *testing.T) {
 		t.Errorf("expected a gqlgen operation or resolver span, got: %v", names)
 	}
 
-	// Verify the parent-child relationship: at least one server-side span must
-	// have its Parent pointing at the injected (remote) span. This catches the
-	// regression where otelhttp ignores the inbound traceparent and silently
-	// creates a new root span — the spans would all share a *new* trace ID
-	// instead of rooting back to the caller's spanIDHex.
+	// Spans can share a new trace ID even if otelhttp ignores the incoming parent.
 	var sawInjectedParent bool
 	for _, s := range spans {
 		if s.Parent.SpanID().String() == spanIDHex &&
@@ -1179,9 +1090,6 @@ func TestGraphQL_PropagatesTraceparent(t *testing.T) {
 	}
 }
 
-// TestLoader_Middleware_DoesNotBreakQuery selects me.lastSignInAt so the
-// request resolves LastSignInByUserID through the real router's
-// loader.Middleware, pinning that the router forwards its user repository.
 func TestLoader_Middleware_DoesNotBreakQuery(t *testing.T) {
 	f := newJWTFixture(t)
 	ts, _ := newGraphQLTestServer(t, f)
@@ -1207,9 +1115,6 @@ func TestLoader_Middleware_DoesNotBreakQuery(t *testing.T) {
 	}
 }
 
-// createTestCardgroup calls the createCardgroup mutation and returns the new cardgroup id.
-// It serialises the full JSON body via json.Marshal so name is always a valid JSON string.
-// Uses the CreateCardgroupResult union selection set; validates __typename before extracting the id.
 func createTestCardgroup(t *testing.T, srvURL, bearer, name string) string {
 	t.Helper()
 	gqlQuery := fmt.Sprintf(`mutation { createCardgroup(input: {name: %s}) { __typename ... on CreateCardgroupSuccess { cardgroup { id name } } ... on InputValidationError { field message } } }`, gqlStringLit(name))
@@ -1242,10 +1147,6 @@ func createTestCardgroup(t *testing.T, srvURL, bearer, name string) string {
 
 func createTestCard(t *testing.T, srvURL, bearer, cardgroupID, front, back string) string {
 	t.Helper()
-	// createCard now returns the CreateCardResult union: CreateCardSuccess on
-	// the happy path, CardDuplicateFrontError when (cardgroup_id, front)
-	// collides. The selection set discriminates via __typename so this helper
-	// can assert success and surface the duplicate-front payload as a test failure.
 	gqlQuery := fmt.Sprintf(`mutation {
 		createCard(input: {cardgroupId: %s, front: %s, back: %s}) {
 			__typename
@@ -1289,8 +1190,6 @@ func createTestCard(t *testing.T, srvURL, bearer, cardgroupID, front, back strin
 	return id
 }
 
-// gqlStringLit returns s as a GraphQL string literal (double-quoted, with internal
-// double-quotes and backslashes escaped). UUIDs and plain ASCII names are returned as-is.
 func gqlStringLit(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `"`, `\"`)
@@ -1340,7 +1239,6 @@ func TestGraphQL_MyCardgroupsConnection_DoesNotLeakOtherUsers(t *testing.T) {
 	subB := insertAuthUser(t, ctx)
 	tokB := f.sign(t, subB)
 
-	// B sees zero cardgroups before creating any.
 	resp := postGraphQL(t, ts.URL+"/query", `{"query":"{ myCardgroupsConnection(first: 100) { edges { node { id } } totalCount } }"}`, tokB)
 	if errs, ok := resp["errors"].([]any); ok && len(errs) > 0 {
 		t.Fatalf("myCardgroupsConnection (B, empty) errors: %v", errs)
@@ -1354,7 +1252,6 @@ func TestGraphQL_MyCardgroupsConnection_DoesNotLeakOtherUsers(t *testing.T) {
 		t.Fatalf("expected B totalCount=0 before creating any cardgroup, got %v", got)
 	}
 
-	// B creates one; now B sees exactly one and A still sees exactly one.
 	createTestCardgroup(t, ts.URL, tokB, "B's group")
 
 	respB2 := postGraphQL(t, ts.URL+"/query", `{"query":"{ myCardgroupsConnection(first: 100) { edges { node { id } } totalCount } }"}`, tokB)
@@ -1378,9 +1275,6 @@ func TestGraphQL_MyCardgroupsConnection_DoesNotLeakOtherUsers(t *testing.T) {
 	}
 }
 
-// TestGraphQL_SetLastViewedCardgroup_HappyPath verifies that an authenticated
-// user can record a cardgroup as last-viewed and the response carries
-// __typename SetLastViewedCardgroupSuccess with the matching user and cardgroup.
 func TestGraphQL_SetLastViewedCardgroup_HappyPath(t *testing.T) {
 	f := newJWTFixture(t)
 	ts, _ := newGraphQLTestServer(t, f)
@@ -1476,13 +1370,8 @@ func TestGraphQL_HandleSwipe_HappyPath(t *testing.T) {
 	}
 }
 
-// panicUserRoleRepo is an embed base that satisfies repository.UserRoleRepository
-// with every method panicking. Concrete stubs embed this and override only the
-// methods their test exercises; any unexpected call fails loudly.
 type panicUserRoleRepo struct{ repository.UserRoleRepository }
 
-// failingCountRepo satisfies repository.UserRoleRepository with only CountAdmins
-// implemented. All other methods panic via the embedded panicUserRoleRepo.
 type failingCountRepo struct {
 	panicUserRoleRepo
 	err error
@@ -1492,9 +1381,6 @@ func (f failingCountRepo) CountAdmins(_ context.Context) (int64, error) {
 	return 0, f.err
 }
 
-// existingAdminRepo satisfies repository.UserRoleRepository with CountAdmins
-// returning a fixed count. Used by the deterministic tests for the zero-admin
-// branch (count 0 → WARN) and the admin-exists branch (count > 0 → no WARN).
 type existingAdminRepo struct {
 	panicUserRoleRepo
 	count int64
@@ -1504,8 +1390,6 @@ func (e existingAdminRepo) CountAdmins(_ context.Context) (int64, error) {
 	return e.count, nil
 }
 
-// decodeLogRecords parses newline-delimited JSON log output from a bytes.Buffer
-// and returns the decoded records. Fatals on malformed JSON.
 func decodeLogRecords(t *testing.T, buf *bytes.Buffer) []map[string]any {
 	t.Helper()
 	var records []map[string]any
@@ -1522,17 +1406,11 @@ func decodeLogRecords(t *testing.T, buf *bytes.Buffer) []map[string]any {
 	return records
 }
 
-// TestWarnIfNoAdmin_WarnOnCountError verifies that a DB failure in
-// CountAdmins is non-fatal: warnIfNoAdmin emits a structured WARN with
-// error_chain.root.stack and returns.
 func TestWarnIfNoAdmin_WarnOnCountError(t *testing.T) {
 	ctx := t.Context()
 
-	// Use a stub that returns an eris error so the structural error_chain
-	// assertion (root.stack non-empty) exercises the production error path.
 	stub := failingCountRepo{err: eris.New("repository: simulated DB failure")}
 
-	// Capture log output at WARN+ level.
 	var buf bytes.Buffer
 	logger := slog.New(logging.NewContextHandler(
 		slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}),
@@ -1543,7 +1421,6 @@ func TestWarnIfNoAdmin_WarnOnCountError(t *testing.T) {
 
 	records := decodeLogRecords(t, &buf)
 
-	// 1. The "admin count check failed" WARN must be present.
 	const wantCountErrMsg = "admin bootstrap: admin count check failed"
 	var countErrRec map[string]any
 	for _, rec := range records {
@@ -1556,12 +1433,10 @@ func TestWarnIfNoAdmin_WarnOnCountError(t *testing.T) {
 		t.Fatalf("expected WARN log line %q not found in output: %s", wantCountErrMsg, buf.String())
 	}
 
-	// 2. Assert level is WARN.
 	if got, _ := countErrRec["level"].(string); got != "WARN" {
 		t.Errorf("want level=WARN, got %q", got)
 	}
 
-	// 3. Assert structural error_chain shape (root.stack non-empty).
 	chain, ok := countErrRec["error_chain"].(map[string]any)
 	if !ok {
 		t.Fatalf("error_chain is not a JSON object: %T", countErrRec["error_chain"])
@@ -1576,8 +1451,6 @@ func TestWarnIfNoAdmin_WarnOnCountError(t *testing.T) {
 		}
 	}
 
-	// 4. The "no admin role-holder" WARN must NOT appear — the count failed,
-	//    so we never learned whether adminCount == 0.
 	const wantNoAdminMsg = "admin bootstrap: no admin role-holder exists"
 	for _, rec := range records {
 		if rec["msg"] == wantNoAdminMsg {
@@ -1586,9 +1459,7 @@ func TestWarnIfNoAdmin_WarnOnCountError(t *testing.T) {
 	}
 }
 
-// TestWarnIfNoAdmin_WarnOnStdlibCountError proves the eris.Wrap at the log
-// site is load-bearing: a plain errors.New from the counter has no stack, so
-// error_chain.root.stack is present only because warnIfNoAdmin wraps it.
+// A plain errors.New has no stack, so only the eris wrapper can supply one.
 func TestWarnIfNoAdmin_WarnOnStdlibCountError(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
@@ -1606,8 +1477,6 @@ func TestWarnIfNoAdmin_WarnOnStdlibCountError(t *testing.T) {
 	}
 }
 
-// TestWarnIfNoAdmin_WarnsWhenCountIsZero drives the zero-admin branch with a
-// stub, so it never skips, and pins the admin_count attribute the docs quote.
 func TestWarnIfNoAdmin_WarnsWhenCountIsZero(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -1627,8 +1496,6 @@ func TestWarnIfNoAdmin_WarnsWhenCountIsZero(t *testing.T) {
 	}
 }
 
-// TestGraphQL_ContentType_POST verifies that a GraphQL POST response carries
-// the Content-Type header set by the transport.POST ResponseHeaders override.
 func TestGraphQL_ContentType_POST(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t)
@@ -1651,12 +1518,9 @@ func TestGraphQL_ContentType_POST(t *testing.T) {
 	}
 }
 
-// TestWarnIfNoAdmin_NoWarnWhenAdminExists covers the admin-exists branch:
-// when at least one admin role-holder exists, warnIfNoAdmin emits no log lines.
 func TestWarnIfNoAdmin_NoWarnWhenAdminExists(t *testing.T) {
 	ctx := t.Context()
 
-	// Stub returns count=1 (at least one admin already exists).
 	stub := existingAdminRepo{count: 1}
 
 	var buf bytes.Buffer
@@ -1702,12 +1566,6 @@ func TestServerConfigFromEnv(t *testing.T) {
 	}
 }
 
-// TestServerConfigFromEnv_Introspection pins the single-predicate resolution of
-// GRAPHQL_INTROSPECTION into the one introspectionEnabled flag. Only "on" enables
-// introspection; "off", unset, and a stray value like "true" all disable it. The
-// "true" case proves the fix: the prior split gates (one `== "on"`, one `!= "off"`)
-// disagreed on "true", serving a Playground UI against a server with introspection
-// disabled.
 func TestServerConfigFromEnv_Introspection(t *testing.T) {
 	cases := []struct {
 		name string

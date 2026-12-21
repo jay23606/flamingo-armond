@@ -1,5 +1,3 @@
-// Package textdic tests internal lexer behaviour that is not exercisable
-// through the public Process API alone.
 package textdic
 
 import (
@@ -8,33 +6,24 @@ import (
 	"unicode"
 )
 
-// jp builds a string from raw rune code points so all CJK literals remain
-// ASCII in committed source while the lexer sees real Unicode at runtime.
+// Raw rune code points keep CJK literals ASCII in committed source.
 func jpRune(runes ...rune) string { return string(runes) }
 
 var (
-	lexDefDog  = jpRune(0x72AC) // han "dog"
-	lexDefCat  = jpRune(0x732B) // han "cat"
-	lexDefBird = jpRune(0x9CE5) // han "bird"
+	lexDefDog  = jpRune(0x72AC)
+	lexDefCat  = jpRune(0x732B)
+	lexDefBird = jpRune(0x9CE5)
 )
 
-// TestLexer_PeekIsNonDestructive_CRLF verifies that calling Peek() before
-// Lex() does not consume any input. The test checks that CRLF line endings
-// produce the correct token sequence and line numbers regardless of how many
-// times Peek is called beforehand.
 func TestLexer_PeekIsNonDestructive_CRLF(t *testing.T) {
 	t.Parallel()
 
-	// Input has three entries separated by CRLF line endings.
 	input := "alpha " + lexDefDog + "\r\n" +
 		"beta " + lexDefCat + "\r\n" +
 		"gamma " + lexDefBird + "\r\n"
 
-	// Lex the input without any leading Peek calls to establish a baseline.
 	wantTokens := lexAll(t, newLexer(input))
 
-	// Lex again but call Peek() multiple times at the very start before any
-	// Lex call. Peek must be a no-op w.r.t. the token stream.
 	l2 := newLexer(input)
 	for i := 0; i < 5; i++ {
 		l2.Peek()
@@ -53,7 +42,6 @@ func TestLexer_PeekIsNonDestructive_CRLF(t *testing.T) {
 		}
 	}
 
-	// Cross-check: words must appear on lines 1, 2, 3 respectively.
 	wordLines := make([]int, 0, 3)
 	for _, tk := range gotTokens {
 		if tk.tok == WORD {
@@ -70,9 +58,6 @@ func TestLexer_PeekIsNonDestructive_CRLF(t *testing.T) {
 	}
 }
 
-// TestLexer_PeekDoesNotAdvanceCursor verifies that Peek returns the correct
-// rune and does not shift the read position so a subsequent ReadRune still
-// sees the same rune.
 func TestLexer_PeekDoesNotAdvanceCursor(t *testing.T) {
 	t.Parallel()
 
@@ -87,7 +72,6 @@ func TestLexer_PeekDoesNotAdvanceCursor(t *testing.T) {
 		t.Errorf("Peek returned %q, want 'h'", first)
 	}
 
-	// ReadRune must still return 'h' because Peek must not advance the cursor.
 	r, _, err := l.input.ReadRune()
 	if err != nil {
 		t.Fatalf("ReadRune after Peek: %v", err)
@@ -181,14 +165,12 @@ func TestLexer_WordKeepsEmbeddedParenWithoutLeadingSpace(t *testing.T) {
 	}
 }
 
-// tokenRecord is a minimal snapshot of one lexed token for comparison.
 type tokenRecord struct {
 	tok  int
 	str  string
 	line int
 }
 
-// lexAll drives the lexer to EOF and collects all emitted tokens.
 func lexAll(t *testing.T, l *lexer) []tokenRecord {
 	t.Helper()
 	var out []tokenRecord
@@ -198,8 +180,6 @@ func lexAll(t *testing.T, l *lexer) []tokenRecord {
 		if tok == 0 {
 			break
 		}
-		// Normalise the string field: for NEWLINE tokens lval.str is empty,
-		// which is fine. Strip trailing Unicode spaces to match lexRun behaviour.
 		out = append(out, tokenRecord{
 			tok:  tok,
 			str:  strings.TrimRightFunc(lval.str, unicode.IsSpace),

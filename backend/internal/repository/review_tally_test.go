@@ -24,7 +24,6 @@ func tallyReview(at time.Time) domain.SwipeRecord {
 		PhaseBefore: domain.FSRSPhaseReview, StabilityBefore: domain.LearnedStabilityDays, DifficultyAfter: 1}
 }
 
-// seedTallyReviews gives each fixture a separate owner and returns the first review ID.
 func seedTallyReviews(t *testing.T, reviews ...domain.SwipeRecord) (string, string) {
 	t.Helper()
 	ctx := context.Background()
@@ -94,7 +93,6 @@ func TestTallyReviewsByUser_Property_MatchesReferenceModel(t *testing.T) {
 		reviews = append(reviews, r)
 	}
 
-	// Reproduce the per-swipe Go rules independently of the SQL grouping.
 	want := map[domain.ReviewTally]domain.ReviewTally{}
 	for _, r := range reviews {
 		if r.ReviewedAt.Before(w.Since) {

@@ -53,7 +53,7 @@ func TestConnectionCounts_Property_MatchFullWalk(t *testing.T) {
 	tag := uuidShort()
 	master := insertDraftMCG(t, ctx, "parent-"+uuidShort())
 
-	// The plain x rows match both wildcard patterns if escaping regresses.
+	// The xa and xb suffixes expose unescaped % and _ wildcards.
 	suffixes := []string{"%a", "_b", "xa", "xb", "%a", "_b", "%a", "_b"}
 	for range 8 {
 		suffixes = append(suffixes, []string{"%a", "_b", "xa", "xb", "plain"}[rng.IntN(5)])
@@ -81,7 +81,6 @@ func TestConnectionCounts_Property_MatchFullWalk(t *testing.T) {
 		}
 	}
 	insertNamedCardgroups(t, ctx, owner, names)
-	// Include matching rows outside each authorized scope.
 	other := insertNamedCardgroups(t, ctx, insertAuthUser(t, ctx), names[:1])[0]
 	require.NoError(t, cards.Create(ctx, newCard(other.ID, names[0], "other")))
 	otherMaster := insertDraftMCG(t, ctx, "other-"+uuidShort())

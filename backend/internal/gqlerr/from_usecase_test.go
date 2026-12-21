@@ -15,10 +15,7 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// silenceLogger redirects slog.Default() to io.Discard for the duration of the
-// test and restores the previous default via t.Cleanup. Must not be used with
-// t.Parallel() because mutating the global slog default is a data race (see
-// .claude/rules/go-library-gotchas.md).
+// Avoid t.Parallel() because this helper mutates the global slog default (see .claude/rules/go-library-gotchas.md).
 func silenceLogger(t *testing.T) {
 	t.Helper()
 	prev := slog.Default()
@@ -27,16 +24,14 @@ func silenceLogger(t *testing.T) {
 }
 
 func TestFromUsecaseError(t *testing.T) {
-	// Do NOT call t.Parallel() at the top level — sub-tests that silence the
-	// logger mutate the global slog default and would race with parallel siblings.
-
+	// Run serially because subtests mutate the global slog default.
 	type tc struct {
 		name        string
 		err         error
 		wantNil     bool
 		wantCode    gqlerr.Code
 		wantMessage string
-		wantField   string // non-empty only for BAD_USER_INPUT cases
+		wantField   string
 	}
 
 	cases := []tc{
@@ -111,9 +106,6 @@ func TestFromUsecaseError(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Silence logger for cases that call gqlerr.Internal or
-			// gqlerr.Cancelled, which log to slog.Default(). This must happen
-			// before calling FromUsecaseError.
 			silenceLogger(t)
 
 			got := gqlerr.FromUsecaseError(context.Background(), tc.err)

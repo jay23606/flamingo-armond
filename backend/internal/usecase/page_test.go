@@ -10,7 +10,6 @@ import (
 
 func TestAssemblePage_TotalCountOnlyRequestNoTrim(t *testing.T) {
 	t.Parallel()
-	// first=0 → fetch called with 0; nothing is trimmed and no flag is set.
 	called := false
 	items, hasNext, hasPrev, err := assemblePage(0, false,
 		func(want int) ([]int, error) {
@@ -68,8 +67,6 @@ func TestResolveRelayPage_ValidArgsCallsClamp(t *testing.T) {
 
 func TestResolveRelayPage_InvalidComboSkipsClamp(t *testing.T) {
 	t.Parallel()
-	// after without first → validateRelayArgs rejects it BEFORE the clamp runs
-	// (preserving the validate-before-cursor ordering).
 	after := "cursor"
 	clampCalled := false
 	_, err := resolveRelayPage(nil, &after,
@@ -86,12 +83,6 @@ func TestResolveRelayPage_InvalidComboSkipsClamp(t *testing.T) {
 	}
 }
 
-// TestPageCursor_MalformedInputPins pins the malformed and absent input contracts
-// outside the scope of the property tests in page_property_test.go.
-// Unparseable time and integer order keys return errCursorKeyMalformed so callers
-// map them to BAD_USER_INPUT instead of INTERNAL. Malformed v1/v2 envelopes return
-// a ValidationError on "after" with a zero payload and present=false. A nil or
-// empty cursor means "not specified" and returns present=false with no error.
 func TestPageCursor_MalformedInputPins(t *testing.T) {
 	t.Parallel()
 
@@ -167,9 +158,6 @@ func TestFirstLastCursor(t *testing.T) {
 	}
 }
 
-// TestFirstLastCursor_IDAccessorAppliesCast confirms the id accessor is applied
-// to extract the raw string from a typed newtype element (mirroring the
-// string(cg.ID) / string(u.ID) call shape at the cardgroup and admin-user sites).
 func TestFirstLastCursor_IDAccessorAppliesCast(t *testing.T) {
 	t.Parallel()
 
