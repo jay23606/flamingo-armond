@@ -9,24 +9,13 @@ import (
 	"backend/internal/domain"
 )
 
-// FSRSScheduler wraps go-fsrs behind a pure domain service.
 type FSRSScheduler struct{ algo *fsrs.FSRS }
 
-// NewFSRSScheduler builds the long-term-mode scheduler the whole domain assumes:
-// whole-day intervals only, and no card ever sitting in Learning or Relearning.
+// fsrs.NewFSRS silently substitutes defaults on validation failure, enabling short-term mode
+// and breaking the mastery/statistics parity at domain.LearnedStabilityDays.
 //
-// Both guards below exist because fsrs.NewFSRS substitutes fsrs.DefaultParam()
-// for the caller's whole Parameters value when validation fails, and DefaultParam
-// sets EnableShortTerm = true. One out-of-range field would therefore swap in the
-// short-term scheduler with no error and no failing test: sub-day intervals would
-// return and domain.LearnedStabilityDays' mastery/statistics parity would break at
-// a site that has no compile-time link to this one.
-//
-// LearningSteps and RelearningSteps are cleared because the long-term scheduler
-// never reads them. They are not inert: clipParameters derives the W17/W18 ceiling
-// from len(RelearningSteps). That ceiling is 2.0 for any length below 2, which is
-// what both the default one-element slice and nil produce, so clearing them moves
-// no golden value — it removes the coupling.
+// Clearing unused learning steps removes the coupling to clipParameters, which derives the W17/W18
+// ceiling from len(RelearningSteps). Both nil and the default one-element slice yield a ceiling of 2.0.
 func NewFSRSScheduler() *FSRSScheduler {
 	params := fsrs.DefaultParam()
 	params.EnableShortTerm = false
@@ -42,32 +31,12 @@ func NewFSRSScheduler() *FSRSScheduler {
 	return &FSRSScheduler{algo: algo}
 }
 
-// Apply returns a fresh state and does not mutate the input state.
+// The library's phase dispatch has no default arm, so an invalid phase would silently wipe the card's state.
+// Invalid ratings and phases are programmer errors. Stability underflow or an invalid library result
+// has no caller-side remedy, and accepting a zero-valued scheduling result would destroy the card's state.
 //
-// It panics when state.Phase is not a recognised FSRSPhase. The fsrs.State cast
-// below feeds a library dispatch that has no default arm, so an unrecognised
-// phase would produce a zero-valued scheduling result and silently wipe the
-// card's state. An out-of-range Rating also panics because grades outside the
-// domain constants are a programmer error. Panicking rather than returning an
-// error keeps the single-value signature of the domain.FSRSScheduler consumer
-// interface: no caller can build an invalid phase — Phase is only ever set by
-// this method or reconstituted by the repository, whose read guard already
-// rejects an unrecognised persisted value — so these are programmer-error
-// guards of the same kind as the constructor panic in
-// domain.NewUserCardFSRSForNewCard.
-//
-// An error from the v4 Next call also panics. The rating, phase, difficulty,
-// and clock checks above or at repository load make the corresponding input
-// errors unreachable for validated state. A stability underflow or invalid
-// library result has no caller-side remedy, and accepting its zero-valued
-// scheduling result would silently destroy the card's state.
-//
-// fsrs.Card.RemainingSteps is deliberately not carried on FSRSState. The
-// long-term scheduler never reads it and setReviewState zeroes it on every
-// output, so a round trip through the domain is lossless. That holds only while
-// EnableShortTerm is false, which the constructor above now asserts — under
-// short-term mode the basic scheduler reads it to advance the learning step, and
-// every card would restart at step 0.
+// Omitting fsrs.Card.RemainingSteps is lossless in long-term mode because setReviewState zeroes it
+// and the scheduler never reads it. In short-term mode every card would restart at step 0.
 func (s *FSRSScheduler) Apply(state domain.FSRSState, rating domain.Rating, now time.Time) domain.FSRSState {
 	if !state.Phase.IsValid() {
 		panic(fmt.Sprintf("service: fsrs scheduler: invalid FSRSPhase %d", int(state.Phase)))
@@ -76,10 +45,7 @@ func (s *FSRSScheduler) Apply(state domain.FSRSState, rating domain.Rating, now 
 		panic(fmt.Sprintf("service: fsrs scheduler: invalid Rating %d", int(rating)))
 	}
 
-	// A backward clock step (NTP, cross-instance skew) leaves LastReview after
-	// now, which the library's card validation rejects — and the error arm below
-	// panics, so an unclamped skew would turn a routine review into an INTERNAL
-	// error. Clamp so elapsed time can never be negative.
+	// The library rejects negative elapsed time, so NTP or cross-instance clock skew would otherwise cause a panic.
 	if now.Before(state.LastReview) {
 		now = state.LastReview
 	}

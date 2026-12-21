@@ -8,10 +8,7 @@ import (
 
 const CardTextMax = 500
 
-// Card text validation sentinels. The bound-free reasons use plain errors.New so
-// errors.Is matches by identity rather than by eris's message equality; the
-// bound-carrying reasons stay on eris.Errorf so the exported CardTextMax and the
-// message cannot drift apart.
+// Bound-free sentinels use errors.New to avoid eris's message-based equality.
 var (
 	ErrCardFrontRequired         = errors.New("card: front is required")
 	ErrCardFrontTooLong          = eris.Errorf("card: front exceeds %d characters", CardTextMax)
@@ -21,17 +18,11 @@ var (
 	ErrCardBackInvalidCharacter  = errors.New("card: back contains a character that cannot be saved")
 )
 
-// CardFace is a pure value that holds front and back text and has no ID or
-// timestamps. Card and MasterCard embed it so the invariant that both sides
-// must contain non-zero CardText values lives in one place.
 type CardFace struct {
 	Front CardText
 	Back  CardText
 }
 
-// NewCardFace calls ParseCardFront before ParseCardBack. Each side must
-// contain 1..CardTextMax grapheme clusters after trimming. The first invalid
-// side determines the error.
 func NewCardFace(front, back string) (CardFace, error) {
 	frontText, err := ParseCardFront(front)
 	if err != nil {
@@ -44,11 +35,6 @@ func NewCardFace(front, back string) (CardFace, error) {
 	return CardFace{Front: frontText, Back: backText}, nil
 }
 
-// CardFaceFromValidated builds a CardFace from parsed CardText values, storing
-// them verbatim without re-validation. It checks the front before the back and
-// rejects a zero CardText with the field-specific required sentinel. Use
-// NewCardFace for untrusted strings that still need trimming and grapheme-bounds
-// validation.
 func CardFaceFromValidated(front, back CardText) (CardFace, error) {
 	if front == "" {
 		return CardFace{}, ErrCardFrontRequired
@@ -59,14 +45,7 @@ func CardFaceFromValidated(front, back CardText) (CardFace, error) {
 	return CardFace{Front: front, Back: back}, nil
 }
 
-// UpdateFront updates the face's front text to the supplied value and returns an
-// error if the value is the zero CardText. The zero-value guard is defense-in-depth:
-// production callers parse the input through the side parser before reaching this
-// method, so structural invariants (length, non-empty) are enforced at VO construction
-// time. This method enforces only the invariant that f.Front must never be the zero
-// value. The owning aggregate's UpdatedAt is intentionally not modified here;
-// persistence is responsible for stamping the modification timestamp. Card and
-// MasterCard expose this method through embedding.
+// The zero-value guard supplements side-parser validation. Persistence stamps the modification timestamp.
 func (f *CardFace) UpdateFront(front CardText) error {
 	if front == "" {
 		return ErrCardFrontRequired
@@ -75,8 +54,6 @@ func (f *CardFace) UpdateFront(front CardText) error {
 	return nil
 }
 
-// UpdateBack mirrors UpdateFront for the back text; see UpdateFront for the
-// defense-in-depth rationale and the UpdatedAt non-stamping note.
 func (f *CardFace) UpdateBack(back CardText) error {
 	if back == "" {
 		return ErrCardBackRequired

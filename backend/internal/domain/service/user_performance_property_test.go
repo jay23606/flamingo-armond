@@ -149,7 +149,6 @@ func TestComputeWindowedMetrics_Property_WindowsAreFilteredMetrics(t *testing.T)
 	})
 }
 
-// metricsForSwipes adapts raw fixtures to the same grouped input as the repository.
 func metricsForSwipes(swipes []domain.SwipeRecord, now time.Time) PerformanceMetrics {
 	return ComputeWindowedMetrics(tallySwipes(swipes, now), now).Days365
 }

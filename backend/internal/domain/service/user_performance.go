@@ -9,30 +9,18 @@ import (
 	"backend/internal/domain"
 )
 
-// MasteryBreakdown is the disjoint three-tier count across all studied cards.
-// InProgress + Learned + Mature == TotalStudied by construction.
 type MasteryBreakdown struct{ InProgress, Learned, Mature, TotalStudied int }
 
-// DeckMastery is a per-deck acquisition summary. LearnedCards and MatureCards
-// are disjoint; acquired == LearnedCards + MatureCards. Because the stats
-// usecase reads mastery tallies and deck totals in two separate, non-transactional
-// queries, a concurrent card deletion can transiently make acquired exceed
-// TotalCards; consumers must clamp acquired to TotalCards at display time.
+// Separate non-transactional mastery and total queries allow concurrent deletion to make acquired
+// exceed TotalCards, so consumers must clamp acquired to TotalCards at display time.
 type DeckMastery struct {
 	CardgroupID  domain.CardgroupID
 	TotalCards   int
-	LearnedCards int // disjoint: learned threshold <= stability < mature threshold
-	MatureCards  int // disjoint: stability >= mature threshold
+	LearnedCards int
+	MatureCards  int
 }
 
-// AggregateMastery sums tier counts globally and for each non-empty owned deck.
-// deckCardTotals includes all owned decks. Only non-empty decks appear in
-// the result, ordered by CardgroupID, even if none of their cards have been
-// studied. Cards from decks missing from deckCardTotals still contribute
-// to the global breakdown.
 func AggregateMastery(tallies []domain.MasteryTally, deckCardTotals map[domain.CardgroupID]int) (MasteryBreakdown, []DeckMastery, error) {
-	// perDeck accumulates the disjoint learned/mature split per cardgroup while
-	// the global breakdown accrues across every studied card.
 	type deckAcc struct{ learned, mature int }
 	perDeck := make(map[domain.CardgroupID]*deckAcc, len(deckCardTotals))
 	var mastery MasteryBreakdown
@@ -84,17 +72,12 @@ func AggregateMastery(tallies []domain.MasteryTally, deckCardTotals map[domain.C
 }
 
 type PerformanceMetrics struct {
-	SuccessRate   float64
-	AvgDifficulty float64
-	RetentionRate float64
-	StudyStreak   int
-	LapseRate     float64
-	ReviewCount   int
-	// KnownReviewCount is the denominator behind RetentionRate and LapseRate: the
-	// swipes in the window that passed the known-card gate. Swipes present but
-	// none gated leaves both rates at a real 0; a window with no swipes at all
-	// gives both the neutral 0.5 placeholder. Either way, a 0 count means "no
-	// eligible reviews", never a measured rate.
+	SuccessRate      float64
+	AvgDifficulty    float64
+	RetentionRate    float64
+	StudyStreak      int
+	LapseRate        float64
+	ReviewCount      int
 	KnownReviewCount int
 }
 
@@ -103,15 +86,12 @@ const (
 	performanceWindowDays7  = 7
 )
 
-// WindowedMetrics contains diagnostic snapshots for the trailing 365, 30, and
-// 7-day windows. The caller supplies the already-loaded 365-day tallies.
 type WindowedMetrics struct {
 	Days365 PerformanceMetrics
 	Days30  PerformanceMetrics
 	Days7   PerformanceMetrics
 }
 
-// NewReviewTallyWindow derives all inclusive cutoffs from the same clock reading.
 func NewReviewTallyWindow(now time.Time, days int) domain.ReviewTallyWindow {
 	return domain.ReviewTallyWindow{
 		Since:   now.AddDate(0, 0, -days),
@@ -120,10 +100,6 @@ func NewReviewTallyWindow(now time.Time, days int) domain.ReviewTallyWindow {
 	}
 }
 
-// ComputeWindowedMetrics computes all three windows from a single 365-day tally read.
-// InLast30 and InLast7 use inclusive ReviewTallyWindow bounds, so reviews exactly
-// at either cutoff count toward that window. StudyStreak tracks calendar days
-// across windows, so the 30- and 7-day snapshots reuse the full set's streak.
 func ComputeWindowedMetrics(tallies []domain.ReviewTally, now time.Time) WindowedMetrics {
 	var full, month, week reviewTotals
 	daysSeen := make(map[string]struct{})
@@ -152,7 +128,6 @@ func (r *reviewTotals) add(t domain.ReviewTally) {
 	if t.Rating.IsSuccess() {
 		r.successes += t.Count
 	}
-	// LapseRate and RetentionRate cover only reviews in the pre-swipe learned band (Known).
 	if t.Known {
 		r.known += t.Count
 		if t.Rating == domain.RatingAgain {
@@ -164,7 +139,6 @@ func (r *reviewTotals) add(t domain.ReviewTally) {
 	}
 }
 
-// countsAsRetained is the single definition of the retention numerator.
 func countsAsRetained(t domain.ReviewTally) bool { return t.OnTime && t.Rating != domain.RatingAgain }
 
 func (r reviewTotals) metrics(streak int) PerformanceMetrics {
@@ -182,12 +156,6 @@ func (r reviewTotals) metrics(streak int) PerformanceMetrics {
 	}
 }
 
-// studyStreak counts consecutive JST learn-days ending at the current learn-day,
-// breaking on the first day with no swipe. If the current learn-day has no
-// swipe, the streak is 0. The walk is bounded only by the learn-days present in
-// daysSeen, and an inclusive N-day fetch window can contribute N+1 distinct
-// learn-day keys — so the raw count can exceed the caller's window length by one.
-// Clamping to a reported cap is the caller's job; the stats usecase does it.
 func studyStreak(daysSeen map[string]struct{}, now time.Time) int {
 	streak := 0
 	for day := domain.StartOfLearnDay(now); ; day = day.AddDate(0, 0, -1) {
