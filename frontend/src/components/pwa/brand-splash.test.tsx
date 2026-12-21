@@ -11,9 +11,7 @@ describe("<BrandSplash>", () => {
   });
 
   it("paints the donut mark with the pinned off-white hex via inline style", () => {
-    // The mark color (from loading.svg) must be an inline style, not a Tailwind
-    // `fill-*` class, so it survives the first paint before the stylesheet loads
-    // (the cause of the mark rendering as default black on a real PWA launch).
+    // The mark would default to black before the stylesheet loads.
     const { container } = render(<BrandSplash label="Loading" />);
     expect(container.querySelector("svg")).toHaveStyle({ fill: "#f1f1f1" });
   });
@@ -43,8 +41,7 @@ describe("<BrandSplash>", () => {
 
   it("marks the donut decorative with aria-hidden so it is not announced", () => {
     const { container } = render(<BrandSplash label="Loading" />);
-    // The status region already names the splash "Loading"; the mark must stay
-    // out of the accessibility tree to avoid double-announcing.
+    // The status region already announces the splash.
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 });

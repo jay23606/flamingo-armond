@@ -15,7 +15,6 @@ describe("SplitButtonMenu", () => {
     );
     const trigger = screen.getByTestId("more");
     expect(trigger).toHaveAttribute("aria-label", "More options");
-    // Closed by default: items are not in the document.
     expect(screen.queryByRole("menuitem", { name: "Action A" })).not.toBeInTheDocument();
   });
 

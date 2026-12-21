@@ -5,8 +5,6 @@ import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { Slider } from "./slider";
 
-// A controlled wrapper mirroring how NewCardRatioSection drives the slider:
-// value is state, and aria-valuetext is recomputed from it on every change.
 function ControlledSlider() {
   const [value, setValue] = useState(70);
   return (
@@ -47,8 +45,7 @@ describe("<Slider>", () => {
       </>,
     );
 
-    // Radix spreads leftover props onto the root, which carries no ARIA role,
-    // so the description would never be announced from there.
+    // Screen readers won't announce a description on the roleless Radix root.
     expect(screen.getByRole("slider")).toHaveAttribute("aria-describedby", "ratio-note");
   });
 

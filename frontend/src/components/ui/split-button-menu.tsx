@@ -12,13 +12,10 @@ import {
 import { cn } from "@/lib/utils";
 
 type SplitButtonMenuItem = {
-  /** Stable React key for the item. */
   key: string;
-  /** Leading icon, e.g. `<Plus className="h-4 w-4" />`. */
   icon?: ReactNode;
   label: ReactNode;
   onSelect: () => void;
-  /** Renders the item in the destructive (deep-red) intent. */
   destructive?: boolean;
   disabled?: boolean;
   "data-testid"?: string;
@@ -26,25 +23,14 @@ type SplitButtonMenuItem = {
 
 type Props = {
   items: SplitButtonMenuItem[];
-  /** Accessible label for the chevron trigger (icon-only). */
   triggerLabel: string;
-  /**
-   * Variant/size MUST match the sibling primary button so the two flush
-   * segments read as one control.
-   */
+  // Match the primary button’s variant and size so both segments look like one control.
   variant?: ComponentProps<typeof Button>["variant"];
   size?: ComponentProps<typeof Button>["size"];
-  /** test id for the chevron trigger button. */
   "data-testid"?: string;
 };
 
-/**
- * The trailing chevron segment of a split button: an icon-only trigger that
- * opens a dropdown of secondary actions. The primary action stays at the call
- * site (rendered flush to the left with `rounded-r-none`) so each consumer keeps
- * full control over its primary's state (variant, disabled, loading, link vs
- * button). Used by the cardgroup/master deck-detail action clusters.
- */
+// Callers render the primary action separately to control its state and element type.
 export function SplitButtonMenu({
   items,
   triggerLabel,

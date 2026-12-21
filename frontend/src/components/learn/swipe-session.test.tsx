@@ -7,11 +7,7 @@ import type { SwipeCardStackHandle } from "@/components/learn/swipe-card-stack";
 import { SwipeSession } from "@/components/learn/swipe-session";
 import type { NonEmptyCards } from "@/components/learn/types";
 
-// ---------------------------------------------------------------------------
-// Mock the heavy children so the test stays focused on SwipeSession's own shell
-// wiring of the `topSlot`,
-// without pulling in the next/dynamic AnimatedCard chunk or an intl provider.
-// ---------------------------------------------------------------------------
+// Mock the children to avoid loading AnimatedCard or setting up an intl provider.
 type Direction = "left" | "down" | "right";
 
 vi.mock("@/components/learn/swipe-card-stack", () => ({

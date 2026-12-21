@@ -8,12 +8,6 @@ import { type AnimatedCardHandle, SwipeCard, type SwipeCardData } from "./swipe-
 import { SwipeDirectionOverlay } from "./swipe-direction-overlay";
 import type { LearnCardPhase, LearnDisplayMode, NonEmptyCards, SwipeDirection } from "./types";
 
-/**
- * Imperative handle exposed by SwipeCardStack so parents can trigger a swipe
- * programmatically (e.g. from rating buttons) without threading the
- * direction through props. A stable handle + ref keeps the parent free of
- * re-renders driven by per-frame drag-progress updates from useDrag.
- */
 export type SwipeCardStackHandle = {
   triggerSwipe: (direction: SwipeDirection) => void;
 };
@@ -22,11 +16,7 @@ type Props<TCard extends SwipeCardData> = {
   cards: NonEmptyCards<TCard>;
   displayMode: LearnDisplayMode;
   onCardSwiped: (card: TCard, direction: SwipeDirection) => void;
-  /**
-   * Imperative handle ref. React 19 supports refs as plain props, so we
-   * accept it directly instead of going through `forwardRef` — that pattern
-   * erases the generic `TCard` parameter and breaks call-site inference.
-   */
+  // forwardRef would erase TCard and break inference at call sites.
   ref?: RefObject<SwipeCardStackHandle | null>;
 };
 
@@ -34,13 +24,7 @@ function initialPhaseForDisplayMode(displayMode: LearnDisplayMode): LearnCardPha
   return displayMode === "ALWAYS_VISIBLE" ? "revealed" : "front_only";
 }
 
-// Perceptual threshold for quantizing per-frame drag-progress state updates.
-// When the swipe direction is unchanged and the progress delta stays below this
-// value, handleSwipeProgress skips the setState. SwipeDirectionOverlay maps
-// progress → opacity as 0.25 + progress * 0.75, so a 0.04 progress step is a
-// ~0.03 opacity step — below the just-noticeable difference — while cutting
-// pointer-move-rate state updates (and the stack re-render they trigger) by an
-// order of magnitude.
+// A 0.04 progress step saves renders while changing opacity by an imperceptible 0.03.
 const SWIPE_PROGRESS_EPSILON = 0.04;
 
 export function SwipeCardStack<TCard extends SwipeCardData>({
@@ -64,17 +48,10 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
       : initialPhaseForDisplayMode(displayMode);
   const activeCardRevealed = phase === "revealed";
 
-  // Drag-progress state ownership stays inside the stack, so the parent
-  // component never re-renders during a gesture — per-frame onSwipeProgress
-  // updates from useDrag would otherwise cascade a setState through
-  // LearnClient's whole subtree on every pointer move.
+  // Local state keeps pointer moves from re-rendering the entire parent subtree.
   const [swipeDirection, setSwipeDirection] = useState<SwipeDirection | null>(null);
   const [swipeProgress, setSwipeProgress] = useState(0);
-  // Mirror the applied overlay state so the quantizer in handleSwipeProgress can
-  // compare each incoming frame against the value last committed. Tracking
-  // committed state (re-assigned every render) keeps the baseline accurate even
-  // when the state is reset outside the handler (commitCard, triggerSwipe, the
-  // active-card-change effect), with no extra bookkeeping at those setState sites.
+  // Resets outside the progress handler must also update the comparison baseline.
   const swipeStateRef = useRef({ direction: swipeDirection, progress: swipeProgress });
   swipeStateRef.current = { direction: swipeDirection, progress: swipeProgress };
   const reducedMotion = useReducedMotion();
@@ -83,24 +60,18 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
     reducedMotionRef.current = reducedMotion;
   }, [reducedMotion]);
 
-  // Mirror activeCard into a ref so triggerSwipe and the keydown listener do
-  // not need to re-register on every card change — the ref is always current.
+  // The ref avoids re-registering the keydown listener on every card change.
   const activeCardRef = useRef(activeCard);
   useEffect(() => {
     activeCardRef.current = activeCard;
   }, [activeCard]);
 
-  // Imperative handle of the active (index 0) card. triggerSwipe drives the
-  // fly-off through this; AnimatedCard commits onSwipe when its spring settles.
   const activeCardHandleRef = useRef<AnimatedCardHandle | null>(null);
 
-  // Per-card once-guard: the gesture path and the programmatic flyOut path both
-  // funnel their committed onSwipe through commitCard. The guard keyed on the
-  // card id prevents a gesture + rating-button double-commit on the same card.
+  // A gesture and a rating button can race to commit the same card.
   const exitingCardIdRef = useRef<string | null>(null);
 
-  // Use a ref for the commit callback so the imperative handle stays stable
-  // even when the parent passes a freshly-created onCardSwiped each render.
+  // Keep the imperative handle stable even when the parent recreates onCardSwiped.
   const onCardSwipedRef = useRef(onCardSwiped);
   useEffect(() => {
     onCardSwipedRef.current = onCardSwiped;
@@ -112,11 +83,6 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
   }, []);
 
   const handleSwipeProgress = useCallback((direction: SwipeDirection | null, progress: number) => {
-    // Quantize per-frame drag updates: when the direction is unchanged and the
-    // progress delta is sub-threshold, skip the state update — the overlay fade
-    // is visually identical but the stack avoids an input-event-rate re-render.
-    // The release frame (direction === null) and any direction change always
-    // propagate so the overlay-clear and rating-label swap are never dropped.
     const prev = swipeStateRef.current;
     if (
       direction !== null &&
@@ -129,11 +95,6 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
     setSwipeProgress(progress);
   }, []);
 
-  // Single commit funnel. Both the gesture path and the programmatic flyOut
-  // path deliver their committed onSwipe here (the gesture at pointer-release,
-  // the fly-off when AnimatedCard's spring settles). The once-guard keyed on
-  // the card id makes a gesture + rating-button double-commit on the same card
-  // collapse to a single onCardSwiped call.
   const commitCard = useCallback((card: SwipeCardData, direction: SwipeDirection) => {
     if (exitingCardIdRef.current === card.id) return;
     exitingCardIdRef.current = card.id;
@@ -142,35 +103,23 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
     onCardSwipedRef.current(card as TCard, direction);
   }, []);
 
-  // commitCard is the onSwipe sink passed to every SwipeCard. The gesture path
-  // reaches it on pointer-release; the fly-off path reaches it when the spring
-  // settles.
-
   const triggerSwipe = useCallback(
     (direction: SwipeDirection) => {
       const card = activeCardRef.current;
-      // Already flying off this card — ignore repeat triggers.
       if (exitingCardIdRef.current === card.id) return;
 
-      // Reduced motion: skip the animation and commit instantly.
       if (reducedMotionRef.current) {
         commitCard(card, direction);
         return;
       }
 
-      // The handle is null until the next/dynamic (ssr: false) AnimatedCard
-      // chunk has loaded and attached its imperative handle. A button press or
-      // arrow key during that window must NOT be silently dropped: commit the
-      // card directly so the rating is never lost. The fly-off animation is
-      // skipped in this rare case, which is preferable to a dead key/button.
+      // Ratings can arrive before the dynamic AnimatedCard chunk attaches its handle.
       const handle = activeCardHandleRef.current;
       if (!handle) {
         commitCard(card, direction);
         return;
       }
 
-      // Paint the rating label at full intensity while the card flies, then
-      // drive the fly-off — AnimatedCard commits via onSwipe on spring rest.
       setSwipeDirection(direction);
       setSwipeProgress(1);
       handle.flyOut(direction);
@@ -180,8 +129,7 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
 
   useImperativeHandle(ref, () => ({ triggerSwipe }), [triggerSwipe]);
 
-  // Reset overlay state and the exiting guard whenever the active card changes
-  // so a programmatic triggerSwipe paint does not leak into the next card.
+  // Prevent the outgoing rating label from carrying over to the next card.
   useEffect(() => {
     setSwipeDirection(null);
     setSwipeProgress(0);
@@ -194,10 +142,7 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      // Auto-repeat from a held key is not a deliberate rating. Each repeat
-      // would advance the stack and commit an irreversible FSRS schedule step,
-      // so a resting finger could burn through the whole queue. Discrete
-      // presses (repeat === false) stay unthrottled.
+      // Holding a key could otherwise commit irreversible FSRS updates for the whole queue.
       if (event.repeat) return;
       const activeElement = document.activeElement;
       const tagName = activeElement?.tagName;
@@ -216,7 +161,7 @@ export function SwipeCardStack<TCard extends SwipeCardData>({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [triggerSwipe]); // triggerSwipe is now stable across activeCard changes
+  }, [triggerSwipe]);
 
   return (
     <div className="relative h-full w-full max-w-xl">

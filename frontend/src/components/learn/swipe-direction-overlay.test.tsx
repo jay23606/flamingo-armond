@@ -7,9 +7,6 @@ import jaMessages from "../../../messages/ja.json";
 import { SwipeDirectionOverlay } from "./swipe-direction-overlay";
 
 describe("SwipeDirectionOverlay — localized labels (ja locale)", () => {
-  // Read the expected copy from the ja catalog rather than inlining the CJK
-  // literals; this proves the label flows through next-intl `t(...)` and would
-  // fail if the component reverted to hardcoded English labels.
   it.each([
     ["left", jaMessages.Learn.again],
     ["down", jaMessages.Learn.hard],
@@ -20,7 +17,6 @@ describe("SwipeDirectionOverlay — localized labels (ja locale)", () => {
       messages: jaMessages,
     });
     expect(screen.getByText(label)).toBeInTheDocument();
-    // The English literal must NOT appear under the ja locale.
     expect(screen.queryByText("Again")).not.toBeInTheDocument();
     expect(screen.queryByText("Hard")).not.toBeInTheDocument();
     expect(screen.queryByText("Easy")).not.toBeInTheDocument();

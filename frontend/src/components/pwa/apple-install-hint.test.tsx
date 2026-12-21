@@ -16,13 +16,11 @@ beforeEach(() => {
   });
 });
 
-// jsdom provides a minimal localStorage; clear it between tests.
 afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
 });
 
-// Helper: mock navigator.userAgent to a given string.
 function mockUserAgent(ua: string) {
   Object.defineProperty(navigator, "userAgent", {
     value: ua,
@@ -31,7 +29,6 @@ function mockUserAgent(ua: string) {
   });
 }
 
-// Helper: mock window.matchMedia to return a given matches value.
 function mockMatchMedia(matches: boolean) {
   Object.defineProperty(window, "matchMedia", {
     writable: true,
@@ -55,13 +52,12 @@ describe("<AppleInstallHint>", () => {
       mockUserAgent(
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
       );
-      mockMatchMedia(false); // display-mode: standalone not active
+      mockMatchMedia(false);
       localStorage.removeItem(DISMISSED_KEY);
     });
 
     it("renders the install banner with 'Add to Home Screen' copy", async () => {
       renderWithIntl(<AppleInstallHint />);
-      // The banner is revealed by a useEffect; wait for the state update.
       const hint = await screen.findByLabelText("Install hint");
       expect(hint).toBeInTheDocument();
       expect(screen.getByText(/Add to Home Screen/i)).toBeInTheDocument();
@@ -89,10 +85,8 @@ describe("<AppleInstallHint>", () => {
       });
       await user.click(btn);
 
-      // Banner should be gone from the DOM.
       expect(screen.queryByLabelText("Install hint")).not.toBeInTheDocument();
 
-      // Dismissal must be persisted so the banner stays hidden on next visit.
       expect(localStorage.getItem(DISMISSED_KEY)).toBe("true");
     });
   });
@@ -108,7 +102,6 @@ describe("<AppleInstallHint>", () => {
 
     it("does not render the install banner", async () => {
       renderWithIntl(<AppleInstallHint />);
-      // Give effects time to run, then assert nothing appeared.
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.queryByLabelText("Install hint")).not.toBeInTheDocument();
     });
@@ -119,7 +112,6 @@ describe("<AppleInstallHint>", () => {
       mockUserAgent(
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
       );
-      // Simulate the app running in standalone mode.
       mockMatchMedia(true);
       localStorage.removeItem(DISMISSED_KEY);
     });
@@ -136,9 +128,8 @@ describe("<AppleInstallHint>", () => {
       mockUserAgent(
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
       );
-      // display-mode media query reports false (not yet installed via that path)
       mockMatchMedia(false);
-      // iOS Safari sets navigator.standalone = true when running from home screen
+      // iOS Safari sets navigator.standalone for home screen launches.
       Object.defineProperty(navigator, "standalone", {
         value: true,
         writable: true,

@@ -39,8 +39,6 @@ describe("<SearchInput>", () => {
       <SearchInput aria-label="Search" value="" onChange={() => {}} data-testid="my-search" />,
     );
     const input = screen.getByTestId("my-search");
-    // No icon variant: the input's parent is whatever the caller wraps it in,
-    // not an internal relative-positioned icon container.
     expect(input.parentElement?.querySelector("svg")).not.toBeInTheDocument();
   });
 
