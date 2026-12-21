@@ -15,16 +15,11 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// genPageArg draws a page-size argument; half the draws are the boundary values
-// where every guard flips.
 var genPageArg = rapid.OneOf(
 	rapid.IntRange(-3, maxPageSize+3),
 	rapid.SampledFrom([]int{math.MinInt, -1, 0, 1, maxPageSize, maxPageSize + 1, math.MaxInt}),
 )
 
-// TestTrimAndDetect_Property_TrimsOnlyOverflow: with want > 0 and len > want the
-// result is items[:want] with hasMore; otherwise it is the input slice itself
-// (nil stays nil) without hasMore.
 func TestTrimAndDetect_Property_TrimsOnlyOverflow(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -46,10 +41,6 @@ func TestTrimAndDetect_Property_TrimsOnlyOverflow(t *testing.T) {
 	})
 }
 
-// TestAssemblePage_Property_PlusOneFetch: fetch is called once with first+1
-// (0 stays 0); a forward page equals TrimAndDetect(rows, first) with
-// hasPrev = hasAfter; a count-only request returns the rows untouched with
-// both flags false.
 func TestAssemblePage_Property_PlusOneFetch(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -79,10 +70,6 @@ func TestAssemblePage_Property_PlusOneFetch(t *testing.T) {
 	})
 }
 
-// TestValidateRelayArgs_Property_AfterRequiresPositiveFirst enumerates first in
-// {nil, MinInt, -1, 0, 1, MaxInt} and after in {nil, "", "c"}: the arguments are
-// rejected iff after is given without first > 0, always with the wire-visible
-// ValidationError("after", "after requires first").
 func TestValidateRelayArgs_Property_AfterRequiresPositiveFirst(t *testing.T) {
 	t.Parallel()
 	for _, first := range []*int{nil, intPtr(math.MinInt), intPtr(-1), intPtr(0), intPtr(1), intPtr(math.MaxInt)} {
@@ -99,11 +86,6 @@ func TestValidateRelayArgs_Property_AfterRequiresPositiveFirst(t *testing.T) {
 	}
 }
 
-// TestResolvePageSize_Property_StandardClampsAdminRejects: with first absent the
-// standard resolver returns defaultPageSize and the admin resolver maxPageSize;
-// otherwise the standard resolver clamps first into [0, maxPageSize] and the
-// admin resolver returns it unchanged when in range and rejects it on field
-// "first" otherwise.
 func TestResolvePageSize_Property_StandardClampsAdminRejects(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -132,8 +114,6 @@ func TestResolvePageSize_Property_StandardClampsAdminRejects(t *testing.T) {
 	})
 }
 
-// TestOrderKeyCodecs_Property_RoundTrip checks that time keys preserve the instant
-// across time zones and integer keys preserve the full int value.
 func TestOrderKeyCodecs_Property_RoundTrip(t *testing.T) {
 	t.Parallel()
 	locations := rapid.SampledFrom([]*time.Location{
@@ -160,8 +140,6 @@ var (
 	genCursorDirection = rapid.SampledFrom([]string{"ASC", "DESC", ""})
 )
 
-// TestDecodeCursorOrBadInput_Property_PresentCursorDecodes checks that both cursor
-// versions preserve the ID and that v2 also preserves the ordering metadata.
 func TestDecodeCursorOrBadInput_Property_PresentCursorDecodes(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -196,8 +174,6 @@ func drawCursorOrderingPayload(t *rapid.T) cursor.Payload {
 	}
 }
 
-// TestRequireCursorOrdering_Property_RejectsIffOrderingDiffers checks that the
-// guard rejects a cursor exactly when its recorded ordering differs from the request.
 func TestRequireCursorOrdering_Property_RejectsIffOrderingDiffers(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -218,8 +194,6 @@ func TestRequireCursorOrdering_Property_RejectsIffOrderingDiffers(t *testing.T) 
 	})
 }
 
-// TestRejectOrderedCursor_Property_RejectsIffHasOrdering checks that the guard
-// reports a validation error on the supplied field exactly when the cursor carries ordering.
 func TestRejectOrderedCursor_Property_RejectsIffHasOrdering(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {

@@ -1,14 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-/**
- * Returns true when the OS/browser requests reduced motion via the
- * `(prefers-reduced-motion: reduce)` media query, false otherwise.
- *
- * Updates reactively if the user changes the setting while the page is open.
- * Uses useSyncExternalStore to avoid the duplicate state-initialization that
- * a useState + useEffect approach produces (lazy initializer fires on the
- * render pass, then setReduced fires again in the effect after mount).
- */
+// useSyncExternalStore avoids duplicate initialization from a useState lazy initializer and mount effect.
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 

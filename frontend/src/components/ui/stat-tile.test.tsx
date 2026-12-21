@@ -25,8 +25,6 @@ describe("StatTile", () => {
   it("renders no caption element when caption is omitted", () => {
     const { container } = render(<StatTile label="Due" value="42" />);
     expect(screen.queryByText("last 30 days")).toBeNull();
-    // Behaviour, not markup shape: only the value paragraph exists; the caption
-    // <p> is not emitted (label is a <span>, so paragraph count === 1).
     expect(container.querySelectorAll("p").length).toBe(1);
   });
 });

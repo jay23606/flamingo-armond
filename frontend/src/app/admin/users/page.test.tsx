@@ -11,8 +11,7 @@ vi.mock("next/headers", () => ({
   headers: vi.fn(async () => new Headers({ "x-auth-status": "authenticated" })),
 }));
 
-// Stub AdminUsersClient — it is a "use client" component that requires an
-// ApolloProvider. The RSC page test only needs to verify the auth gate.
+// The auth gate can be tested without the ApolloProvider required by AdminUsersClient.
 vi.mock("./admin-users-client", () => ({
   AdminUsersClient: () => <div data-testid="admin-users-client" />,
 }));

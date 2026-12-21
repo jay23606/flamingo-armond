@@ -10,16 +10,11 @@ import (
 	"backend/internal/database"
 )
 
-// TestMigrateDownUpRoundtrip proves that the Down SQL is correct by running a
-// full down→up cycle and asserting the expected public tables are present
-// after the re-applied Up migration.
 func TestMigrateDownUpRoundtrip(t *testing.T) {
-	// Step 1: bring DB to post-up state.
 	if err := database.Migrate(testDSN); err != nil {
 		t.Fatalf("initial Migrate up: %v", err)
 	}
 
-	// Step 2: run Down to clean the DB.
 	m, err := database.NewMigrateInstanceForTest(testDSN)
 	if err != nil {
 		t.Fatalf("NewMigrateInstanceForTest: %v", err)
@@ -34,12 +29,10 @@ func TestMigrateDownUpRoundtrip(t *testing.T) {
 		t.Fatalf("migrate down: %v", err)
 	}
 
-	// Step 3: re-run Up to restore the schema.
 	if err := database.Migrate(testDSN); err != nil {
 		t.Fatalf("Migrate up after down: %v", err)
 	}
 
-	// Step 4: assert all expected tables exist in information_schema.
 	ctx := context.Background()
 	db := openMigratedDB(t)
 	defer db.Close()

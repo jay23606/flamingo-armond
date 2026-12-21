@@ -6,12 +6,7 @@ import { StrugglingEmpty } from "./stats-empty-states";
 
 type StrugglingCards = MyLearningStatsQuery["myLearningStats"]["strugglingCards"];
 
-/**
- * Struggling-card list for `/stats`: the cards the learner lapses on most,
- * pre-ranked and capped at 10 by the backend. Each row shows the card front, its
- * owning deck name, and the lapse count — no `back`, no `stability` (per the
- * approved design). Renders `StrugglingEmpty` when there are no struggling cards.
- */
+// The approved design excludes card backs and stability.
 export function StrugglingList({ cards }: { cards: StrugglingCards }) {
   const t = useTranslations("Stats");
 

@@ -20,7 +20,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// newGraphQLTestServer serves the production wiring on the test database.
 func newGraphQLTestServer(t *testing.T, f *jwtFixture) (*httptest.Server, *database.DB) {
 	t.Helper()
 	ctx := t.Context()
@@ -53,7 +52,7 @@ func newGraphQLTestServer(t *testing.T, f *jwtFixture) (*httptest.Server, *datab
 
 func TestGraphQL_PanicRecovery_ReturnsINTERNAL(t *testing.T) {
 	t.Parallel()
-	// Calling Me on the nil user usecase forces a resolver panic.
+	// Leave the user usecase nil to trigger a panic in Me.
 	r := resolver.NewResolver(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	ts := httptest.NewServer(newGraphQLServer(r, false))
 	t.Cleanup(ts.Close)
@@ -86,7 +85,6 @@ func TestWiring_EveryRootFieldSucceeds(t *testing.T) {
 		"target":  insertAuthUser(t, t.Context()),
 		"name":    "wiring-" + suffix,
 		"renamed": "edited-" + suffix,
-		// The import parser separates the English front from a Japanese back.
 		"payload": base64.StdEncoding.EncodeToString([]byte("book \u672c\n")),
 	}
 
@@ -107,7 +105,6 @@ func TestWiring_EveryRootFieldSucceeds(t *testing.T) {
 
 	checkInserted := func(t *testing.T, r object) { require.EqualValues(t, 1, r["inserted"]) }
 
-	// Object and list results carry __typename. Scalar results are checked directly.
 	steps := []struct {
 		field    string
 		document string

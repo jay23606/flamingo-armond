@@ -12,13 +12,11 @@ import (
 
 const RequestIDHeader = "X-Request-ID"
 
-// maxRequestIDLen is the maximum accepted length for an incoming X-Request-ID value.
-// Values longer than this are dropped and regenerated to prevent log injection.
+// Limit incoming request IDs to prevent log injection.
 const maxRequestIDLen = 128
 
 type requestIDKey struct{}
 
-// RequestIDFromContext returns the request ID stored in ctx, or "" if none is present.
 func RequestIDFromContext(ctx context.Context) string {
 	v, _ := ctx.Value(requestIDKey{}).(string)
 	return v
@@ -33,9 +31,6 @@ func generateRequestID() string {
 	return id.String()
 }
 
-// RequestID returns an Echo middleware that reads X-Request-ID from the incoming
-// request, stores it in the request context, and echoes it in the response header.
-// Absent or overlong headers are replaced with a generated UUIDv7.
 func RequestID() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {

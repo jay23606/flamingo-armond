@@ -11,10 +11,9 @@ const SUB = "11111111-1111-4111-8111-111111111111";
 const NOW = 1_700_000_000_000;
 const TTL = ONBOARDING_COOKIE_TTL_SECONDS;
 
-// Not minLength 0: Web Crypto rejects a zero-length HMAC key.
+// Web Crypto rejects a zero-length HMAC key.
 const nonEmpty = fc.string({ minLength: 1 });
-// Not sub + suffix: a strict superstring always changes the length, so a MAC
-// that binds only the length would pass.
+// A length-only MAC would pass if the generated values always differed in length.
 const distinctPair = fc.tuple(nonEmpty, nonEmpty).filter(([a, b]) => a !== b);
 
 describe("onboarding cookie", () => {
@@ -24,8 +23,8 @@ describe("onboarding cookie", () => {
         nonEmpty,
         nonEmpty,
         fc.integer({ min: 1e12, max: 2e12 }),
-        // Not one uniform ±TTL arm alone: it lands on the exact expiry second
-        // ~1/7200 of the time, so 100 runs would miss the exp <= now boundary.
+        // Uniform sampling over ±TTL hits the expiry second only ~1/7200 of the time,
+        // so 100 runs would likely miss the expiry boundary.
         fc.oneof(
           fc.integer({ min: -(TTL + 10) * 1000, max: (TTL + 10) * 1000 }),
           fc.integer({ min: -1500, max: 1500 }),
@@ -76,8 +75,7 @@ describe("onboarding cookie", () => {
   it("rejects a value whose expiry sits further out than the current TTL allows", async () => {
     const beforeTtl = NOW - (ONBOARDING_COOKIE_TTL_SECONDS + 60) * 1000;
     const value = await signOnboardingCookie(SECRET, SUB, NOW);
-    // Verifying "in the past" models a shortened TTL: exp is still authentic but
-    // now describes a longer lifetime than policy permits.
+    // Verifying in the past models a shortened TTL while keeping exp authentic.
     await expect(verifyOnboardingCookie(value, SECRET, SUB, beforeTtl)).resolves.toBe(false);
   });
 

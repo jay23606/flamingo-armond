@@ -11,7 +11,6 @@ import { requireAuthenticated } from "@/lib/supabase/auth-status";
 import { CardgroupQuery } from "../../queries";
 import { CardgroupManagementClient } from "./cardgroup-management-client";
 
-// Per-user private route — must not be indexed.
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 type Props = {
@@ -36,12 +35,7 @@ export default async function EditCardgroupPage({ params }: Props) {
     ]);
   } catch (err) {
     redirectIfAuthError(err, "/login");
-    // The connection query authorizes the cardgroup in the usecase layer
-    // (authorizeCardgroupOrBadInput), so an unknown or deleted cardgroup
-    // surfaces as BAD_USER_INPUT before CardgroupQuery's null result is
-    // observable — redirect a stale bookmark to the listing instead of
-    // crashing to the error boundary. A foreign-owned id surfaces as
-    // UNAUTHENTICATED and is handled by redirectIfAuthError above.
+    // For stale bookmarks, the connection query can reject before we see the null cardgroup.
     if (isBadUserInputGraphQLError(err)) redirect("/cardgroups");
     console.error("[cardgroups/:id/edit] gqlFetch failed:", {
       name: err instanceof Error ? err.name : "unknown",

@@ -10,29 +10,14 @@ import type {
 import { useDuplicateOverwrite } from "./use-duplicate-overwrite";
 
 type UseAddCardSheetInput = {
-  /** Creates a card from the submitted form values. */
   createCard: (values: CardFormValues) => Promise<CreateCardOutcome>;
   overwriteBack: (cardId: string, back: string) => Promise<CardMutationOutcome>;
   overwriteFailedMessage: string;
-  /** Resets the create mutation's Apollo error and loading state. */
   resetCreateCard: () => void;
-  /** Already-translated fallback shown when a create fails unexpectedly. */
   addFailedMessage: string;
-  /** Controls whether a successful create keeps the sheet open or closes it. */
   mode: "continuous" | "close-on-success";
 };
 
-/**
- * Owns the add sheet's `open`, `dirty`, `validationError`, `addedCount`, and
- * `createNonce` state and routes create outcomes. On success, `continuous`
- * keeps the sheet open and increments `addedCount` and `createNonce`.
- * `close-on-success` closes the sheet. A duplicate offers an overwrite, which
- * clears or closes the form on success and preserves the add count.
- *
- * `validation` displays the returned field error. `unexpected` displays
- * `addFailedMessage` as an inline `front` error. `rejected` leaves the sheet
- * open for retry because the form displays `createError`.
- */
 export function useAddCardSheet({
   createCard,
   overwriteBack,

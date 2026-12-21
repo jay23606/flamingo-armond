@@ -3,27 +3,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 interface SkeletonRowsProps {
-  /** Number of placeholder rows to render. */
   rowCount: number;
-  /** Accessible name for the busy list (e.g. "Loading users"). */
   ariaLabel: string;
-  /** `data-testid` for the busy list (e.g. "admin-users-skeleton"). */
   testId: string;
-  /** Renders the per-row body. Called once per placeholder row. */
   renderRow: () => ReactNode;
-  /** Optional class merge for the outer `<ul>` (e.g. list spacing). Defaults to `space-y-3`. */
   className?: string;
-  /** Optional class merge for each placeholder `<li>`. */
   rowClassName?: string;
 }
 
-/**
- * The canonical busy-list row loop for listing skeletons: a `<ul aria-busy>`
- * plus an `Array.from` placeholder-row loop. Single-sources the
- * `noArrayIndexKey` biome-ignore for static placeholder rows so individual
- * skeletons no longer repeat it. Consumed by `ListSkeleton` and by the public
- * `/cardgroups` and `/catalog` skeletons.
- */
 export function SkeletonRows({
   rowCount,
   ariaLabel,
@@ -50,36 +37,16 @@ export function SkeletonRows({
 }
 
 interface ListSkeletonProps {
-  /** Number of placeholder rows to render. Defaults to 5. */
   rowCount?: number;
-  /** Accessible name for the busy list (e.g. "Loading users"). */
   ariaLabel: string;
-  /** `data-testid` for the busy list (e.g. "admin-users-skeleton"). */
   testId: string;
-  /** Renders the per-row body. Called once per placeholder row. */
   renderRow: () => ReactNode;
-  /**
-   * Optional override for the header above the list. Defaults to the standard
-   * listing-page header: a title row of two Skeletons plus a search-input
-   * Skeleton. Pass a custom node when the page's resolved header differs
-   * (e.g. the roles list has no search input).
-   */
   header?: ReactNode;
-  /** Optional class merge for the outer `<main>`. */
   className?: string;
-  /** Optional class merge for each placeholder `<li>`. */
   rowClassName?: string;
 }
 
-/**
- * Shared loading placeholder for listing routes. Owns the `<main>` landmark,
- * the header (title + search Skeletons by default), and the `Array.from` row
- * loop. Mirrors the resolved page layout to prevent CLS while the server
- * component runs auth checks and the initial Apollo query resolves.
- *
- * The `noArrayIndexKey` biome-ignore for the static placeholder rows lives here
- * once, so individual list skeletons no longer repeat it.
- */
+// Mirror the resolved page layout to prevent CLS while auth checks and the initial Apollo query resolve.
 export function ListSkeleton({
   rowCount = 5,
   ariaLabel,

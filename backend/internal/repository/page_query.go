@@ -5,13 +5,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// pageQuery runs either a filtered count or an ordered window. Each operation uses its own query.
 type pageQuery[R, T any] struct {
-	count    *gorm.DB // filtered, unordered
-	rows     *gorm.DB // same filter, with the select and alias the window needs
+	count    *gorm.DB
+	rows     *gorm.DB
 	order    PageOrder
 	spec     cursorSpec
-	afterID  *string // nil on the first page
+	afterID  *string
 	toDomain func(R) (T, error)
 	wrap     pageQueryWrap
 }

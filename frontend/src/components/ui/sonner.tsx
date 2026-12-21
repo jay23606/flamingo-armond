@@ -5,29 +5,19 @@ import { Toaster as Sonner } from "sonner";
 
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
-// Default ("normal") toast styling is driven through sonner's own CSS custom
-// properties, not Tailwind `classNames`: sonner's [data-sonner-toast][data-styled]
-// rules out-specify any utility class, so utility-class colours never take effect.
-// Repointing the normal-* variables turns the delete/undo popup into a brand-coral
-// (accent) surface with white text, and the Undo pill inherits the inverse (white
-// fill, coral text) from sonner's [data-button] rule. Rich-colour typed toasts
-// (success/error/…) read their own --success-*/--error-* vars, so this only
-// recolours the default toast.
+// Sonner's [data-sonner-toast][data-styled] selector outranks Tailwind utilities.
 const brandToastStyle = {
   "--normal-bg": "var(--brand-primary)",
   "--normal-text": "var(--brand-primary-foreground)",
   "--normal-border": "var(--brand-primary)",
-  // Close button sits on sonner's neutral gray ramp; repoint glyph/border/hover at
-  // translucent white so the "✕" stays visible on the coral surface.
+  // Sonner uses gray shades for the close button, which needs contrast against coral.
   "--gray12": "var(--brand-primary-foreground)",
   "--gray4": "color-mix(in oklch, var(--brand-primary-foreground) 35%, transparent)",
   "--gray2": "color-mix(in oklch, var(--brand-primary-foreground) 16%, transparent)",
   "--gray5": "color-mix(in oklch, var(--brand-primary-foreground) 45%, transparent)",
 } as React.CSSProperties;
 
-// The app ships a single light theme (no ThemeProvider is mounted). Pin sonner to
-// "light"; leaving it on "system" let the toast follow the OS and render black on
-// dark-mode machines while the rest of the UI stayed light.
+// Following the OS theme would show dark toasts in the light-only UI.
 const Toaster = ({ richColors = true, closeButton = true, ...props }: ToasterProps) => {
   return (
     <Sonner

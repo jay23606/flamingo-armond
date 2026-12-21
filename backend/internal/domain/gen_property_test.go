@@ -7,10 +7,7 @@ import (
 	"pgregory.net/rapid"
 )
 
-// textAtoms mixes ASCII, whitespace strings.TrimSpace removes (U+3000, NBSP,
-// U+0085) and does not (ZWSP, U+FEFF), CJK, and multi-rune grapheme clusters,
-// so byte, rune and grapheme counts all differ. It also includes NUL, the
-// U+0001 control character and the U+00AD soft hyphen.
+// Exercise whitespace strings.TrimSpace removes (U+3000, NBSP, U+0085) and retains (ZWSP, U+FEFF).
 var textAtoms = []string{
 	"\x00", "\x01", "\u00ad",
 	" ", "\t", "\n", "\r\n", "\u3000", "\u00a0", "\u200b", "\u0301",
@@ -18,9 +15,6 @@ var textAtoms = []string{
 	"\U0001F468\u200d\U0001F469\u200d\U0001F467\u200d\U0001F466", "\ufeff", "\u0085",
 }
 
-// genText returns up to maxAtoms atoms. One draw in four prepends
-// capHint-1, capHint or capHint+1 copies of a one-grapheme unit (ASCII or a ZWJ
-// family emoji) so both sides of the grapheme cap are reached every run.
 func genText(maxAtoms, capHint int) *rapid.Generator[string] {
 	return rapid.Custom(func(t *rapid.T) string {
 		atoms := rapid.SliceOfN(rapid.SampledFrom(textAtoms), 0, maxAtoms).Draw(t, "atoms")
@@ -34,8 +28,6 @@ func genText(maxAtoms, capHint int) *rapid.Generator[string] {
 	})
 }
 
-// genInstant spans 1970..2100 at nanosecond resolution in one of four fixed
-// zones, so JST, UTC and far-offset operands all appear.
 func genInstant() *rapid.Generator[time.Time] {
 	zones := []*time.Location{time.UTC, learnDayZone, time.FixedZone("m11", -11*3600), time.FixedZone("p14", 14*3600)}
 	return rapid.Custom(func(t *rapid.T) time.Time {

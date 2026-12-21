@@ -5,21 +5,7 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-/**
- * shadcn/Radix single-thumb Slider.
- *
- * The filled `Range` uses the coral brand-fill token (`--brand-primary`, exposed
- * to Tailwind as the `brand-primary` color, i.e. the same fill the primary CTA
- * uses); the thumb is white with a coral border and a `--ring` focus ring. Arrow
- * keys move the value by `step` (Radix built-in).
- *
- * Consumers supply `aria-label` / `aria-valuetext` / `aria-describedby`; all
- * three are forwarded to the thumb — the element Radix marks `role="slider"` —
- * because Radix spreads the remaining props onto the root and only reads
- * `aria-label` off the thumb. An `aria-describedby` left on the root would name
- * a description for an element assistive tech never lands on, so forwarding here
- * is what lets a screen reader announce the value text and any attached note.
- */
+// Radix puts the slider role on the thumb, so screen readers miss ARIA text on the root.
 const Slider = React.forwardRef<
   React.ElementRef<typeof SliderPrimitive.Root>,
   React.ComponentPropsWithoutRef<typeof SliderPrimitive.Root>

@@ -15,7 +15,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// mockLastViewedCardgroupUsecase stubs LastViewedCardgroupUsecase.
 type mockLastViewedCardgroupUsecase struct {
 	setOutcome      usecase.SetLastViewedCardgroupOutcome
 	setCalls        int
@@ -28,7 +27,6 @@ func (m *mockLastViewedCardgroupUsecase) Set(_ context.Context, cardgroupID stri
 	return m.setOutcome, nil
 }
 
-// newLastViewedSrv builds a gqlgen Server wired to uc; other usecase fields are nil.
 func newLastViewedSrv(uc usecase.LastViewedCardgroupUsecase) *handler.Server {
 	r := resolver.NewResolver(nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil, nil)
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: r}))
@@ -36,9 +34,6 @@ func newLastViewedSrv(uc usecase.LastViewedCardgroupUsecase) *handler.Server {
 	return srv
 }
 
-// ctxWithBothLoaders installs in-memory UserPreference and Cardgroup loaders.
-// A missing user_id returns nil data + nil error (absence is not an error).
-// A missing cardgroup_id returns ErrNotFound (matching production behaviour).
 func ctxWithBothLoaders(
 	base context.Context,
 	prefs map[string]*domain.UserPreference,
@@ -75,9 +70,6 @@ func ctxWithBothLoaders(
 	return loader.WithContext(base, loaders)
 }
 
-// setLastViewedMutation selects across both variants of the
-// SetLastViewedCardgroupResult union so a single mutation body covers the
-// success and input-validation cases.
 const setLastViewedMutation = `{"query":"mutation { setLastViewedCardgroup(cardgroupId: \"cg-1\") { __typename ... on SetLastViewedCardgroupSuccess { user { id } } ... on InputValidationError { field message } } }"}`
 
 func TestSetLastViewedCardgroup_HappyPath(t *testing.T) {
@@ -117,10 +109,6 @@ func TestSetLastViewedCardgroup_HappyPath(t *testing.T) {
 	}
 }
 
-// TestSetLastViewedCardgroup_InputValidation verifies that a validation failure
-// (e.g. cardgroup not found or not owned) is surfaced as the
-// InputValidationError union variant — returned as data, not as a GraphQL
-// error. See .claude/rules/error-wrapping.md for the outcome-union design.
 func TestSetLastViewedCardgroup_InputValidation(t *testing.T) {
 	t.Parallel()
 
@@ -154,8 +142,6 @@ func TestSetLastViewedCardgroup_InputValidation(t *testing.T) {
 	}
 }
 
-// newMeServer builds a gqlgen Server wired to UserUsecase for testing User
-// field resolvers via the me query.
 func newMeServer(userMock *mockUserRepository) *handler.Server {
 	uc := usecase.NewUserUsecase(nil, userMock, nil, newDiscardLogger())
 	r := resolver.NewResolver(uc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
@@ -164,8 +150,6 @@ func newMeServer(userMock *mockUserRepository) *handler.Server {
 	return srv
 }
 
-// TestUserLastViewedCardgroup_NoPreferenceRowReturnsNull verifies that no
-// preference row (nil data, nil error from the loader) resolves to GraphQL null.
 func TestUserLastViewedCardgroup_NoPreferenceRowReturnsNull(t *testing.T) {
 	t.Parallel()
 
@@ -176,7 +160,7 @@ func TestUserLastViewedCardgroup_NoPreferenceRowReturnsNull(t *testing.T) {
 
 	ctx := ctxWithBothLoaders(
 		authedCtx("u-1"),
-		map[string]*domain.UserPreference{}, // no row for u-1
+		map[string]*domain.UserPreference{},
 		map[string]*domain.Cardgroup{},
 	)
 	body := `{"query":"{ me { id lastViewedCardgroup { id } } }"}`
@@ -198,8 +182,6 @@ func TestUserLastViewedCardgroup_NoPreferenceRowReturnsNull(t *testing.T) {
 	}
 }
 
-// TestUserLastViewedCardgroup_NilCardgroupIDReturnsNull verifies that a
-// preference row with nil LastViewedCardgroupID resolves to GraphQL null.
 func TestUserLastViewedCardgroup_NilCardgroupIDReturnsNull(t *testing.T) {
 	t.Parallel()
 
@@ -208,7 +190,6 @@ func TestUserLastViewedCardgroup_NilCardgroupIDReturnsNull(t *testing.T) {
 	}
 	srv := newMeServer(userMock)
 
-	// Preference row exists but LastViewedCardgroupID is nil.
 	prefs := map[string]*domain.UserPreference{
 		"u-1": {UserID: "u-1", LastViewedCardgroupID: nil},
 	}
@@ -233,8 +214,6 @@ func TestUserLastViewedCardgroup_NilCardgroupIDReturnsNull(t *testing.T) {
 	}
 }
 
-// TestUserLastViewedCardgroup_PopulatedResolvesViaDataLoader verifies that a
-// non-nil LastViewedCardgroupID with the cardgroup present returns the hydrated model.
 func TestUserLastViewedCardgroup_PopulatedResolvesViaDataLoader(t *testing.T) {
 	t.Parallel()
 
@@ -274,9 +253,6 @@ func TestUserLastViewedCardgroup_PopulatedResolvesViaDataLoader(t *testing.T) {
 	}
 }
 
-// TestUserLastViewedCardgroup_DanglingIDResolvesNull verifies that a non-nil
-// LastViewedCardgroupID whose cardgroup no longer exists (ErrNotFound from loader)
-// resolves to GraphQL null with no error.
 func TestUserLastViewedCardgroup_DanglingIDResolvesNull(t *testing.T) {
 	t.Parallel()
 

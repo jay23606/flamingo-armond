@@ -19,7 +19,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// mockStatsUsecase stubs usecase.StatsUsecase.
 type mockStatsUsecase struct {
 	result *usecase.LearningStatsResult
 }
@@ -28,7 +27,6 @@ func (m *mockStatsUsecase) MyLearningStats(_ context.Context) (*usecase.Learning
 	return m.result, nil
 }
 
-// newStatsSrv builds a gqlgen Server wired to uc; other usecase fields are nil.
 func newStatsSrv(uc usecase.StatsUsecase) *handler.Server {
 	r := resolver.NewResolver(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: r}))
@@ -36,11 +34,6 @@ func newStatsSrv(uc usecase.StatsUsecase) *handler.Server {
 	return srv
 }
 
-// ctxWithCardgroupLoader installs ONLY an in-memory Cardgroup loader for
-// MyLearningStats resolver tests with no struggling cards. A missing
-// cardgroup_id returns loader.ErrNotFound, matching production behaviour.
-// toLearningStatsModel also reads loaders.Card when StrugglingCards is
-// non-empty; use ctxWithCardLoader (below) for those cases.
 func ctxWithCardgroupLoader(base context.Context, cgs map[string]*domain.Cardgroup) context.Context {
 	loaders := &loader.Loaders{
 		Cardgroup: dataloader.NewBatchedLoader(
@@ -60,8 +53,6 @@ func ctxWithCardgroupLoader(base context.Context, cgs map[string]*domain.Cardgro
 	return loader.WithContext(base, loaders)
 }
 
-// ctxWithCardgroupLoaderError installs a Cardgroup loader whose batch function
-// fails every key with loadErr.
 func ctxWithCardgroupLoaderError(base context.Context, loadErr error) context.Context {
 	loaders := &loader.Loaders{
 		Cardgroup: dataloader.NewBatchedLoader(
@@ -79,11 +70,6 @@ func ctxWithCardgroupLoaderError(base context.Context, loadErr error) context.Co
 
 const myLearningStatsQuery = `{"query":"{ myLearningStats { mastery { inProgress learned mature totalStudied } decks { cardgroup { id name } totalCards learnedCards matureCards } } }"}`
 
-// TestMyLearningStats_HappyPath verifies the response maps the mastery
-// breakdown fields and, crucially, that each deck's TotalCards/LearnedCards/
-// MatureCards land in the correct GraphQL fields (a Learned/Mature swap would
-// fail these assertions), and that each deck's Cardgroup is hydrated via the
-// in-memory DataLoader.
 func TestMyLearningStats_HappyPath(t *testing.T) {
 	t.Parallel()
 
@@ -153,10 +139,6 @@ func TestMyLearningStats_HappyPath(t *testing.T) {
 	}
 }
 
-// TestMyLearningStats_MissingLoaderMiddleware_ReturnsInternal drives
-// MyLearningStats through a context WITHOUT the DataLoader middleware
-// installed. toLearningStatsModel's loadersOrInternal guard must surface
-// INTERNAL rather than panicking.
 func TestMyLearningStats_MissingLoaderMiddleware_ReturnsInternal(t *testing.T) {
 	t.Parallel()
 
@@ -175,9 +157,6 @@ func TestMyLearningStats_MissingLoaderMiddleware_ReturnsInternal(t *testing.T) {
 	}
 }
 
-// TestMyLearningStats_CardgroupLoadError_ContextCancelledReturnsCancelled
-// verifies that a context.Canceled error from the Cardgroup DataLoader maps to
-// CANCELLED via classifyLoaderErr.
 func TestMyLearningStats_CardgroupLoadError_ContextCancelledReturnsCancelled(t *testing.T) {
 	t.Parallel()
 
@@ -197,9 +176,6 @@ func TestMyLearningStats_CardgroupLoadError_ContextCancelledReturnsCancelled(t *
 	}
 }
 
-// TestMyLearningStats_CardgroupLoadError_GenericReturnsInternal verifies that
-// a non-sentinel Cardgroup DataLoader error maps to INTERNAL via
-// classifyLoaderErr.
 func TestMyLearningStats_CardgroupLoadError_GenericReturnsInternal(t *testing.T) {
 	t.Parallel()
 
@@ -219,9 +195,6 @@ func TestMyLearningStats_CardgroupLoadError_GenericReturnsInternal(t *testing.T)
 	}
 }
 
-// ctxWithCardLoader installs an in-memory Card loader (in addition to a
-// Cardgroup loader) for the diagnostic-half myLearningStats tests. A missing
-// card_id returns loader.ErrNotFound, matching production behaviour.
 func ctxWithCardLoader(base context.Context, cards map[string]*domain.Card) context.Context {
 	loaders := &loader.Loaders{
 		Card: dataloader.NewBatchedLoader(
@@ -241,8 +214,6 @@ func ctxWithCardLoader(base context.Context, cards map[string]*domain.Card) cont
 	return loader.WithContext(base, loaders)
 }
 
-// ctxWithCardLoaderError installs a Card loader whose batch function fails every
-// key with loadErr.
 func ctxWithCardLoaderError(base context.Context, loadErr error) context.Context {
 	loaders := &loader.Loaders{
 		Card: dataloader.NewBatchedLoader(
@@ -260,8 +231,6 @@ func ctxWithCardLoaderError(base context.Context, loadErr error) context.Context
 
 const myLearningStatsDiagnosticQuery = `{"query":"{ myLearningStats { mastery { totalStudied } performanceWindows { days365 { retentionRate successRate lapseRate studyStreak reviewCount knownReviewCount avgDifficulty } days30 { retentionRate successRate lapseRate studyStreak reviewCount knownReviewCount avgDifficulty } days7 { retentionRate successRate lapseRate studyStreak reviewCount knownReviewCount avgDifficulty } } strugglingCards { card { id front } lapses } } }"}`
 
-// TestMyLearningStats_LoadsDecksAndCardsTogether verifies that the Card loader
-// starts its batch before the Cardgroup batch returns its results.
 func TestMyLearningStats_LoadsDecksAndCardsTogether(t *testing.T) {
 	t.Parallel()
 
@@ -320,10 +289,6 @@ func TestMyLearningStats_LoadsDecksAndCardsTogether(t *testing.T) {
 	}
 }
 
-// TestMyLearningStats_PerformanceAndStrugglingCards verifies the diagnostic half
-// of the response: all three performance snapshots map every metric field, and
-// the struggling-card list preserves the usecase order while hydrating each Card
-// from its id via the in-memory Card DataLoader.
 func TestMyLearningStats_PerformanceAndStrugglingCards(t *testing.T) {
 	t.Parallel()
 
@@ -404,9 +369,6 @@ func TestMyLearningStats_PerformanceAndStrugglingCards(t *testing.T) {
 	}
 }
 
-// TestMyLearningStats_NoLapses_ReturnsEmptyStrugglingCards verifies that a
-// learner with no struggling cards serializes strugglingCards as an empty array
-// (not null), with no Card DataLoader invoked.
 func TestMyLearningStats_NoLapses_ReturnsEmptyStrugglingCards(t *testing.T) {
 	t.Parallel()
 
@@ -435,9 +397,6 @@ func TestMyLearningStats_NoLapses_ReturnsEmptyStrugglingCards(t *testing.T) {
 	}
 }
 
-// TestMyLearningStats_StrugglingCardLoadError_ReturnsInternal drives the
-// struggling-card Card hydration through a Card DataLoader that fails with a
-// generic error; classifyLoaderErr must surface INTERNAL.
 func TestMyLearningStats_StrugglingCardLoadError_ReturnsInternal(t *testing.T) {
 	t.Parallel()
 

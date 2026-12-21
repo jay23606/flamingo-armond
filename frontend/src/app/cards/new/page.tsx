@@ -19,10 +19,7 @@ interface CardsNewPageProps {
 }
 
 export default async function CardsNewPage({ searchParams }: CardsNewPageProps) {
-  // Auth check runs OUTSIDE the Suspense boundary so an unauthenticated request
-  // redirects to /login before any streaming starts. The middleware forwards
-  // identity via x-auth-status; a missing or malformed header degrades to
-  // "anonymous" so a dropped header never leaks an authenticated view.
+  // Redirect before streaming starts so a missing auth header cannot expose protected content.
   await requireAuthenticated("/login");
 
   const t = await getTranslations("Cards");
@@ -40,14 +37,7 @@ export default async function CardsNewPage({ searchParams }: CardsNewPageProps) 
   );
 }
 
-/**
- * Inner async server component that performs the GraphQL fetch. Extracted from
- * `CardsNewPage` so the route shell can stream while the bootstrap query resolves.
- *
- * Exported as a named export (not the default) so the RSC test can invoke it
- * directly without going through React's Suspense renderer; the outer page
- * test verifies the Suspense boundary and skeleton fallback separately.
- */
+// Keep the query inside Suspense so the shell can stream while it resolves.
 export async function CardsNewContent({ cardgroupParam }: { cardgroupParam: string | undefined }) {
   let bootstrapData: CardsNewBootstrapQueryType;
   try {
@@ -71,26 +61,21 @@ export async function CardsNewContent({ cardgroupParam }: { cardgroupParam: stri
   const myCardgroups = conn.edges.map((e) => e.node);
   const lastViewedId = bootstrapData.me?.lastViewedCardgroup?.id ?? null;
 
-  // Build a quick-lookup set for ownership checks.
   const ownedIds = new Set(myCardgroups.map((cg) => cg.id));
 
   let resolvedCardgroupId: string | null;
   let forcePickerOpen: boolean;
 
   if (cardgroupParam && ownedIds.has(cardgroupParam)) {
-    // Priority 1: valid ?cardgroup= param owned by the user.
     resolvedCardgroupId = cardgroupParam;
     forcePickerOpen = false;
   } else if (lastViewedId && ownedIds.has(lastViewedId)) {
-    // Priority 2: me.lastViewedCardgroup exists and is owned by the user.
     resolvedCardgroupId = lastViewedId;
     forcePickerOpen = false;
   } else if (myCardgroups.length > 0) {
-    // Priority 3: user has cardgroups but none is pre-selected — force picker open.
     resolvedCardgroupId = null;
     forcePickerOpen = true;
   } else {
-    // Priority 4: no cardgroups at all — redirect to onboarding.
     redirect(newCardgroupPath({ welcome: true }));
   }
 

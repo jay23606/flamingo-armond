@@ -22,25 +22,10 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   selectedId?: string | null;
   onSelect: (cardgroupId: string) => void;
-  /**
-   * Path to return to after creating a new cardgroup. Must be a **pre-sanitized
-   * internal path** (e.g. `/cards/new`). The receiving page applies
-   * `sanitizeReturnTo` defensively, but callers are responsible for not passing
-   * arbitrary user input here.
-   */
+  /** Callers must supply a pre-sanitized internal path even though the receiving page applies sanitizeReturnTo defensively. */
   createReturnTo: string;
 };
 
-/**
- * Picker sheet that lists all cardgroups for the authenticated user.
- *
- * Rendered as a bottom sheet on all viewport sizes (Sheet side="bottom").
- * A max-width constraint on the inner container centres it on wider screens,
- * approximating the plan's Sheet/Dialog split without a JS media query hook.
- *
- * Accessibility: SheetContent carries role="dialog" automatically via
- * Radix Dialog primitive; SheetTitle satisfies aria-labelledby.
- */
 export default function CardgroupPickerSheet({
   open,
   onOpenChange,
@@ -144,7 +129,6 @@ export default function CardgroupPickerSheet({
               </ul>
             )}
 
-            {/* Inline create link — always visible when data is loaded */}
             <div className="mt-3 border-t pt-3">
               <Link
                 href={newCardgroupPath({ returnTo: createReturnTo })}

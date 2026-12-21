@@ -1,8 +1,5 @@
 package repository_test
 
-// TestMain, testDB, insertAuthUser, and sqlDBHandle are defined in user_test.go
-// and shared across this package.
-
 import (
 	"context"
 	"errors"
@@ -14,8 +11,6 @@ import (
 	"backend/internal/repository"
 )
 
-// insertRole inserts a new role directly into the roles table and returns
-// the generated ID. Helper for tests that need roles beyond the seeded set.
 func insertRole(t *testing.T, ctx context.Context, name string) string {
 	t.Helper()
 	sqlDB := sqlDBHandle(t)
@@ -28,10 +23,6 @@ func insertRole(t *testing.T, ctx context.Context, name string) string {
 	}
 	return id
 }
-
-// ---------------------------------------------------------------------------
-// SetUserRolesTx
-// ---------------------------------------------------------------------------
 
 func TestUserRoleRepository_SetUserRolesTx_ReplacesRoleSet(t *testing.T) {
 	t.Parallel()
@@ -173,11 +164,6 @@ func TestUserRoleRepository_SetUserRolesTx_MalformedRoleID(t *testing.T) {
 	}
 }
 
-// TestUserRoleRepository_SetUserRolesTx_DuplicateRoleIDsDeDupe pins the batched
-// existence check: duplicate ids in a single call collapse into uniqueRoleIDs
-// before the COUNT comparison, so a repeated (but existing) role validates and
-// is assigned exactly once. A count keyed off the raw (un-deduped) length would
-// see COUNT=1 != len=2 and wrongly reject with ErrRoleNotFound.
 func TestUserRoleRepository_SetUserRolesTx_DuplicateRoleIDsDeDupe(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -196,8 +182,6 @@ func TestUserRoleRepository_SetUserRolesTx_DuplicateRoleIDsDeDupe(t *testing.T) 
 
 	assertUserRoleIDs(t, ctx, repo, userID, []string{adminID, generalID})
 
-	// A duplicate id paired with a nonexistent id must still reject: dedup leaves
-	// two unique ids but only one exists, so COUNT=1 != len=2 → ErrRoleNotFound.
 	missingRole := uuid.NewString()
 	err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return repo.SetUserRolesTx(ctx, repository.NewTxForTest(tx), userID, []string{adminID, missingRole, adminID})
@@ -234,20 +218,11 @@ func assertUserRoleIDs(
 	}
 }
 
-// ---------------------------------------------------------------------------
-// ListAll
-// ---------------------------------------------------------------------------
-
-// TestRoleRepository_ListAll_NameAscOrder inserts roles out of order and
-// verifies that ListAll returns them sorted by name ASC.
 func TestRoleRepository_ListAll_NameAscOrder(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := repository.NewRoleRepository(testDB.GORM)
 
-	// Seed roles with names that should sort alphabetically. "admin" and
-	// "general" already exist in the test DB seed; add a unique one to
-	// verify sorting includes it.
 	_ = insertRole(t, ctx, "admin")
 	_ = insertRole(t, ctx, "general")
 	_ = insertRole(t, ctx, "zzz-test-sorter")
@@ -259,7 +234,6 @@ func TestRoleRepository_ListAll_NameAscOrder(t *testing.T) {
 	if roles == nil {
 		t.Fatal("ListAll returned nil, want non-nil slice")
 	}
-	// Verify the returned slice is non-empty and ordered.
 	if len(roles) < 2 {
 		t.Fatalf("ListAll len = %d, want >= 2", len(roles))
 	}
@@ -270,11 +244,7 @@ func TestRoleRepository_ListAll_NameAscOrder(t *testing.T) {
 	}
 }
 
-// TestRoleRepository_ListAll_EmptySliceNotNil verifies that ListAll returns an
-// empty non-nil slice rather than nil when the roles table has no rows.
-// Because the shared test DB always has seed roles, this test works by
-// asserting the return type contract rather than a true empty-table scenario —
-// the important invariant is that the return is never nil regardless of row count.
+// The shared database always contains seed roles, so this test cannot cover an empty table.
 func TestRoleRepository_ListAll_EmptySliceNotNil(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -289,13 +259,6 @@ func TestRoleRepository_ListAll_EmptySliceNotNil(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// ListByUserIDs (C4)
-// ---------------------------------------------------------------------------
-
-// TestUserRoleRepository_ListByUserIDs_MultipleUsers_NameAsc creates three users
-// each with two roles assigned in varying insertion order, then verifies that
-// ListByUserIDs returns each user's roles sorted by name ASC.
 func TestUserRoleRepository_ListByUserIDs_MultipleUsers_NameAsc(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -305,18 +268,15 @@ func TestUserRoleRepository_ListByUserIDs_MultipleUsers_NameAsc(t *testing.T) {
 	userB := insertAuthUser(t, ctx)
 	userC := insertAuthUser(t, ctx)
 
-	// Ensure the three named roles exist (idempotent insert).
 	adminID := insertRole(t, ctx, "admin")
 	generalID := insertRole(t, ctx, "general")
 	reviewerID := insertRole(t, ctx, "reviewer")
 
-	// Assign in deliberate reverse-alphabetical order for each user.
 	for _, uid := range []string{userA, userB, userC} {
 		for _, rid := range []string{reviewerID, adminID} {
 			seedUserRole(t, ctx, uid, rid)
 		}
 	}
-	// userC also gets "general" to exercise a third distinct ordering.
 	seedUserRole(t, ctx, userC, generalID)
 
 	result, err := repo.ListByUserIDs(ctx, []string{userA, userB, userC})
@@ -324,7 +284,6 @@ func TestUserRoleRepository_ListByUserIDs_MultipleUsers_NameAsc(t *testing.T) {
 		t.Fatalf("ListByUserIDs: unexpected error: %v", err)
 	}
 
-	// userA: 2 roles — "admin", "reviewer" in name ASC.
 	rolesA := result[userA]
 	if len(rolesA) != 2 {
 		t.Fatalf("userA: expected 2 roles, got %d", len(rolesA))
@@ -333,7 +292,6 @@ func TestUserRoleRepository_ListByUserIDs_MultipleUsers_NameAsc(t *testing.T) {
 		t.Fatalf("userA roles not sorted ASC: %v", rolesA)
 	}
 
-	// userB: same 2 roles.
 	rolesB := result[userB]
 	if len(rolesB) != 2 {
 		t.Fatalf("userB: expected 2 roles, got %d", len(rolesB))
@@ -342,7 +300,6 @@ func TestUserRoleRepository_ListByUserIDs_MultipleUsers_NameAsc(t *testing.T) {
 		t.Fatalf("userB roles not sorted ASC: %v", rolesB)
 	}
 
-	// userC: 3 roles — "admin", "general", "reviewer" in name ASC.
 	rolesC := result[userC]
 	if len(rolesC) != 3 {
 		t.Fatalf("userC: expected 3 roles, got %d", len(rolesC))
@@ -352,10 +309,6 @@ func TestUserRoleRepository_ListByUserIDs_MultipleUsers_NameAsc(t *testing.T) {
 	}
 }
 
-// TestUserRoleRepository_ListByUserIDs_UnknownUserAbsentFromMap verifies that
-// passing a mix of a known user and an unknown UUID returns only the known
-// user's entry in the map. The unknown UUID must not appear as a key and no
-// error is returned.
 func TestUserRoleRepository_ListByUserIDs_UnknownUserAbsentFromMap(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

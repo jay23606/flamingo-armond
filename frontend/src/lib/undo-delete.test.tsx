@@ -1,13 +1,5 @@
 // @vitest-environment happy-dom
 
-/**
- * Tests for UndoDeleteProvider and useUndoDelete hook.
- *
- * Uses Vitest fake timers to control the 5-second undo window without
- * real wall-clock delays. The sonner `toast` function is mocked so tests
- * can capture the Undo action callback and invoke it programmatically.
- */
-
 import { act, renderHook } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
@@ -15,19 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import enMessages from "../../messages/en.json";
 import { UndoDeleteProvider, useUndoDelete } from "./undo-delete";
 
-// ---------------------------------------------------------------------------
-// Mock next/navigation — Provider uses usePathname internally.
-// ---------------------------------------------------------------------------
-
 let pathname = "/test";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
 }));
-
-// ---------------------------------------------------------------------------
-// Mock sonner — tests capture the Undo action callback via lastUndoAction.
-// ---------------------------------------------------------------------------
 
 let lastUndoAction: (() => void) | undefined;
 let toastIdCounter = 0;
@@ -45,13 +29,7 @@ vi.mock("sonner", () => {
   return { toast: toastFn };
 });
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function wrapper({ children }: { children: ReactNode }) {
-  // UndoDeleteProvider now calls useTranslations("Common") for the toast's
-  // "Undo" action label, so it must render inside NextIntlClientProvider.
   return (
     <NextIntlClientProvider locale="en" messages={enMessages} timeZone="UTC">
       <UndoDeleteProvider>{children}</UndoDeleteProvider>
@@ -75,10 +53,6 @@ function makeOpts(
     ...overrides,
   } as const;
 }
-
-// ---------------------------------------------------------------------------
-// Test suite
-// ---------------------------------------------------------------------------
 
 describe("useUndoDelete — scheduleDelete", () => {
   beforeEach(() => {
@@ -330,7 +304,6 @@ describe("useUndoDelete — scheduleDelete", () => {
       });
 
       expect(commitA).toHaveBeenCalledOnce();
-      // The prior entry's toast must be dismissed when the re-schedule fires.
       expect(mockToastDismiss).toHaveBeenCalledWith(1);
       expect(rollbackA).not.toHaveBeenCalled();
 
@@ -647,7 +620,6 @@ describe("useUndoDelete — pendingCount", () => {
 
 describe("useUndoDelete — error when called outside Provider", () => {
   it("throws when used without UndoDeleteProvider", () => {
-    // Suppress the React error boundary console.error for this test.
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(() => {
       renderHook(useUndoDelete);

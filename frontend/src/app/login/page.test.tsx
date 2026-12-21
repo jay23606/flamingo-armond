@@ -2,7 +2,7 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// `redirect` throws so the server component aborts the same way Next.js's server runtime does.
+// Next.js aborts server rendering by throwing on redirect.
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
     throw new Error(`REDIRECT:${url}`);
@@ -13,22 +13,17 @@ vi.mock("next/headers", () => ({
   headers: vi.fn(async () => new Headers({ "x-auth-status": "anonymous" })),
 }));
 
-// Mock LoginButton to avoid pulling in the Supabase browser client
+// Avoid loading the Supabase browser client.
 vi.mock("./login-button", () => ({
   LoginButton: () => <button type="button">Sign in</button>,
 }));
 
-// InAppBrowserGuard is a client component (useTranslations) that renders
-// nothing in a standalone browser; the broad page test has no NextIntlClient
-// provider, so mock it to null to mirror the standalone-browser DOM.
+// This test has no NextIntlClient provider for useTranslations.
 vi.mock("./in-app-browser-guard", () => ({
   InAppBrowserGuard: () => null,
 }));
 
-// next-intl/server — the page resolves the Login namespace via getTranslations.
-// Back the mock with createTranslator + the real en catalog so t()/t.rich()
-// produce the original English copy (and rendered Terms/Privacy links), keeping
-// the existing English string assertions valid.
+// The assertions depend on the English copy and rendered Terms and Privacy links.
 vi.mock("next-intl/server", () => ({
   getTranslations: vi.fn(async (namespace: "Login") =>
     createTranslator({ locale: "en", messages: enMessages, namespace }),
@@ -45,8 +40,7 @@ import LoginPage from "./page";
 describe("LoginPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // A reason=session_invalid visit never reads headers(), so an unconsumed
-    // mockResolvedValueOnce would otherwise leak into the next test.
+    // An invalid session skips headers(), so a queued mock could leak into the next test.
     vi.mocked(headers).mockReset();
   });
 
@@ -54,13 +48,10 @@ describe("LoginPage", () => {
     vi.restoreAllMocks();
   });
 
-  // /login does not hand a signed-in visitor straight back to HomePage: the
-  // backend re-checks the session first, so a locally-valid token the backend
-  // rejects cannot loop / <-> /login.
+  // A locally valid token rejected by the backend could cause a redirect loop between / and /login.
   it("authenticated user: redirects to /auth/verify-session", async () => {
     vi.mocked(headers).mockResolvedValueOnce(new Headers({ "x-auth-status": "authenticated" }));
 
-    // Anchored so a redirect to any other path (e.g. `/`) fails the match.
     await expect(LoginPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
       /^REDIRECT:\/auth\/verify-session$/,
     );
@@ -77,7 +68,7 @@ describe("LoginPage", () => {
     expect(screen.getByTestId("login-session-invalid").textContent).toBe(
       enMessages.Login.sessionInvalid,
     );
-    // role=status, not alert: the notice describes a state rather than announcing a failure.
+    // The notice describes a state rather than announcing a failure.
     expect(screen.getByRole("status")).toHaveAttribute("data-testid", "login-session-invalid");
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -161,7 +152,6 @@ describe("LoginPage", () => {
       const grid = container.querySelector("[data-testid='login-grid']");
       expect(grid).toBeInTheDocument();
       expect(grid?.className).toMatch(/h-svh/);
-      // Even split: two equal columns put the panel boundary at the centre.
       expect(grid?.className).toMatch(/lg:grid-cols-2/);
     });
 
@@ -213,7 +203,6 @@ describe("LoginPage", () => {
       );
       const brandIndex = children.indexOf(brandPanel as Element);
       expect(brandIndex).not.toBe(-1);
-      // Golden-ratio split places the brand panel in the wider left column.
       expect(brandIndex).toBe(0);
       expect(formIndex).toBe(1);
     });

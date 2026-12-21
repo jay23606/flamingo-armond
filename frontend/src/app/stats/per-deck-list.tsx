@@ -6,23 +6,8 @@ import type { MyLearningStatsQuery } from "@/generated/graphql";
 
 type Decks = MyLearningStatsQuery["myLearningStats"]["decks"];
 
-/**
- * Per-deck acquisition list for `/stats`. One row per owned deck (with at least
- * one card): the deck name, a `ProgressMeter` filled to `acquired / totalCards`,
- * the `acquired/total` count, and the whole-percent share. `acquired` counts
- * Learned + Mature cards (the two are disjoint on the backend). `totalCards === 0`
- * guards to 0% and the share is clamped to `<= 100%` (mirroring `ProgressMeter`'s
- * own defensive clamp) so the percent text can never disagree with the bar.
- *
- * The count text and the meter render `displayAcquired = min(acquired, totalCards)`
- * rather than the raw `acquired`: the backend derives the two inputs from two
- * separate, non-transactional reads (FSRS states, then deck totals), so a
- * concurrent card deletion can transiently make `acquired` exceed `totalCards`.
- * Clamping keeps the row from rendering a nonsensical "5/2".
- *
- * Callers must render this only for a non-empty `decks` list (`StatsClient` gates
- * on `hasDecks`); an empty list would render a headed-but-empty section.
- */
+// The backend counts learned and mature cards separately without overlap.
+// A deletion between the FSRS and deck total reads can make acquired exceed totalCards.
 export function PerDeckList({ decks }: { decks: Decks }) {
   const t = useTranslations("Stats");
   const format = useFormatter();

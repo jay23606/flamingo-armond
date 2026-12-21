@@ -21,29 +21,11 @@ export type UpdateRoleOutcome = MutationOutcome<
   { status: "systemRole"; message: string } | ValidationFailure | UnexpectedPayload
 >;
 
-/** Normalize a role name like roleSchema and Go ParseRoleName: TrimSpace, then per-code-point ToLower. */
 function normalizeName(name: string): string {
   return toLowerLikeGo(trimLikeGo(name));
 }
 
-/**
- * Owns the three admin-roles mutations (create / update / delete).
- * The client maps the returned typed outcomes to its own
- * banner state, sheet navigation, and the delete undo/optimistic orchestration.
- * Mirrors the thin-outcome-hook shape of `useMasterMutations`.
- *
- * `createRole` / `updateRole` narrow `payload.__typename` to a discriminated
- * outcome and fold any caught error through `classifyAndLogAuthOutcome`. `deleteRole`
- * exposes only the raw mutation call: roles delete keeps its local `setRoles` +
- * `scheduleDelete` undo orchestration (and its FORBIDDEN-passthrough /
- * UNAUTHENTICATED-collapse handling) in the client, so the hook must return the
- * rejecting promise rather than a typed outcome.
- *
- * No `optimisticResponse`: typed errors (InputValidationError,
- * CannotModifySystemRoleError, FORBIDDEN) can fail these mutations and Apollo does
- * not reliably roll back optimistic writes for typed GraphQL errors — see
- * .claude/rules/pagination.md.
- */
+// Apollo may not roll back optimistic writes for typed GraphQL errors. See .claude/rules/pagination.md.
 export function useRoleMutations() {
   const [runCreate, { loading: creating, reset: resetCreateRole }] =
     useMutation(AdminCreateRoleMutation);
@@ -98,10 +80,7 @@ export function useRoleMutations() {
     [runUpdate],
   );
 
-  // Raw mutation call only. The client drives the optimistic delete + undo
-  // toast via `scheduleDelete`; its `onCommitFailed` classifies the rejection
-  // (FORBIDDEN message passthrough, UNAUTHENTICATED collapse), so the hook must
-  // surface the rejecting promise rather than swallow it into a typed outcome.
+  // The undo handler relies on promise rejection to classify delete failures.
   const deleteRole = useCallback((id: string) => runDelete({ variables: { id } }), [runDelete]);
 
   return {

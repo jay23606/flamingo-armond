@@ -1,9 +1,3 @@
-// master_catalog.go holds the public reader surface of the master catalog: the
-// repository and usecase interfaces, the connection carrier types, the shared
-// page-assembly core, and the single-deck published lookup. The admin-author
-// surface lives in master_catalog_admin.go; the learner-consumption surface
-// (import / merge / preview merge / seed) lives in master_catalog_import.go.
-
 package usecase
 
 import (
@@ -15,12 +9,7 @@ import (
 	"backend/internal/repository"
 )
 
-// MasterCatalogRepository is the consumer-driven interface used by
-// MasterCatalogUsecase. It exposes both the public published-catalog read
-// methods and the admin management methods (create, update, delete,
-// publish/unpublish, admin list).
 type MasterCatalogRepository interface {
-	// --- published read (existing) ---
 	FindPublishedPage(
 		ctx context.Context,
 		after *repository.MasterCatalogCursor,
@@ -30,7 +19,6 @@ type MasterCatalogRepository interface {
 	CountPublished(ctx context.Context, search *string) (int64, error)
 	FindPublishedByID(ctx context.Context, id string) (*domain.MasterCardgroup, error)
 
-	// --- admin (new) ---
 	FindByID(ctx context.Context, id string) (*domain.MasterCardgroup, error)
 	FindPageAnyStatus(
 		ctx context.Context,
@@ -50,26 +38,17 @@ type MasterCatalogRepository interface {
 
 var masterCatalogOrdering = cursorOrderingOf(repository.MasterCatalogPageOrder)
 
-// MasterCatalogConnectionInput captures the GraphQL pagination arguments for
-// masterCatalog. Pointer fields preserve "absent" semantics from the schema so
-// the usecase can default unset values explicitly.
 type MasterCatalogConnectionInput struct {
 	First  *int
-	After  *string // raw GraphQL ID string (cursor = master cardgroup UUID)
+	After  *string
 	Search *string
 }
 
-// MasterCatalogItem is the usecase-level read model for one catalog row.
 type MasterCatalogItem struct {
 	Cardgroup *domain.MasterCardgroup
 	CardCount int64
 }
 
-// masterDeckUsecaseFacade is the master-deck capability the catalog consumes:
-// snapshot a single published master (import), seed all default starters for
-// the caller, merge a published master into an existing caller-owned cardgroup,
-// and preview that merge without writing. *masterDeckUsecase satisfies all four
-// capabilities.
 type masterDeckUsecaseFacade interface {
 	CopyMasterToUserUsecase
 	SeedForNewUserUsecase
@@ -77,24 +56,14 @@ type masterDeckUsecaseFacade interface {
 	PreviewMergeMasterIntoCardgroupUsecase
 }
 
-// MasterCatalogUsecase is the published-catalog surface plus the admin
-// management operations. Every method requires an authenticated caller;
-// admin methods additionally require AdminGate.Require to pass.
 type MasterCatalogUsecase interface {
 	ListPublishedConnection(ctx context.Context, in MasterCatalogConnectionInput) (*Connection[*MasterCatalogItem], error)
-	// FindPublishedMaster returns a single PUBLISHED, non-empty master deck by id
-	// with its live card count, or (nil, nil) if it is missing from the catalog.
-	// Unauthenticated callers receive ucerr.ErrUnauthenticated.
 	FindPublishedMaster(ctx context.Context, id string) (*MasterWithCount, error)
 	ImportMaster(ctx context.Context, masterID string) (ImportMasterOutcome, error)
 	MergeMaster(ctx context.Context, masterID string, cardgroupID domain.CardgroupID) (MergeMasterOutcome, error)
 	PreviewMergeMaster(ctx context.Context, masterID string, cardgroupID domain.CardgroupID) (PreviewMergeOutcome, error)
 	SeedDefaultStarters(ctx context.Context) ([]*domain.Cardgroup, error)
 
-	// admin-gated management surface
-	// AdminMaster returns the master cardgroup with the given id INCLUDING DRAFT
-	// decks, bundled with its current card count. Admin-only. A missing row is a
-	// validation error on "id".
 	AdminMaster(ctx context.Context, id string) (*MasterWithCount, error)
 	ListAdminConnection(ctx context.Context, in MasterCatalogConnectionInput) (*Connection[*MasterCatalogItem], error)
 	CreateMaster(ctx context.Context, in CreateMasterInput) (CreateMasterOutcome, error)
@@ -113,13 +82,6 @@ type masterCatalogUsecase struct {
 	adminGate *AdminGate
 }
 
-// NewMasterCatalogUsecase constructs a MasterCatalogUsecase backed by the given
-// repository. deckUC handles imports, merges, merge previews, and starter seeding.
-// The copy transaction enforces the import quota and its admin exemption.
-// adminGate authorizes every admin method. ListPublishedConnection requires
-// only authentication. A nil repo, deckUC, or adminGate causes a startup panic.
-//
-// The runner scopes publish and unpublish transactions. Tests using repository fakes may pass nil.
 func NewMasterCatalogUsecase(tx repository.TxRunner, repo MasterCatalogRepository, deckUC masterDeckUsecaseFacade, adminGate *AdminGate) MasterCatalogUsecase {
 	if repo == nil {
 		panic("usecase: master catalog: repo is required")
@@ -133,10 +95,6 @@ func NewMasterCatalogUsecase(tx repository.TxRunner, repo MasterCatalogRepositor
 	return &masterCatalogUsecase{clock: systemClock{}, tx: tx, repo: repo, gate: newPublishedMasterGate(repo), deckUC: deckUC, adminGate: adminGate}
 }
 
-// masterCatalogPageFetch is the repository page-fetch closure shape shared by
-// MasterCatalogRepository.FindPublishedPage and FindPageAnyStatus. listMasterCatalogCore
-// takes one as an argument so the shared page-assembly body stays agnostic to the
-// visibility filter (catalog-visible vs. all statuses).
 type masterCatalogPageFetch func(
 	ctx context.Context,
 	after *repository.MasterCatalogCursor,
@@ -144,14 +102,6 @@ type masterCatalogPageFetch func(
 	search *string,
 ) ([]*repository.MasterCatalogItem, error)
 
-// ListPublishedConnection paginates the published master catalog with
-// forward-only Relay-style cursors (first, after). An `after` without a
-// positive `first` is rejected with BAD_USER_INPUT before the repository is
-// touched (see validateRelayArgs). Only PUBLISHED decks that hold at least one
-// card are ever returned — that visibility filter is enforced in the repository
-// SQL and is not a caller-overridable argument, so a published deck whose cards
-// have all been deleted disappears from both the page and its totalCount until
-// a card is restored. Unauthenticated callers receive UNAUTHENTICATED.
 func (u *masterCatalogUsecase) ListPublishedConnection(
 	ctx context.Context, in MasterCatalogConnectionInput,
 ) (*Connection[*MasterCatalogItem], error) {
@@ -163,21 +113,6 @@ func (u *masterCatalogUsecase) ListPublishedConnection(
 	)
 }
 
-// listMasterCatalogCore holds the shared page-assembly body for
-// ListPublishedConnection and ListAdminConnection. The gate closure runs first and
-// supplies the per-caller authorization / visibility check (anonymous-allowed
-// authentication for the published catalog vs. adminGate.Require for the admin
-// surface); everything from cursor resolution onward is identical except two
-// caller-supplied knobs: publishedOnly threads into resolveMasterCatalogCursor to pick the
-// hydration scope (true = published catalog, a DRAFT, EMPTY or unknown id is
-// rejected as cursor-not-found so invisible decks never leak; false = admin,
-// DRAFT and empty decks are valid cursors), and fetch is the repository page
-// method (FindPublishedPage /
-// FindPageAnyStatus). The count function (CountPublished / CountAnyStatus)
-// is the second half of the fetch pair.
-// opPrefix is the caller's eris wrap message, supplied so the shared
-// find-page wrap carries the correct attribution (error-wrapping rule: shared helpers
-// take the caller prefix as an argument, never hardcode it).
 func (u *masterCatalogUsecase) listMasterCatalogCore(
 	ctx context.Context,
 	in MasterCatalogConnectionInput,
@@ -201,8 +136,6 @@ func (u *masterCatalogUsecase) listMasterCatalogCore(
 		return nil, err
 	}
 
-	// Normalize search once so the count and the page query see the same filter
-	// (nil and whitespace-only both mean "no filter").
 	search := normalizeSearch(in.Search)
 
 	return buildConnection(first, after != nil, connectionSpec[*MasterCatalogItem]{
@@ -233,15 +166,10 @@ func (u *masterCatalogUsecase) listMasterCatalogCore(
 	})
 }
 
-// masterCatalogOrderKey serializes one master cardgroup's sort_order for
-// embedding in a v2 cursor.
 func masterCatalogOrderKey(mcg *domain.MasterCardgroup) string {
 	return strconv.Itoa(mcg.SortOrder)
 }
 
-// applyMasterCatalogOrderKey populates the repository cursor's SortOrder from
-// the value a v2 cursor carried. A key that does not parse returns
-// errCursorKeyMalformed so the caller maps it to BAD_USER_INPUT.
 func applyMasterCatalogOrderKey(c *repository.MasterCatalogCursor, key string) error {
 	n, err := decodeIntOrderKey(key)
 	if err != nil {
@@ -251,24 +179,8 @@ func applyMasterCatalogOrderKey(c *repository.MasterCatalogCursor, key string) e
 	return nil
 }
 
-// resolveMasterCatalogCursor decodes an opaque cursor string into a
-// *repository.MasterCatalogCursor with the sort_order ordering column
-// populated. The publishedOnly flag selects the hydration scope: true hydrates
-// via FindPublishedByID (catalog scope — a draft, card-less or unknown id is
-// rejected as cursor-not-found so decks outside the catalog never leak); false
-// hydrates via FindByID (admin scope — DRAFT and empty decks are valid
-// cursors). Returns BAD_USER_INPUT when the cursor
-// cannot be decoded, was taken under a different ordering, carries an
-// ordering-key value that does not parse, or references a row outside the
-// active scope.
-//
-// A v2 cursor supplies the ordering-key value captured when its page was
-// served, so an admin edit to the row between two fetches cannot move the
-// bookmark. A v1 or legacy cursor carries no such value and falls back to
-// re-reading the ordering column off the CURRENT row.
-//
-// Both paths run the scope-selected lookup — a v2 cursor must not bypass the
-// catalog-scope gate just because it can hydrate itself.
+// Admin edits between requests must not move the v2 cursor bookmark.
+// Even a self-contained cursor must pass the visibility check to avoid exposing hidden decks.
 func (u *masterCatalogUsecase) resolveMasterCatalogCursor(
 	ctx context.Context,
 	cursorStr *string,
@@ -294,10 +206,6 @@ func (u *masterCatalogUsecase) resolveMasterCatalogCursor(
 	})
 }
 
-// FindPublishedMaster uses the shared publishedMasterGate to look up the deck
-// and returns it with its live card count. A missing deck yields (nil, nil),
-// which the resolver renders as GraphQL null. Unauthenticated callers receive
-// ucerr.ErrUnauthenticated.
 func (u *masterCatalogUsecase) FindPublishedMaster(ctx context.Context, id string) (*MasterWithCount, error) {
 	if err := requireCallerSub(auth.UserFrom(ctx)); err != nil {
 		return nil, err
@@ -307,7 +215,7 @@ func (u *masterCatalogUsecase) FindPublishedMaster(ctx context.Context, id strin
 		return nil, err
 	}
 	if notFound {
-		return nil, nil // unknown, draft or card-less → GraphQL null (non-disclosure)
+		return nil, nil // Do not reveal whether a hidden deck exists.
 	}
 	count, err := u.repo.CountCards(ctx, id)
 	if err != nil {

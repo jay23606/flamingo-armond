@@ -1,9 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for `/profile/change-email`. Mirrors the resolved
- * heading and email form so the streamed controls keep their final positions.
- */
+// Matching the final layout prevents streamed controls from shifting.
 export function ChangeEmailSkeleton() {
   return (
     <main

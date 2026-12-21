@@ -11,7 +11,6 @@ const SUB = "11111111-1111-4111-8111-111111111111";
 const BACKEND_URL = "http://backend.test";
 const NOW = 1_700_000_000_000;
 
-/** Every route shape named in the acceptance criteria, one representative each. */
 const PROTECTED_PATHS = [
   "/",
   "/learn/33333333-3333-4333-8333-333333333333",

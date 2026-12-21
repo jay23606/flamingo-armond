@@ -20,8 +20,6 @@ import (
 	"backend/internal/repository"
 )
 
-// cardReadbackRow is the subset of a cards row the repository tests read back
-// after a write through listCardsByCardgroup.
 type cardReadbackRow struct {
 	ID          string
 	CardgroupID domain.CardgroupID
@@ -30,8 +28,6 @@ type cardReadbackRow struct {
 	Position    int
 }
 
-// listCardsByCardgroup reads every card of a cardgroup straight from the
-// table, ordered by (created_at, id), as a test-local read-back.
 func listCardsByCardgroup(t *testing.T, ctx context.Context, cardgroupID string) []*cardReadbackRow {
 	t.Helper()
 	var rows []*cardReadbackRow
@@ -134,8 +130,6 @@ func TestCardRepository_FindDueCards_UsesPerUserFSRSRows(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, dueCard))
 	require.NoError(t, repo.Create(ctx, futureCard))
 
-	// futureCard has THIS user's FSRS row scheduled tomorrow → not due.
-	// dueCard has no row → surfaces through the new-card window.
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		state := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), futureCard.ID, now)
 		state.State.Due = now.Add(24 * time.Hour)
@@ -153,11 +147,6 @@ func TestCardRepository_FindDueCards_UsesPerUserFSRSRows(t *testing.T) {
 	require.Equal(t, []string{dueCard.ID}, repoCardIDs(due))
 }
 
-// TestCardRepository_FindDueCards_IgnoresOtherUsersFSRSRows verifies that the
-// LEFT JOIN is scoped to the calling user via ucs.user_id = ?. A second user's
-// future-due FSRS row for the same card must not exclude that card from the
-// calling user's new-card window (their own JOIN slot produces NULL, so the
-// card falls through to the new window as expected).
 func TestCardRepository_FindDueCards_IgnoresOtherUsersFSRSRows(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -170,9 +159,6 @@ func TestCardRepository_FindDueCards_IgnoresOtherUsersFSRSRows(t *testing.T) {
 	card := newCard(cg.ID, "shared-card", "back")
 	require.NoError(t, repo.Create(ctx, card))
 
-	// Insert otherUser's FSRS row for card with due = tomorrow. If the JOIN
-	// leaked other users' rows, this would push the card into the review
-	// window (future due → not due for any user) or worse exclude it entirely.
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		state := domain.NewUserCardFSRSForNewCard(domain.UserID(otherUserID), card.ID, now)
 		state.State.Due = now.Add(24 * time.Hour)
@@ -180,8 +166,6 @@ func TestCardRepository_FindDueCards_IgnoresOtherUsersFSRSRows(t *testing.T) {
 		return upsertUserCardFSRSTx(ctx, tx, state)
 	}))
 
-	// ownerID has no FSRS row for card → the JOIN for ownerID returns NULL →
-	// card surfaces through the new-card window.
 	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       now,
@@ -258,12 +242,7 @@ func TestCardRepository_FindDueCards_ScopedAndLimited(t *testing.T) {
 	cg2 := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	// Fixtures are stamped with a LastReview well beyond the review window's
-	// UTC-date credit bound, so the assertions below exercise the due/limit
-	// predicates rather than the bound. A cutoff strictly after now
-	// keeps every due review inside the reviewedBefore window. The due bound
-	// is day-granular (EndOfLearnDay), so "future" must sit past the JST day
-	// end rather than merely past now to stay outside the review window.
+	// A 25-hour gap keeps the UTC credit cutoff from affecting the due and limit checks.
 	reviewedBefore := now.Add(time.Second)
 	lastReview := now.Add(-25 * time.Hour)
 
@@ -300,9 +279,7 @@ func TestCardRepository_FindDueCards_ScopedAndLimited(t *testing.T) {
 		CreditReviewedBefore: domain.CreditReviewedBefore(now),
 	}
 
-	// Review rows are ordered by the t/S key; the three due cards share the
-	// same last_review and stability, so the ucs.due ASC tiebreak makes a
-	// small limit take the two earliest-due cards (never future / other-group).
+	// Equal last_review and stability isolate the due-time tiebreaker.
 	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg1.ID, window, 2)
 	require.NoError(t, err)
 	require.Equal(t, []string{earlierDue.ID, laterDue.ID}, repoCardIDs(got),
@@ -324,7 +301,7 @@ func TestCardRepository_FindDueCards_NoFSRSRow(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	now := time.Now().UTC().Add(time.Hour) // far future so the card is "due"
+	now := time.Now().UTC().Add(time.Hour)
 
 	card := newCard(cg.ID, "no-fsrs", "back")
 	require.NoError(t, repo.Create(ctx, card))
@@ -367,9 +344,6 @@ func TestCardRepository_FindDueCards_ScheduleMatchesFSRSRepository(t *testing.T)
 	require.Equal(t, want[card.ID], got[0].Schedule)
 }
 
-// TestCardRepository_FindDueCards_FSRSStateMapping verifies that existing
-// FSRS rows with Learning, Review, and Relearning states are mapped correctly
-// to the corresponding domain.FSRSPhase values.
 func TestCardRepository_FindDueCards_FSRSStateMapping(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -398,9 +372,8 @@ func TestCardRepository_FindDueCards_FSRSStateMapping(t *testing.T) {
 		for i, tc := range cases {
 			ucs := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), cards[i].ID, now)
 			ucs.State.Phase = tc.state
-			ucs.State.Due = now.Add(-time.Minute) // ensure it is due
-			// Every review row must clear the UTC-date credit bound, so the
-			// last review is stamped on an earlier UTC calendar date.
+			ucs.State.Due = now.Add(-time.Minute)
+			// The UTC credit cutoff requires an earlier UTC date.
 			ucs.State.LastReview = now.Add(-25 * time.Hour)
 			if err := upsertUserCardFSRSTx(ctx, tx, ucs); err != nil {
 				return err
@@ -430,9 +403,6 @@ func TestCardRepository_FindDueCards_FSRSStateMapping(t *testing.T) {
 	}
 }
 
-// TestCardRepository_FindDueCards_InvalidState verifies that an out-of-range
-// state value stored in user_card_fsrs causes FindDueCardsForUser to return an
-// error rather than silently producing a zero-value FSRSPhase.
 func TestCardRepository_FindDueCards_InvalidState(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -444,10 +414,7 @@ func TestCardRepository_FindDueCards_InvalidState(t *testing.T) {
 	card := newCard(cg.ID, "invalid-state", "back")
 	require.NoError(t, repo.Create(ctx, card))
 
-	// Insert a user_card_fsrs row directly with an invalid state value (99) so
-	// that the IsValid gate in findDueCardsOn is exercised. Every review row
-	// must clear the UTC-date credit bound, so last_review is stamped on an
-	// earlier UTC calendar date to keep the row inside the review window.
+	// The row must clear the UTC credit cutoff to reach state validation.
 	sqlDB, err := testDB.GORM.DB()
 	require.NoError(t, err)
 	_, err = sqlDB.ExecContext(ctx,
@@ -484,15 +451,11 @@ func TestCardRepo_Create_DuplicateFront(t *testing.T) {
 	if !errors.Is(err, repository.ErrCardDuplicateFront) {
 		t.Fatalf("Create (duplicate): want ErrCardDuplicateFront, got %v", err)
 	}
-	// ErrCardDuplicateFront is a standalone "found" sentinel; must NOT match ErrNotFound.
 	if errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("ErrCardDuplicateFront must not match ErrNotFound, got %v", err)
 	}
 }
 
-// TestCardRepo_Update_DuplicateFront asserts that renaming a card's front onto
-// a front already used in the same cardgroup returns the ErrCardDuplicateFront
-// sentinel, exactly like the Create path — not a generic wrapped error.
 func TestCardRepo_Update_DuplicateFront(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -509,7 +472,6 @@ func TestCardRepo_Update_DuplicateFront(t *testing.T) {
 	_, err := repo.Update(ctx, second.ID, repository.CardUpdate{Front: &taken})
 	require.ErrorIs(t, err, repository.ErrCardDuplicateFront,
 		"Update onto an existing (cardgroup_id, front) must return ErrCardDuplicateFront")
-	// Standalone "found" sentinel; must not collapse into the not-found channel.
 	require.False(t, errors.Is(err, repository.ErrNotFound),
 		"ErrCardDuplicateFront must not match ErrNotFound, got %v", err)
 }
@@ -554,7 +516,6 @@ func TestCardRepo_FindByCardgroupAndFront(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	// Hit: existing (cardgroup_id, front) pair returns the card.
 	got, err := repo.FindByCardgroupAndFront(ctx, string(cg.ID), "find-front")
 	if err != nil {
 		t.Fatalf("FindByCardgroupAndFront (hit): %v", err)
@@ -566,7 +527,6 @@ func TestCardRepo_FindByCardgroupAndFront(t *testing.T) {
 		t.Errorf("FindByCardgroupAndFront (hit): Back = %q, want %q", string(got.Back), "find-back")
 	}
 
-	// Miss: unknown front value must return ErrNotFound.
 	_, err = repo.FindByCardgroupAndFront(ctx, string(cg.ID), "no-such-front")
 	if !errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("FindByCardgroupAndFront (miss): want ErrNotFound, got %v", err)
@@ -589,9 +549,6 @@ func TestCardRepository_OnCardgroupDeleteCascade(t *testing.T) {
 	require.True(t, errors.Is(err, repository.ErrNotFound), "got %v", err)
 }
 
-// TestCardRepo_FindByCardgroupAndFront_CardgroupScoped guards the
-// cardgroup_id predicate in FindByCardgroupAndFront: a card with the same
-// front value in a different cardgroup must not bleed through.
 func TestCardRepo_FindByCardgroupAndFront_CardgroupScoped(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -611,10 +568,6 @@ func TestCardRepo_FindByCardgroupAndFront_CardgroupScoped(t *testing.T) {
 	require.Equal(t, cardB.ID, got.ID, "must return cardgroup B's card, not cardgroup A's")
 }
 
-// TestCardRepo_FindByCardgroupAndFront_TrimSensitive guards the exact-match
-// contract: callers are responsible for trimming; the repo must not do TRIM /
-// LOWER / LIKE matching. A front with surrounding whitespace must not match a
-// stored value without it.
 func TestCardRepo_FindByCardgroupAndFront_TrimSensitive(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -630,10 +583,6 @@ func TestCardRepo_FindByCardgroupAndFront_TrimSensitive(t *testing.T) {
 		"padded front must not match exact-stored value; got %v", err)
 }
 
-// TestCardRepo_Create_OtherUniqueViolationNotMisclassified guards the
-// ConstraintName check in Create: a 23505 violation on a constraint other than
-// uq_cards_cardgroup_front (here: cards_pkey) must NOT be returned as
-// ErrCardDuplicateFront. It must still surface as a non-nil error.
 func TestCardRepo_Create_OtherUniqueViolationNotMisclassified(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -647,8 +596,6 @@ func TestCardRepo_Create_OtherUniqueViolationNotMisclassified(t *testing.T) {
 	first.ID = fixedID
 	require.NoError(t, repo.Create(ctx, first))
 
-	// Reuse the same id with a different cardgroup and front to hit cards_pkey,
-	// not uq_cards_cardgroup_front.
 	second := newCard(cgB.ID, "front-pkey-2", "back-2")
 	second.ID = fixedID
 	err := repo.Create(ctx, second)
@@ -657,8 +604,6 @@ func TestCardRepo_Create_OtherUniqueViolationNotMisclassified(t *testing.T) {
 	require.False(t, errors.Is(err, repository.ErrCardDuplicateFront),
 		"cards_pkey violation must not be classified as ErrCardDuplicateFront; got %v", err)
 
-	// Confirm the underlying Postgres error code is 23505 so the test
-	// exercises the intended code path.
 	var pgErr *pgconn.PgError
 	require.True(t, errors.As(err, &pgErr), "underlying error must be a pgconn.PgError; got %T %v", err, err)
 	require.Equal(t, "23505", pgErr.Code)
@@ -666,14 +611,6 @@ func TestCardRepo_Create_OtherUniqueViolationNotMisclassified(t *testing.T) {
 
 func strPtr(s string) *string { return &s }
 
-// TestCardRepo_FindPageByCardgroup_Search verifies the search filter:
-//   - hits on front substring
-//   - hits on back substring
-//   - miss when neither front nor back matches
-//   - nil search behaves the same as no filter (all cards returned)
-//   - empty string search skips the filter (all cards returned)
-//   - LIKE metacharacters (%, _, \) in the search query are treated literally
-//   - search is case-insensitive (ILIKE)
 func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -681,7 +618,6 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
 
-	// Insert cards with known front/back values for deterministic search results.
 	cardApple := newCard(cg.ID, "apple pie", "a sweet dessert")
 	cardBanana := newCard(cg.ID, "banana split", "COLD dessert with fruit")
 	cardCherry := newCard(cg.ID, "100% cherry", "tart fruit")
@@ -725,7 +661,6 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 
 	t.Run("hit on back substring", func(t *testing.T) {
 		t.Parallel()
-		// "dessert" appears in both apple and banana backs.
 		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr("dessert"),
 		)
@@ -762,10 +697,6 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 		require.Len(t, got, 5)
 	})
 
-	// Defensive: the usecase normalizes empty/whitespace-only strings to nil
-	// before reaching the repository, so this path is not a real-world caller.
-	// The test is kept to verify the repository itself remains correct if ever
-	// called directly (e.g. from tests or future non-GraphQL callers).
 	t.Run("empty string search returns all cards (defensive)", func(t *testing.T) {
 		t.Parallel()
 		got, err := repo.FindPageByCardgroup(
@@ -780,7 +711,6 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 
 	t.Run("percent metachar treated literally", func(t *testing.T) {
 		t.Parallel()
-		// "100%" must only match cardCherry whose front contains that literal string.
 		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr("100%"),
 		)
@@ -794,7 +724,6 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 
 	t.Run("underscore metachar treated literally", func(t *testing.T) {
 		t.Parallel()
-		// "a_b" must only match cardUnderscore, not every two-char prefix (LIKE _ = any single char).
 		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr("a_b"),
 		)
@@ -821,7 +750,6 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 
 	t.Run("case insensitive", func(t *testing.T) {
 		t.Parallel()
-		// "COLD" appears uppercase in banana's back; search with lowercase must still match.
 		got, err := repo.FindPageByCardgroup(
 			ctx, string(cg.ID), nil, 10, strPtr("cold"),
 		)
@@ -834,12 +762,6 @@ func TestCardRepo_FindPageByCardgroup_Search(t *testing.T) {
 	})
 }
 
-// TestCardRepository_FindDueCards_ReviewRowsPrecedeNewRows proves the
-// window-concat contract: rows from the review window always precede rows
-// from the new-card window in the raw result, regardless of cards.position
-// (position orders rows only inside the new window, never across windows).
-// The usecase OrderingPolicy applies the final interleave; the repository
-// guarantees review-then-new window order.
 func TestCardRepository_FindDueCards_ReviewRowsPrecedeNewRows(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -848,23 +770,16 @@ func TestCardRepository_FindDueCards_ReviewRowsPrecedeNewRows(t *testing.T) {
 	repo := repository.NewCardRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
-	// reviewEarly: has an FSRS row with due = now-2h (earlier than now).
-	// Position is set HIGH (100); position never moves a row across windows.
 	reviewEarly := newCard(cg.ID, "review-early", "back")
 	reviewEarly.Position = 100
 	require.NoError(t, repo.Create(ctx, reviewEarly))
 
-	// newLowPos: no FSRS row, so it surfaces through the new-card window.
-	// Position is LOW (0); it must still come AFTER the review row.
 	newLowPos := newCard(cg.ID, "new-low-pos", "back")
 	newLowPos.CreatedAt = now
 	newLowPos.Position = 0
 	require.NoError(t, repo.Create(ctx, newLowPos))
 
-	// Upsert the FSRS row for reviewEarly so its effective due is now-2h. Every
-	// review row must clear the UTC-date credit bound, so LastReview is stamped
-	// 25h back; a cutoff strictly after now keeps the review row inside the
-	// reviewedBefore window.
+	// A 25-hour gap guarantees an earlier UTC date for review credit.
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		state := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), reviewEarly.ID, now)
 		state.State.Due = now.Add(-2 * time.Hour)
@@ -887,9 +802,6 @@ func TestCardRepository_FindDueCards_ReviewRowsPrecedeNewRows(t *testing.T) {
 	)
 }
 
-// TestCardRepo_FindPageByCardgroup_Search_CrossTenantNonLeak verifies that a
-// search applied to one cardgroup does not surface rows from another cardgroup
-// even when both contain cards with the same front/back text.
 func TestCardRepo_FindPageByCardgroup_Search_CrossTenantNonLeak(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -899,13 +811,11 @@ func TestCardRepo_FindPageByCardgroup_Search_CrossTenantNonLeak(t *testing.T) {
 	cgA := insertCardgroup(t, ctx, ownerID)
 	cgB := insertCardgroup(t, ctx, ownerID)
 
-	// Both cardgroups have a card with the exact same front text.
 	cardA := newCard(cgA.ID, "shared front", "back-A")
 	cardB := newCard(cgB.ID, "shared front", "back-B")
 	require.NoError(t, repo.Create(ctx, cardA))
 	require.NoError(t, repo.Create(ctx, cardB))
 
-	// Query cgB with a search that matches the shared front.
 	got, err := repo.FindPageByCardgroup(
 		ctx, string(cgB.ID), nil, 10, strPtr("shared"),
 	)
@@ -917,12 +827,6 @@ func TestCardRepo_FindPageByCardgroup_Search_CrossTenantNonLeak(t *testing.T) {
 	require.Equal(t, cardB.ID, got[0].ID, "must return cardgroup B's card, not cardgroup A's")
 }
 
-// TestCardRepository_FindDueCards_ReviewsNotStarvedByNewBacklog proves that a
-// large backlog of new (never-reviewed) cards does not evict now-due FSRS review
-// cards from the LIMIT window. Before the split-window fetch the combined query
-// ordered by COALESCE(ucs.due, cards.created_at) ASC, so new cards (old
-// created_at) always sorted ahead of review cards (newer due) and filled the
-// limit, starving reviews on large cardgroups.
 func TestCardRepository_FindDueCards_ReviewsNotStarvedByNewBacklog(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -931,9 +835,6 @@ func TestCardRepository_FindDueCards_ReviewsNotStarvedByNewBacklog(t *testing.T)
 	repo := repository.NewCardRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
-	// Five new cards with an OLD created_at and no user_card_fsrs row. Under the
-	// old combined ordering their created_at key sorts ahead of the reviews' due
-	// key, so a small limit would return only these.
 	oldCreated := now.Add(-240 * time.Hour)
 	for i := 0; i < 5; i++ {
 		c := newCard(cg.ID, "new-"+string(rune('0'+i)), "back")
@@ -942,8 +843,6 @@ func TestCardRepository_FindDueCards_ReviewsNotStarvedByNewBacklog(t *testing.T)
 		require.NoError(t, repo.Create(ctx, c))
 	}
 
-	// Two review cards: each has a user_card_fsrs row that is now due
-	// (due <= now), with due timestamps NEWER than the new cards' created_at.
 	reviewEarlier := newCard(cg.ID, "review-earlier", "back")
 	reviewLater := newCard(cg.ID, "review-later", "back")
 	require.NoError(t, repo.Create(ctx, reviewEarlier))
@@ -963,11 +862,6 @@ func TestCardRepository_FindDueCards_ReviewsNotStarvedByNewBacklog(t *testing.T)
 		return nil
 	}))
 
-	// limit=2 is smaller than the new-card backlog. Reviews and new cards use
-	// separate LIMIT windows, so both due reviews still surface. Every review
-	// row must clear the UTC-date credit bound, so their LastReview is stamped
-	// 25h back; a cutoff strictly after now keeps them inside the
-	// reviewedBefore window.
 	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       now.Add(time.Second),
@@ -981,17 +875,11 @@ func TestCardRepository_FindDueCards_ReviewsNotStarvedByNewBacklog(t *testing.T)
 		"due review card must not be starved by the new-card backlog")
 	require.Contains(t, ids, reviewLater.ID,
 		"due review card must not be starved by the new-card backlog")
-	// Reviews are returned ahead of new cards, ordered by the t/S key; both
-	// share last_review and stability, so the ucs.due ASC tiebreak decides.
 	require.GreaterOrEqual(t, len(ids), 2)
 	require.Equal(t, []string{reviewEarlier.ID, reviewLater.ID}, ids[:2],
 		"due reviews come first, ordered by the retrievability key then due ASC")
 }
 
-// TestCardRepository_FindDueCards_ExcludesCardsReviewedToday verifies the
-// reviewedBefore cutoff: a due card whose last_review is at or after the
-// boundary (i.e. swiped today) is excluded from the review window. The
-// predicate is strict < so equality with the boundary also excludes the card.
 func TestCardRepository_FindDueCards_ExcludesCardsReviewedToday(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -999,7 +887,7 @@ func TestCardRepository_FindDueCards_ExcludesCardsReviewedToday(t *testing.T) {
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	startOfToday := now.Add(-6 * time.Hour) // arbitrary boundary for the test
+	startOfToday := now.Add(-6 * time.Hour)
 
 	reviewedYesterday := newCard(cg.ID, "reviewed-yesterday", "back")
 	reviewedToday := newCard(cg.ID, "reviewed-today", "back")
@@ -1012,32 +900,25 @@ func TestCardRepository_FindDueCards_ExcludesCardsReviewedToday(t *testing.T) {
 		old := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), reviewedYesterday.ID, now)
 		old.State.Phase = domain.FSRSPhaseLearning
 		old.State.Due = now.Add(-time.Hour)
-		old.State.LastReview = startOfToday.Add(-time.Hour) // before boundary → included
+		old.State.LastReview = startOfToday.Add(-time.Hour)
 		if err := upsertUserCardFSRSTx(ctx, tx, old); err != nil {
 			return err
 		}
 		fresh := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), reviewedToday.ID, now)
 		fresh.State.Phase = domain.FSRSPhaseLearning
 		fresh.State.Due = now.Add(-time.Hour)
-		fresh.State.LastReview = startOfToday.Add(time.Hour) // after boundary → excluded
+		fresh.State.LastReview = startOfToday.Add(time.Hour)
 		if err := upsertUserCardFSRSTx(ctx, tx, fresh); err != nil {
 			return err
 		}
-		// Exact-boundary case: last_review == startOfToday; predicate is strict <
-		// so equality is false and the card must be excluded.
 		boundary := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), reviewedAtBoundary.ID, now)
 		boundary.State.Phase = domain.FSRSPhaseLearning
 		boundary.State.Due = now.Add(-time.Hour)
-		boundary.State.LastReview = startOfToday // exactly at boundary → excluded
+		boundary.State.LastReview = startOfToday
 		return upsertUserCardFSRSTx(ctx, tx, boundary)
 	}))
 
-	// This test isolates the reviewedBefore cutoff, so the review window's
-	// UTC-date credit bound is passed wide open and every fixture clears it.
-	// In production that bound can be tighter or looser than the JST
-	// start-of-day depending on the session's JST hour, so leaving it at its real
-	// value could mask a mutation of the strict `<` here; it is pinned on its own
-	// by TestCardRepository_FindDueCards_ReviewWindowUsesUTCCreditBound.
+	// The UTC credit cutoff could mask an inclusive reviewedBefore comparison.
 	openCreditBound := now.Add(time.Second)
 	got, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
@@ -1056,7 +937,6 @@ func TestCardRepository_FindDueCards_ReviewWindowUsesJSTDayEnd(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	// 2026-07-19 08:00 JST.
 	now := time.Date(2026, 7, 18, 23, 0, 0, 0, time.UTC)
 	start := domain.StartOfLearnDay(now)
 	end := domain.EndOfLearnDay(now)
@@ -1068,8 +948,7 @@ func TestCardRepository_FindDueCards_ReviewWindowUsesJSTDayEnd(t *testing.T) {
 	for _, card := range []*domain.Card{dueLaterToday, atBoundary, afterBoundary} {
 		require.NoError(t, repo.Create(ctx, card))
 	}
-	// An earlier UTC calendar date than now, so the review rows clear the credit
-	// bound and the due cutoff alone decides inclusion.
+	// An earlier UTC date isolates the due cutoff from the credit cutoff.
 	lastReview := now.Add(-25 * time.Hour)
 	upsertDueCardState(t, ctx, ownerID, dueLaterToday, now, dueAt23JST, lastReview, 20)
 	upsertDueCardState(t, ctx, ownerID, atBoundary, now, end, lastReview, 20)
@@ -1086,16 +965,13 @@ func TestCardRepository_FindDueCards_ReviewWindowUsesJSTDayEnd(t *testing.T) {
 		"reviews due later today are included; reviews due exactly at day end are excluded")
 }
 
-// TestCardRepository_FindDueCards_ReviewWindowUsesUTCCreditBound pins the strict UTC
-// boundary. Changing `<` to `<=` admits atBound; dropping the bound admits
-// sameUTCDate, so either mutation fails loudly.
 func TestCardRepository_FindDueCards_ReviewWindowUsesUTCCreditBound(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	now := time.Date(2026, 7, 18, 23, 0, 0, 0, time.UTC) // 08:00 JST on 2026-07-19
+	now := time.Date(2026, 7, 18, 23, 0, 0, 0, time.UTC)
 	start := domain.StartOfLearnDay(now)
 	end := domain.EndOfLearnDay(now)
 	bound := domain.CreditReviewedBefore(now)
@@ -1141,16 +1017,13 @@ func TestCardRepository_FindDueCards_ReviewWindowUsesUTCCreditBound(t *testing.T
 	}
 }
 
-// TestCardRepository_FindDueCards_ReviewWindowAdmitsOvernightReviewButNotSameLearnDay
-// pins both halves of the rule: UTC credit admits the overnight review, while
-// the JST cutoff still prevents a second serve within one learn day.
 func TestCardRepository_FindDueCards_ReviewWindowAdmitsOvernightReviewButNotSameLearnDay(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	now := time.Date(2026, 7, 19, 0, 0, 0, 0, time.UTC) // 09:00 JST on 2026-07-19
+	now := time.Date(2026, 7, 19, 0, 0, 0, 0, time.UTC)
 	start := domain.StartOfLearnDay(now)
 	end := domain.EndOfLearnDay(now)
 	bound := domain.CreditReviewedBefore(now)
@@ -1190,8 +1063,7 @@ func TestCardRepository_FindDueCards_NewWindowServesNewestAddedFirst(t *testing.
 	repo := repository.NewCardRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
-	// Position is anti-correlated with created_at so a position-first ORDER BY
-	// would return the oldest cards and fail; only created_at-first passes.
+	// Reversing position relative to created_at exposes a position-first sort.
 	cards := make([]*domain.Card, 5)
 	for i := 0; i < 5; i++ {
 		c := newCard(cg.ID, "new-"+string(rune('0'+i)), "back")
@@ -1219,8 +1091,7 @@ func TestCardRepository_FindDueCards_NewWindowBreaksTiesByPositionDesc(t *testin
 	repo := repository.NewCardRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
-	// Ids are pre-sorted ascending and positions run the opposite way, so the
-	// trailing id DESC tie-break alone can never reproduce the expected order.
+	// Reversing position relative to ID prevents id DESC alone from passing.
 	ids := []string{uuid.NewString(), uuid.NewString(), uuid.NewString()}
 	sort.Strings(ids)
 	cards := make([]*domain.Card, 3)
@@ -1244,16 +1115,6 @@ func TestCardRepository_FindDueCards_NewWindowBreaksTiesByPositionDesc(t *testin
 		"same-created_at rows order by position DESC (3, 2, 1), not by id DESC")
 }
 
-// TestCardRepository_FindPracticeCards_BoundaryComplementarity is the critical
-// pin for the practice window. It shares ONE boundary value between the learn
-// window (FindDueCardsForUser) and the practice window (FindPracticeCardsForUser)
-// and proves the two are complementary: a card reviewed before the boundary
-// belongs to the learn queue, a card reviewed at-or-after the boundary belongs
-// to the practice pool, and never-reviewed cards belong to neither side's
-// last_review predicate (they surface only via the learn new-card window).
-//
-// Mutation-proof: flip the practice comparator `>=` to `>` in card.go and
-// reviewedAtBoundary vanishes from the practice result, failing this test.
 func TestCardRepository_FindPracticeCards_BoundaryComplementarity(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1261,7 +1122,7 @@ func TestCardRepository_FindPracticeCards_BoundaryComplementarity(t *testing.T) 
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	boundary := now.Add(-6 * time.Hour) // arbitrary start-of-day cutoff for the test
+	boundary := now.Add(-6 * time.Hour)
 
 	reviewedYesterday := newCard(cg.ID, "reviewed-yesterday", "back")
 	reviewedAtBoundary := newCard(cg.ID, "reviewed-at-boundary", "back")
@@ -1275,39 +1136,28 @@ func TestCardRepository_FindPracticeCards_BoundaryComplementarity(t *testing.T) 
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		yesterday := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), reviewedYesterday.ID, now)
 		yesterday.State.Phase = domain.FSRSPhaseLearning
-		yesterday.State.Due = now.Add(-time.Hour)                  // due has arrived
-		yesterday.State.LastReview = boundary.Add(-24 * time.Hour) // before boundary → learn window
+		yesterday.State.Due = now.Add(-time.Hour)
+		yesterday.State.LastReview = boundary.Add(-24 * time.Hour)
 		if err := upsertUserCardFSRSTx(ctx, tx, yesterday); err != nil {
 			return err
 		}
-		// Exact-boundary case: last_review == boundary. The practice predicate is
-		// `>=` so equality is TRUE and the card is part of the practice pool. This
-		// pins the inclusive comparator — flipping `>=` to `>` drops this card.
 		atBoundary := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), reviewedAtBoundary.ID, now)
 		atBoundary.State.Phase = domain.FSRSPhaseLearning
 		atBoundary.State.Due = now.Add(-time.Hour)
-		atBoundary.State.LastReview = boundary // exactly at boundary → practice pool (>=)
+		atBoundary.State.LastReview = boundary
 		if err := upsertUserCardFSRSTx(ctx, tx, atBoundary); err != nil {
 			return err
 		}
 		today := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), reviewedToday.ID, now)
 		today.State.Phase = domain.FSRSPhaseLearning
 		today.State.Due = now.Add(-time.Hour)
-		today.State.LastReview = boundary.Add(time.Hour) // after boundary → practice pool
+		today.State.LastReview = boundary.Add(time.Hour)
 		return upsertUserCardFSRSTx(ctx, tx, today)
 	}))
 
-	// This test isolates the shared boundary, so the review window's UTC-date
-	// credit bound is passed wide open and every fixture clears it. At its real
-	// value the bound could keep reviewedAtBoundary out of the learn window even
-	// under a mutation of the strict `<`, silently killing the documented
-	// mutation proof; the bound is pinned on its own by
-	// TestCardRepository_FindDueCards_ReviewWindowUsesUTCCreditBound.
+	// The UTC credit cutoff could hide an inclusive learn cutoff at the shared boundary.
 	openCreditBound := now.Add(time.Second)
 
-	// Learn window: cards reviewed strictly before the boundary, plus the
-	// never-reviewed card via the new-card window. reviewedAtBoundary and
-	// reviewedToday are excluded (learn predicate is last_review < boundary).
 	learn, err := repo.FindDueCardsForUser(ctx, domain.UserID(ownerID), cg.ID, domain.LearnWindow{
 		Now:                  now,
 		ReviewedBefore:       boundary,
@@ -1318,26 +1168,19 @@ func TestCardRepository_FindPracticeCards_BoundaryComplementarity(t *testing.T) 
 	require.ElementsMatch(t, []string{reviewedYesterday.ID, neverReviewed.ID}, repoCardIDs(learn),
 		"learn window holds cards reviewed before the boundary plus never-reviewed new cards")
 
-	// Practice window: exactly the cards reviewed at-or-after the boundary.
-	// reviewedYesterday (before boundary) and neverReviewed (NULL last_review)
-	// are excluded. Result order is randomized, so compare order-insensitive.
 	practice, err := repo.FindPracticeCardsForUser(ctx, domain.UserID(ownerID), cg.ID, boundary, 10)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{reviewedAtBoundary.ID, reviewedToday.ID}, repoCardIDs(practice),
 		"practice pool holds exactly the cards reviewed at-or-after the boundary (inclusive >=)")
 }
 
-// TestCardRepository_FindPracticeCards_CoversUTCCreditBandBeforeNineJST pins that,
-// before 09:00 JST, a card reviewed the previous JST evening lands in practice
-// rather than in neither window: the review window withholds it by the UTC credit
-// bound, and PracticeReviewedAfter admits it.
 func TestCardRepository_FindPracticeCards_CoversUTCCreditBandBeforeNineJST(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
-	now := time.Date(2026, 7, 18, 23, 0, 0, 0, time.UTC) // 08:00 JST on 2026-07-19
+	now := time.Date(2026, 7, 18, 23, 0, 0, 0, time.UTC)
 	w := domain.NewLearnWindow(now)
 	due := now.Add(-time.Hour)
 
@@ -1375,12 +1218,6 @@ func TestCardRepository_FindPracticeCards_CoversUTCCreditBandBeforeNineJST(t *te
 	require.Len(t, union, 3, "together the two windows cover every due reviewed card")
 }
 
-// TestCardRepository_FindPracticeCards_IgnoresOtherUsersFSRSRows verifies the
-// LEFT JOIN is scoped to the calling user via ucs.user_id = ?. Another user
-// reviewing the shared card today must not surface it in the querying user's
-// practice pool — the querying user has no FSRS row, so their JOIN slot is NULL
-// and the last_review >= predicate never matches. Mirrors
-// TestCardRepository_FindDueCards_IgnoresOtherUsersFSRSRows.
 func TestCardRepository_FindPracticeCards_IgnoresOtherUsersFSRSRows(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1394,8 +1231,6 @@ func TestCardRepository_FindPracticeCards_IgnoresOtherUsersFSRSRows(t *testing.T
 	card := newCard(cg.ID, "shared-card", "back")
 	require.NoError(t, repo.Create(ctx, card))
 
-	// otherUser reviewed the card after the boundary (today). ownerID has no
-	// FSRS row for the card.
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		state := domain.NewUserCardFSRSForNewCard(domain.UserID(otherUserID), card.ID, now)
 		state.State.LastReview = boundary.Add(time.Hour)
@@ -1409,9 +1244,6 @@ func TestCardRepository_FindPracticeCards_IgnoresOtherUsersFSRSRows(t *testing.T
 		"otherUser's today-review must not surface in the calling user's practice pool")
 }
 
-// TestCardRepository_FindPracticeCards_CardgroupScoped verifies the
-// cards.cardgroup_id predicate: a card reviewed today in a DIFFERENT cardgroup
-// of the same user must not leak into the queried cardgroup's practice pool.
 func TestCardRepository_FindPracticeCards_CardgroupScoped(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1430,7 +1262,7 @@ func TestCardRepository_FindPracticeCards_CardgroupScoped(t *testing.T) {
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, c := range []*domain.Card{inGroup, otherGroup} {
 			state := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), c.ID, now)
-			state.State.LastReview = boundary.Add(time.Hour) // reviewed today
+			state.State.LastReview = boundary.Add(time.Hour)
 			state.State.Reps = 1
 			if err := upsertUserCardFSRSTx(ctx, tx, state); err != nil {
 				return err
@@ -1445,10 +1277,6 @@ func TestCardRepository_FindPracticeCards_CardgroupScoped(t *testing.T) {
 		"practice pool must not leak a today-reviewed card from another cardgroup")
 }
 
-// TestCardRepository_FindPracticeCards_Limited verifies the LIMIT clause and the
-// limit<=0 short-circuit: with three reviewed-today cards a limit of 2 returns
-// exactly two of the pool, and limit 0 returns an empty (non-nil) slice without
-// executing SQL.
 func TestCardRepository_FindPracticeCards_Limited(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1469,7 +1297,7 @@ func TestCardRepository_FindPracticeCards_Limited(t *testing.T) {
 	require.NoError(t, testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, c := range cards {
 			state := domain.NewUserCardFSRSForNewCard(domain.UserID(ownerID), c.ID, now)
-			state.State.LastReview = boundary.Add(time.Hour) // reviewed today
+			state.State.LastReview = boundary.Add(time.Hour)
 			state.State.Reps = 1
 			if err := upsertUserCardFSRSTx(ctx, tx, state); err != nil {
 				return err
@@ -1498,7 +1326,6 @@ func TestCardRepo_CountMatchingFrontsFold_DistinctCaseVariants(t *testing.T) {
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
 
-	// Seed three destination cards, including two case variants of one folded key.
 	apple := newCard(cg.ID, "Apple", "a")
 	appleLower := newCard(cg.ID, "apple", "a2")
 	banana := newCard(cg.ID, "banana", "b")
@@ -1510,7 +1337,6 @@ func TestCardRepo_CountMatchingFrontsFold_DistinctCaseVariants(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(2), n, "Apple/apple count once and banana counts once")
 
-	// Empty input is a no-op count of 0 (never a full scan).
 	n0, err := repo.CountMatchingFrontsFold(ctx, string(cg.ID), []string{})
 	require.NoError(t, err)
 	require.Equal(t, int64(0), n0)
@@ -1523,10 +1349,8 @@ func TestCardRepo_CountMatchingFrontsFold_SpansChunks(t *testing.T) {
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
 
-	// 55,000 unmatched fronts (11 full chunks), then 15,001 matches so the last match sits
-	// alone in the final chunk, then a repeat of the first match: 70,002 fronts would bind
-	// 70,003 parameters as one statement, above pgx's 65,535 cap, and an undeduplicated
-	// repeat in another chunk would be counted twice.
+	// A single statement would exceed pgx's 65,535-parameter limit.
+	// Repeating a front across chunks exposes double counting.
 	const count = 15001
 	const pad = 55000
 	cards := make([]*domain.Card, count)
@@ -1556,10 +1380,7 @@ func TestCardRepository_FindDueCards_ReviewRowsOrderedByRetrievabilityDesc(t *te
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
 	now := time.Date(2026, 9, 13, 3, 0, 0, 0, time.UTC)
-	// Keys (elapsed/stability): A 0.5, B 1.0, C 0.3, D 3.0, so the expected
-	// order [C, A, B, D] differs from stability DESC [C, D, A, B],
-	// last_review ASC [D, C, A, B] and due ASC [D, A, C, B]; dropping either
-	// factor of the key reorders the result.
+	// Dropping either elapsed time or stability changes the expected order.
 	var ids []string
 	for _, fixture := range []struct {
 		name                        string
@@ -1587,10 +1408,7 @@ func TestCardRepository_FindDueCards_ReviewKeyFloorsElapsedDays(t *testing.T) {
 	repo := repository.NewCardRepository(testDB.GORM)
 	now := time.Date(2026, 9, 13, 3, 0, 0, 0, time.UTC)
 	due := now.Add(-time.Hour)
-	// Sub-day offsets separate the floored key from the raw one: A is 47h/S=2
-	// (floored 1/2 = 0.5, raw 0.979) and B is 25h/S=1.2 (floored 1/1.2 = 0.833,
-	// raw 0.868), so only floor(elapsed days) as in go-fsrs dateDiffRaw yields
-	// [A, B]; the unfloored key would yield [B, A].
+	// These offsets reverse the order unless elapsed days are floored as in go-fsrs dateDiffRaw.
 	a := newCard(cg.ID, "A", "back")
 	require.NoError(t, repo.Create(ctx, a))
 	upsertDueCardState(t, ctx, ownerID, a, now, due, now.Add(-47*time.Hour), 2)
@@ -1638,7 +1456,6 @@ func TestCardRepository_FindDueCards_Property_MatchesTwoWindows(t *testing.T) {
 		owner := insertAuthUser(t, ctx)
 		limit := 1 + rng.IntN(6)
 		group := insertCardgroup(t, ctx, owner)
-		// Even trials guarantee a new-card backlog and at least one due review.
 		unseen := rng.IntN(5)
 		if trial%2 == 0 {
 			unseen += limit + 1

@@ -6,9 +6,6 @@ import { makeFragmentData } from "@/generated/fragment-masking";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { CatalogListItem } from "./catalog-list-item";
 
-// `makeFragmentData` is identity at runtime, so the wrapped object still carries
-// every field the component reads via `useFragment`; the wrap only supplies the
-// masked `FragmentType` the `node` prop expects.
 const FULL_NODE = makeFragmentData(
   {
     __typename: "MasterCardgroup" as const,

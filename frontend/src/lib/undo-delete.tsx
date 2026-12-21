@@ -1,23 +1,6 @@
 "use client";
 
-/**
- * Delayed-DELETE helper with a 5-second undo window.
- *
- * The pending-delete registry is held in a React Context so it is scoped to
- * the Provider instance rather than module scope. Mount <UndoDeleteProvider>
- * once near the app root (e.g. providers.tsx) and consume via useUndoDelete().
- *
- * Behaviour:
- * - The caller applies the optimistic Apollo cache update before scheduling.
- * - Undo works only while its own entry is pending in the registry. It
- *   cancels the timer, dismisses the toast, and invokes optimisticRollback.
- * - After 5 seconds, the timer removes the pending entry and dismisses its
- *   toast before calling commitDelete, even if Sonner has paused auto-close.
- *   On rejection, optimisticRollback runs before onCommitFailed.
- * - Pathname changes flush pending deletes unless they opt into retention.
- *   beforeunload flushes all pending deletes. Flushing removes
- *   their entries, dismisses their toasts, and starts their commits immediately.
- */
+// Sonner can pause toast auto-close, so the commit timer explicitly dismisses the toast.
 
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -32,7 +15,6 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-/** Duration of the undo window in milliseconds. */
 const UNDO_DELAY_MS = 5000;
 
 interface PendingDelete {
@@ -46,51 +28,32 @@ interface PendingDelete {
 }
 
 export interface ScheduleDeleteOptions {
-  /** Unique key for this delete (e.g. the entity ID). A second call with the
-   *  same id replaces any existing pending delete for that id. */
   id: string;
-  /** Human-readable label for the toast, e.g. "Card deleted". */
   label: string;
-  /** Keep the Undo window open after a pathname change. Defaults to false. */
   retainAcrossNavigation?: boolean;
-  /** Restore the optimistic change on Undo or commit failure. */
   optimisticRollback: () => void;
-  /** Fires the real DELETE mutation. Called after the undo window elapses. */
   commitDelete: () => Promise<unknown>;
-  /** Optional: called with the rejection error when commitDelete rejects.
-   *  optimisticRollback is always invoked before this. */
   onCommitFailed?: (err: unknown) => void;
 }
 
-/** Return value from scheduleDelete. */
 export interface ScheduleDeleteHandle {
-  /** Cancel this delete and invoke optimisticRollback if it is still pending. */
   undo(): void;
 }
 
-/** Public API returned by useUndoDelete() for the nearest provider. */
 export interface UndoDeleteAPI {
   scheduleDelete(opts: ScheduleDeleteOptions): ScheduleDeleteHandle;
   flushPendingDeletes(): Promise<void>;
   pendingCount(): number;
-  /** Non-reactive snapshot of whether this ID is pending or committing. */
   isDeleting(id: string): boolean;
 }
 
 const UndoDeleteContext = createContext<UndoDeleteAPI | null>(null);
 
-/** Mount once near the app root (e.g. providers.tsx) to make useUndoDelete()
- *  available throughout the tree. The Provider centralises the beforeunload and
- *  pathname-change flush listeners; nesting two providers creates independent
- *  registries, each with its own listeners. */
 export function UndoDeleteProvider({ children }: { children: ReactNode }) {
   const pendingRef = useRef<Map<string, PendingDelete>>(new Map());
   const committingRef = useRef(new Set<PendingDelete>());
   const pathname = usePathname();
   const previousPathnameRef = useRef(pathname);
-  // The toast's "Undo" action label is Provider-owned UI chrome (the toast
-  // title `label` is caller-supplied content). Resolve it here so every caller
-  // gets the localized label without threading it through scheduleDelete.
   const t = useTranslations("Common");
   const undoLabel = t("undo");
 
@@ -102,7 +65,6 @@ export function UndoDeleteProvider({ children }: { children: ReactNode }) {
 
   const flushDeletes = useCallback(
     async (includeRetained: boolean): Promise<void> => {
-      // Move all selected entries out of the registry before invoking any commits.
       const entries = Array.from(pendingRef.current.values()).filter(
         (entry) => includeRetained || !entry.retainAcrossNavigation,
       );
@@ -158,9 +120,8 @@ export function UndoDeleteProvider({ children }: { children: ReactNode }) {
         );
         startCommit(existing);
         if (existing.toastId !== undefined) toast.dismiss(existing.toastId);
-        // onCommitFailed of the prior entry is deliberately NOT called here: the
-        // new schedule is the authoritative intent, the item is already removed from
-        // the user's view, and surfacing a banner would be misleading with no retry path.
+        // The new schedule is authoritative, and a failure banner would be misleading
+        // because the item is already removed from view and there is no retry path.
         void (async () => {
           try {
             await existing.commitDelete();
@@ -233,8 +194,6 @@ export function UndoDeleteProvider({ children }: { children: ReactNode }) {
     [cancelPending, startCommit, undoLabel],
   );
 
-  // Returns a point-in-time snapshot. Not reactive — the value does not trigger
-  // re-renders. Intended for testing and the beforeunload guard.
   const pendingCount = useCallback((): number => {
     return pendingRef.current.size;
   }, []);
@@ -247,7 +206,6 @@ export function UndoDeleteProvider({ children }: { children: ReactNode }) {
     return false;
   }, []);
 
-  // Retained entries keep their original timers while the provider stays mounted.
   useEffect(() => {
     if (previousPathnameRef.current === pathname) return;
     const prev = previousPathnameRef.current;
@@ -261,11 +219,8 @@ export function UndoDeleteProvider({ children }: { children: ReactNode }) {
     });
   }, [pathname, flushDeletes]);
 
-  // Browser-level navigation safety net. Most browsers cancel pending fetch
-  // requests when beforeunload fires, so these DELETEs are NOT guaranteed to
-  // reach the server. The console.warn surfaces the discard for operators.
-  // navigator.sendBeacon is not a viable alternative: it only supports anonymous
-  // POSTs and cannot attach the Authorization header this app's GraphQL endpoint requires.
+  // Browsers may cancel pending fetch requests during beforeunload.
+  // sendBeacon cannot attach the Authorization header required by the GraphQL endpoint.
   useEffect(() => {
     function onBeforeUnload() {
       if (pendingRef.current.size === 0) return;
@@ -286,8 +241,6 @@ export function UndoDeleteProvider({ children }: { children: ReactNode }) {
   return <UndoDeleteContext.Provider value={api}>{children}</UndoDeleteContext.Provider>;
 }
 
-/** Returns the UndoDeleteAPI from the nearest UndoDeleteProvider.
- *  Throws if called outside a provider tree. */
 export function useUndoDelete(): UndoDeleteAPI {
   const ctx = useContext(UndoDeleteContext);
   if (!ctx) throw new Error("useUndoDelete must be called inside <UndoDeleteProvider>");

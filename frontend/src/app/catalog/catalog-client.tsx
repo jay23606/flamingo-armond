@@ -17,23 +17,6 @@ interface CatalogClientProps {
   initialConnection: MasterCatalogConnection | null;
 }
 
-/**
- * Client component for the /catalog list.
- *
- * Wires:
- *  - SSR seed: writes initialConnection into the cache once synchronously during
- *    render (before useQuery runs) via apollo.writeQuery so useQuery (cache-first)
- *    renders immediately without a network round-trip. CATALOG_DEFAULT_VARS keeps
- *    the cache key identical to the SSR seed and the client useQuery — any
- *    mismatch silently splits the cache.
- *  - Debounced search (300ms; search.input → searchQuery), passed as the `search`
- *    variable on MasterCatalogQuery.
- *  - Infinite scroll via useMasterCatalogConnection, which delegates to useSearchableConnection.
- *    The underlying pagination hook owns the IntersectionObserver and the in-flight
- *    useRef<boolean> guard.
- *  - fetchMoreError halt gate — the observer short-circuits while an error banner
- *    is showing; the user must click Retry to resume.
- */
 export default function CatalogClient({ initialConnection }: CatalogClientProps) {
   const t = useTranslations("Catalog");
   const tCommon = useTranslations("Common");
@@ -41,9 +24,7 @@ export default function CatalogClient({ initialConnection }: CatalogClientProps)
   const search = useHeaderTakeoverSearch();
   const searchQuery = search.query;
 
-  // Seed the SSR connection into the cache synchronously before useQuery runs.
-  // CATALOG_DEFAULT_VARS keeps the cache key identical to the SSR seed and the
-  // client useQuery — any mismatch silently splits the cache.
+  // Mismatched variables split Apollo's cache and force a network request despite the SSR seed.
   useSeedConnectionCache({
     document: MasterCatalogDocument,
     variables: CATALOG_DEFAULT_VARS,

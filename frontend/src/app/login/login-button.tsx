@@ -4,9 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-// Official Google "G" mark. Per Google's branding guidelines
-// (https://developers.google.com/identity/branding-guidelines) the multicolor
-// fills must not be modified — do not replace with currentColor or a tint.
+// Google requires the original multicolor fills. See https://developers.google.com/identity/branding-guidelines
 function GoogleGLogo() {
   return (
     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -48,9 +46,7 @@ export function LoginButton() {
   }
 
   return (
-    // Taller (48px) than the default control height; locale-aware tracking
-    // (tight negative for Latin, near-zero for Japanese so kana stays legible)
-    // for a premium primary CTA. The flex-column card stretches it to full width.
+    // Tight spacing makes kana harder to read.
     <Button
       data-testid="login-google-button"
       onClick={handleSignIn}

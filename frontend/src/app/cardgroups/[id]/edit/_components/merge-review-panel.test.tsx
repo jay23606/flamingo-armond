@@ -28,7 +28,6 @@ describe("MergeReviewPanel", () => {
     expect(screen.getByTestId("merge-review-added")).toHaveTextContent("312");
     expect(screen.getByTestId("merge-review-updated")).toHaveTextContent("508");
     expect(screen.getByText("My English Deck")).toBeInTheDocument();
-    // Button label uses the total (added + updated) = 820.
     expect(screen.getByTestId("merge-review-confirm")).toHaveTextContent("820");
   });
 

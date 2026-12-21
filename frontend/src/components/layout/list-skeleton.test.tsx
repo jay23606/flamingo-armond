@@ -69,12 +69,10 @@ describe("<ListSkeleton>", () => {
       <ListSkeleton
         ariaLabel="Loading users"
         testId="admin-users-skeleton"
-        // The header occupies the only Skeletons outside the rows (renderRow has none).
         renderRow={() => <div />}
       />,
     );
 
-    // Default header: two title Skeletons + one search Skeleton, all outside the <ul>.
     const headerSkeletons = container.querySelectorAll("main > div .animate-pulse");
     expect(headerSkeletons).toHaveLength(3);
   });
@@ -90,7 +88,6 @@ describe("<ListSkeleton>", () => {
     );
 
     expect(screen.getByTestId("custom-header")).toBeInTheDocument();
-    // No default title/search Skeletons leak in alongside the custom header.
     expect(container.querySelectorAll(".animate-pulse")).toHaveLength(0);
   });
 

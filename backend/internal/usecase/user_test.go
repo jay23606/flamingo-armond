@@ -26,9 +26,6 @@ type mockUserRepository struct {
 	deleteAuthCalls  int
 	lastDeleteAuthID string
 
-	// authUserMissing makes AuthUserExists report the auth.users row as gone,
-	// i.e. the account was deleted while its JWT was still valid. The zero value
-	// keeps the row present, which is the handle_new_user provisioning race.
 	authUserMissing bool
 	authUserErr     error
 }
@@ -64,8 +61,6 @@ type mockUserRolesRepository struct {
 	lockCallsAtHasRole int
 }
 
-// AcquireAdminRoleLockTx increments lockCalls, which HasRoleTx snapshots in
-// lockCallsAtHasRole so tests can assert that the membership read holds the lock.
 func (m *mockUserRolesRepository) AcquireAdminRoleLockTx(_ context.Context, _ repository.Tx) error {
 	m.lockCalls++
 	return m.lockErr
@@ -92,15 +87,11 @@ func anonCtx() context.Context {
 
 func ptr(s string) *string { return &s }
 
-// dnPtr returns a *domain.DisplayName for the supplied string. Used by User
-// fixture builders because Go does not allow taking the address of a conversion
-// expression like &domain.DisplayName(s).
+// Go disallows taking the address of a conversion such as domain.DisplayName(s).
 func dnPtr(s string) *domain.DisplayName {
 	d := domain.DisplayName(s)
 	return &d
 }
-
-// --- Me tests ---
 
 func TestUserUsecase_Me(t *testing.T) {
 	t.Parallel()
@@ -113,8 +104,8 @@ func TestUserUsecase_Me(t *testing.T) {
 		findErr         error
 		authUserMissing bool
 		authUserErr     error
-		wantErr         string // expected outcome label: "UNAUTHENTICATED" (sentinel) | "INTERNAL" (eris-wrapped chain) | "" (no error)
-		wantInternal    string // substring the INTERNAL chain must carry; defaults to the find-user-by-ID wrap
+		wantErr         string
+		wantInternal    string
 		wantID          string
 	}{
 		{
@@ -201,12 +192,6 @@ func TestUserUsecase_Me(t *testing.T) {
 	}
 }
 
-// TestUserUsecase_Me_ProvisioningRace_LogsWarn pins the log side of the
-// degrade branch: when the auth.users row is still present, the missing
-// public.users row is the handle_new_user provisioning race, and the empty-user
-// return must be announced at WARN so the race stays observable. The
-// deleted-account branch returns before this log, so a warn line here also
-// proves the two cases did not collapse.
 func TestUserUsecase_Me_ProvisioningRace_LogsWarn(t *testing.T) {
 	t.Parallel()
 
@@ -232,9 +217,7 @@ func TestUserUsecase_Me_ProvisioningRace_LogsWarn(t *testing.T) {
 	}
 }
 
-// TestUserUsecase_Me_DeletedAccount_NoWarn proves the deleted-account branch
-// does not reuse the provisioning-race warn: an operator seeing that line would
-// go looking for a broken trigger.
+// A provisioning warning for a deleted account would mislead operators into investigating the trigger.
 func TestUserUsecase_Me_DeletedAccount_NoWarn(t *testing.T) {
 	t.Parallel()
 
@@ -251,16 +234,13 @@ func TestUserUsecase_Me_DeletedAccount_NoWarn(t *testing.T) {
 	}
 }
 
-// --- UpdateUser tests ---
-
 func TestUserUsecase_UpdateUser(t *testing.T) {
 	t.Parallel()
 
 	returned := &domain.User{ID: "u1", DisplayName: dnPtr("Alice")}
 
-	// familyEmoji is a ZWJ sequence that counts as 1 grapheme cluster.
+	// Each ZWJ family sequence counts as one grapheme cluster.
 	familyEmoji := "👨‍👩‍👧‍👦"
-	// familyEmoji3 is a 3-person ZWJ family that counts as 1 grapheme cluster.
 	familyEmoji3 := "👨‍👩‍👧"
 
 	cases := []struct {
@@ -269,8 +249,8 @@ func TestUserUsecase_UpdateUser(t *testing.T) {
 		input         UpdateUserInput
 		repoResult    *domain.User
 		repoErr       error
-		wantErrCode   string // expected outcome label: "UNAUTHENTICATED" (sentinel) | "BAD_USER_INPUT" (*ucerr.ValidationError) | "INTERNAL" (eris-wrapped chain) | "" (no error)
-		wantErrField  string // non-empty = check *ucerr.ValidationError.Field
+		wantErrCode   string
+		wantErrField  string
 		wantRepoName  *string
 		wantRepoBio   *string
 		checkBioIsNil bool
@@ -300,7 +280,7 @@ func TestUserUsecase_UpdateUser(t *testing.T) {
 			ctx:        authedCtx("u1"),
 			input:      UpdateUserInput{DisplayName: strings.Repeat("🦩", 50)},
 			repoResult: returned,
-			// grapheme count == 50 → valid
+
 			wantRepoName: ptr(strings.Repeat("🦩", 50)),
 		},
 		{
@@ -341,7 +321,6 @@ func TestUserUsecase_UpdateUser(t *testing.T) {
 			repoErr:     fmt.Errorf("db exploded"),
 			wantErrCode: "INTERNAL",
 		},
-		// --- grapheme boundary tests ---
 		{
 			name:         "displayName_max_ok: 50 ASCII graphemes passes",
 			ctx:          authedCtx("u1"),
@@ -411,7 +390,6 @@ func TestUserUsecase_UpdateUser(t *testing.T) {
 					}
 					assertUnauthenticated(t, err)
 				case "BAD_USER_INPUT":
-					// Validation failures are promoted to the outcome variant (nil error).
 					if err != nil {
 						t.Fatalf("expected nil error (validation goes to outcome), got: %v", err)
 					}
@@ -491,8 +469,6 @@ func TestUserUsecase_UpdateUser_PropagatesCancelled(t *testing.T) {
 	}
 }
 
-// TestUserUsecase_DeleteMyAccount exercises the self-service account-deletion
-// guard chain and the happy path.
 func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 	t.Parallel()
 
@@ -507,7 +483,6 @@ func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 	t.Run("non-admin caller is deleted without consulting the admin count", func(t *testing.T) {
 		t.Parallel()
 		repo := &mockUserRepository{}
-		// adminCount is a blocking value to prove it is never consulted for non-admins.
 		roles := &mockUserRolesRepository{adminCount: 1}
 		uc := NewUserUsecase(nil, repo, roles, newTestLogger())
 
@@ -548,8 +523,7 @@ func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 		if repo.deleteAuthCalls != 0 {
 			t.Fatalf("DeleteAuthUserTx must not run for the last admin, got %d calls", repo.deleteAuthCalls)
 		}
-		// The count is only trustworthy while the admin-role advisory lock is
-		// held; without it a concurrent admin removal races past it.
+		// A concurrent admin removal can invalidate the count without the advisory lock.
 		if roles.lockCalls != 1 || roles.countCalls != 1 {
 			t.Fatalf("lock=%d count=%d, want the admin count read once under the lock",
 				roles.lockCalls, roles.countCalls)
@@ -564,9 +538,6 @@ func TestUserUsecase_DeleteMyAccount(t *testing.T) {
 
 		err := uc.DeleteMyAccount(authedCtx(caller))
 
-		// Swallowing the lock error and counting anyway would reopen the race
-		// the lock closes, so the request must abort before the membership
-		// read, before the count, and before the delete.
 		assertInternalChain(t, err, "usecase: user: delete my account: count admins")
 		if roles.hasRoleCalls != 0 || roles.countCalls != 0 {
 			t.Fatalf("membership=%d count=%d, want neither once the lock could not be taken",

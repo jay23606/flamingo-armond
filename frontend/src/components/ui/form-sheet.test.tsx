@@ -69,9 +69,7 @@ describe("<FormSheet>", () => {
       </FormSheet>,
     );
 
-    // `overflow-y-auto` clips at the padding box, and `ring-2 ring-offset-2` paints 4px
-    // outside the field's border box. `p-2` reserves that room; `-m-2` cancels it so the
-    // body keeps its original position.
+    // Overflow clips at the padding box, but the focus ring extends 4px beyond the field.
     expect(screen.getByTestId("form-sheet-body")).toHaveClass("-m-2", "p-2");
   });
 
@@ -343,8 +341,7 @@ describe("<FormSheet>", () => {
       </FormSheet>,
     );
 
-    // Same reserve as the desktop body; `px-4` already leaves horizontal room, so only the
-    // top edge needs it here.
+    // The drawer’s px-4 already leaves room for the focus ring on both sides.
     expect(screen.getByTestId("form-sheet-body")).toHaveClass("-mt-2", "pt-2");
   });
 
@@ -354,7 +351,6 @@ describe("<FormSheet>", () => {
         <p>Body</p>
       </FormSheet>,
     );
-    // The SheetDescription carries "<title> form" so screen readers announce the form purpose.
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription("Edit card form");
   });
 
@@ -385,13 +381,9 @@ describe("<FormSheet>", () => {
           </FormSheet>,
         );
 
-        // textContent includes sr-only spans, so both the hidden prefix and the
-        // visible cardgroup name appear (this is NOT the ARIA-computed name).
         const heading = screen.getByRole("heading");
         expect(heading.textContent).toContain("Batch import into");
         expect(heading.textContent).toContain(cardgroupName);
-        // The dialog is labelled by the title element via aria-labelledby; the
-        // computed accessible name therefore includes both parts.
         expect(screen.getByRole("dialog")).toHaveAccessibleName(
           /batch import into.*yasu cardgroup/i,
         );
@@ -404,7 +396,6 @@ describe("<FormSheet>", () => {
           </FormSheet>,
         );
 
-        // The sr-only description element carries the fallback text "Form".
         expect(screen.getByRole("dialog")).toHaveAccessibleDescription("Form");
       });
     },

@@ -4,8 +4,6 @@ import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { RATING_META, type RatingTone, type SwipeDirection } from "./types";
 
-// Overlay-chip color classes keyed by the shared rating tone. These differ from
-// the action bar's circular-button classes, so they stay local to this component.
 const TONE_CLASS: Record<RatingTone, string> = {
   again: "border-red-500 bg-red-500/10 text-red-700",
   hard: "border-sky-500 bg-sky-500/10 text-sky-700",

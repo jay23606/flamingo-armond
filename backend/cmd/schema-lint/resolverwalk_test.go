@@ -59,9 +59,6 @@ func TestResolverWalkFiles_PerFile(t *testing.T) {
 			file:    filepath.Join("testdata", "resolverwalk", "does-not-exist.go"),
 			wantErr: true,
 		},
-		// Test 5 (negative case): chains that are NOT three segments must NOT
-		// appear in UsecaseCalls. The fixture has two-segment and four-segment
-		// call chains; neither matches the r.<Selector>.<Method>() form.
 		{
 			name: "non-three-segment chains produce empty UsecaseCalls",
 			file: filepath.Join("testdata", "resolverwalk", "non-three-segment.go"),

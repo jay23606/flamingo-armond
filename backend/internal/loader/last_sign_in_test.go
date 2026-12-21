@@ -26,8 +26,6 @@ func TestLastSignInByUserIDLoader_ReturnsTimestampNilAndUnknown(t *testing.T) {
 	ts := time.Date(2026, 6, 15, 10, 30, 0, 0, time.UTC)
 	repo := &countingRepo{
 		lastSignInByUserIDs: func(_ context.Context, _ []string) (map[string]*time.Time, error) {
-			// "u-1" signed in; "u-2" exists but never signed in (nil); any
-			// other id is omitted entirely (unknown user).
 			return map[string]*time.Time{"u-1": &ts, "u-2": nil}, nil
 		},
 	}

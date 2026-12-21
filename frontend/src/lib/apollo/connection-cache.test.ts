@@ -370,8 +370,6 @@ describe("removeConnectionEdges", () => {
   });
 
   it("clamps totalCount at 0 when deletedCount exceeds the loaded edge count", () => {
-    // Only one edge is in the cache, but the server deleted 5 (the rest live on
-    // pages that were never fetched into `edges`). The clamp keeps totalCount >= 0.
     const cache = new InMemoryCache();
     seed(cache, makeConnection(["a"], 3));
 
@@ -406,7 +404,6 @@ describe("removeConnectionEdges", () => {
 
     expect(evictSpy).toHaveBeenCalledWith({ id: "Card:a" });
     expect(gcSpy).toHaveBeenCalledTimes(1);
-    // The normalized Card:a entry is gone after evict + gc.
     expect(cache.extract()["Card:a"]).toBeUndefined();
   });
 
@@ -430,9 +427,6 @@ describe("removeConnectionEdges", () => {
 });
 
 describe("connection deletes across variants", () => {
-  // A second cached variant of the same field, keyed on a different `search`
-  // argument. `cache.modify` visits every cached instance of the field, so a
-  // single call must drop the entity from both variants at once.
   const FILTERED_VARS: CardsByCardgroupConnectionQueryVariables = {
     cardgroupId: CARDGROUP_ID,
     first: 20,
@@ -502,8 +496,6 @@ describe("connection deletes across variants", () => {
   it("removes the matching edge from every cached variant and clamps totalCount at 0", () => {
     const cache = new InMemoryCache();
     seedVariant(cache, VARS, ["a", "b", "c"], 3);
-    // The filtered variant under-counts totalCount (1) relative to its loaded
-    // edges, so removing "b" exercises the Math.max(0, …) clamp.
     seedVariant(cache, FILTERED_VARS, ["a", "b"], 1);
 
     removeConnectionEdgeAcrossVariants(cache, {

@@ -4,8 +4,7 @@ import type { ApolloLink } from "@apollo/client";
 import { setContext } from "@apollo/client/link/context";
 import { newRequestId, REQUEST_ID_HEADER } from "@/lib/observability/request-id";
 
-// Preserves any existing header variant (case-insensitive) so chained
-// server-to-server calls keep a single correlation ID across the full trace.
+// Chained server-to-server calls need a single correlation ID across the full trace.
 export const requestIdLink: ApolloLink = setContext((_, { headers = {} }) => {
   const existing = headers as Record<string, string>;
   const headerLower = REQUEST_ID_HEADER.toLowerCase();

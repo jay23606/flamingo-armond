@@ -14,8 +14,7 @@ async function buildAuthHeaders(
     if (!session?.access_token) return headers;
     return { ...headers, authorization: `Bearer ${session.access_token}` };
   } catch (err) {
-    // Fail open: if Supabase can't return a session, send the request anonymously
-    // and let the backend decide. The backend treats missing Authorization as anonymous.
+    // The backend treats missing Authorization as anonymous.
     console.warn("[authLink] getSession() failed, proceeding anonymously:", err);
     return headers;
   }

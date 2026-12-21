@@ -9,13 +9,7 @@ import { SeedDefaultStartersMutation } from "./queries";
 
 export type SeedDefaultStartersOutcome = MutationOutcome<{ count: number }>;
 
-/**
- * Wraps `seedDefaultStarterCardgroups` and, on success, prepends every seeded
- * cardgroup to the `myCardgroupsConnection` cache so they appear on `/cardgroups`
- * without a refetch. No `optimisticResponse`: the mutation can fail with
- * UNAUTHENTICATED and Apollo does not consistently roll back optimistic writes
- * for typed GraphQL errors (see .claude/rules/pagination.md).
- */
+// Apollo may not roll back optimistic writes on typed errors like UNAUTHENTICATED (see .claude/rules/pagination.md).
 export function useSeedDefaultStarters() {
   const [seed, { loading }] = useMutation(SeedDefaultStartersMutation, {
     update(cache, { data }) {

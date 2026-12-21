@@ -36,9 +36,7 @@ describe("<PerDeckList>", () => {
     );
 
     expect(screen.getByText("Spanish Vocab")).toBeInTheDocument();
-    // acquired = learned + mature = 120, total = 500.
     expect(screen.getByText("120/500")).toBeInTheDocument();
-    // share = 120 / 500 = 24%.
     expect(screen.getByText("24%")).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Spanish Vocab" })).toHaveAttribute(
       "aria-valuenow",
@@ -47,9 +45,7 @@ describe("<PerDeckList>", () => {
   });
 
   it("clamps the count and meter to totalCards when a non-transactional snapshot overshoots", () => {
-    // The backend reads FSRS states and deck totals in two separate queries, so a
-    // concurrent card deletion can leave acquired (5) above totalCards (2). The row
-    // must render "2/2" at 100%, never the raw "5/2".
+    // A card can be deleted between the FSRS and deck total queries.
     renderWithIntl(
       <PerDeckList
         decks={[

@@ -29,7 +29,6 @@ const VALUES: MasterFormValues = {
   sortOrder: null,
 };
 
-// A fully-populated MasterCardgroup node matching the create/update payload selection set.
 function masterNode(
   id: string,
   overrides: { status?: MasterCardgroupStatus; [key: string]: unknown } = {},
@@ -166,7 +165,6 @@ describe("useMasterMutations.createMaster", () => {
     });
 
     expect(outcome).toEqual({ status: "validation", field: "name", message: "name is required" });
-    // The update callback must not touch the cache on a validation payload.
     expect(readConnection(cache)).toBeNull();
   });
 
@@ -222,7 +220,6 @@ describe("useMasterMutations.createMaster", () => {
     });
 
     expect(outcome).toEqual({ status: "unexpected" });
-    // The update callback must not touch the cache on an unknown payload variant.
     expect(readConnection(cache)).toBeNull();
   });
 });
@@ -319,7 +316,6 @@ describe("useMasterMutations.deleteMaster", () => {
     const conn = readConnection(cache);
     expect(conn?.adminMasters.totalCount).toBe(1);
     expect(conn?.adminMasters.edges.map((e) => e.node.id)).toEqual(["m-2"]);
-    // The deleted entity is evicted + gc'd from the normalized cache.
     expect(cache.extract()["MasterCardgroup:m-1"]).toBeUndefined();
   });
 

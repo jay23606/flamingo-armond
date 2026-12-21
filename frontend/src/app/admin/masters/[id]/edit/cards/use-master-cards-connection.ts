@@ -38,9 +38,6 @@ const MASTER_CARDS_CONNECTION_CONFIG = defineEntityCardsConnectionConfig({
   logScope: "[master-cards-client]",
 });
 
-// Admin master-cards pagination — a thin wrapper over the shared
-// useEntityCardsConnection factory. Binds the master-cards config and
-// translates the route's master deck id to the factory's `ownerId`.
 export function useMasterCardsConnection(
   input: UseMasterCardsConnectionInput,
 ): UseMasterCardsConnectionResult {

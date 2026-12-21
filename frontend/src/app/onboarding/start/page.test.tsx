@@ -14,7 +14,6 @@ vi.mock("next/headers", () => ({
 
 vi.mock("@/lib/apollo/server", () => ({ gqlFetch: vi.fn() }));
 
-// Stub the client — the RSC test only verifies the render branch.
 vi.mock("./onboarding-start-client", () => ({
   OnboardingStartClient: () => <div data-testid="onboarding-start-client" />,
 }));

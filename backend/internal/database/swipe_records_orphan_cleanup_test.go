@@ -11,11 +11,6 @@ import (
 	"backend/internal/database"
 )
 
-// insertSwipeRecordWithID inserts one public.swipe_records row with a caller-chosen
-// primary key so the roundtrip test can follow that exact row across a migration
-// down/up cycle. The shared insertSwipeSQL() helper lets the database generate the
-// id, which is fine for RLS assertions but useless when the row must be identified
-// again after the schema has moved.
 func insertSwipeRecordWithID(t *testing.T, ctx context.Context, sqlDB *sql.DB, id, userID, cardID, cardgroupID string) {
 	t.Helper()
 	now := time.Now().UTC()
@@ -44,7 +39,6 @@ func insertLegacySwipeRecordWithID(t *testing.T, ctx context.Context, sqlDB *sql
 	}
 }
 
-// countSwipeRecordsByID returns how many public.swipe_records rows carry the id.
 func countSwipeRecordsByID(t *testing.T, ctx context.Context, sqlDB *sql.DB, id string) int {
 	t.Helper()
 	var n int
@@ -55,26 +49,8 @@ func countSwipeRecordsByID(t *testing.T, ctx context.Context, sqlDB *sql.DB, id 
 	return n
 }
 
-// TestSwipeRecordsCardgroupOrphanCleanupRoundtrip pins the destructive statement in
-// 20260721000000_add_cardgroup_fk_to_swipe_records.up.sql:
-//
-//	DELETE FROM public.swipe_records
-//	WHERE cardgroup_id NOT IN (SELECT id FROM public.cardgroups);
-//
-// The down migration drops only the constraint and the index, so an operator
-// down/up cycle re-runs that DELETE against live data. Both directions of the
-// predicate are therefore asserted:
-//
-//  1. A legitimate row whose cardgroup_id references a real deck must survive the
-//     roundtrip (assertion family "data survives the roundtrip"). A mistyped
-//     predicate -- for example the adjacent FK column, cards instead of cardgroups
-//     -- deletes every review row and would otherwise leave the suite green,
-//     because ADD CONSTRAINT then trivially succeeds on an empty table.
-//  2. A genuine orphan, insertable only while the foreign key is absent, must be
-//     gone after the up step. That half fails if the DELETE is dropped or inverted.
-//
-// t.Parallel() is intentionally absent: the test runs a global migration down/up
-// that would race other tests in the package.
+// A mistyped orphan predicate could erase every review row while ADD CONSTRAINT still succeeds on an empty table.
+// Global migrations would race other tests if run in parallel.
 func TestSwipeRecordsCardgroupOrphanCleanupRoundtrip(t *testing.T) {
 	const (
 		beforeCardgroupFK      uint = 20260720000000
@@ -83,8 +59,7 @@ func TestSwipeRecordsCardgroupOrphanCleanupRoundtrip(t *testing.T) {
 
 	ctx := context.Background()
 	db := openMigratedDB(t)
-	// Cleanups run last-in-first-out, so registering the restore first makes it
-	// run after the pool is closed; database.Migrate opens its own connection.
+	// Register the restore first so LIFO cleanup closes the pool before database.Migrate opens its own connection.
 	t.Cleanup(func() {
 		if err := database.Migrate(testDSN); err != nil {
 			t.Errorf("restore latest migration: %v", err)
@@ -95,9 +70,7 @@ func TestSwipeRecordsCardgroupOrphanCleanupRoundtrip(t *testing.T) {
 	sqlDB := sqlDBForTest(t, db)
 
 	ownerID := insertRLSAuthUser(t, ctx, sqlDB)
-	// Deleting the auth user cascades through public.users to the cardgroup, the
-	// card, and every swipe record seeded below. Registered after t.Cleanup(db.Close)
-	// so it runs while the pool is still open.
+	// Register after the pool-close cleanup so the deletion runs while the pool is open.
 	t.Cleanup(func() {
 		if _, err := sqlDB.ExecContext(context.Background(),
 			`DELETE FROM auth.users WHERE id = $1`, ownerID); err != nil {
@@ -127,9 +100,7 @@ func TestSwipeRecordsCardgroupOrphanCleanupRoundtrip(t *testing.T) {
 		t.Fatalf("legitimate swipe record count after down migration = %d, want 1", got)
 	}
 
-	// The foreign key is gone, so a dangling cardgroup_id is insertable here and
-	// only here -- this is the window that manufactures the orphan the up
-	// migration must clean up.
+	// A dangling cardgroup_id can only be inserted while the foreign key is absent.
 	orphanID := uuid.NewString()
 	orphanCardgroupID := uuid.NewString()
 	insertLegacySwipeRecordWithID(t, ctx, sqlDB, orphanID, ownerID, cardID, orphanCardgroupID)

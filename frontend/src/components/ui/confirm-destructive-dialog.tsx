@@ -22,7 +22,6 @@ export interface ConfirmDestructiveDialogProps {
   description: ReactNode;
   confirmLabel: ReactNode;
   cancelLabel?: ReactNode;
-  /** The caller closes the dialog when the action succeeds. */
   onConfirm: () => void;
   pending?: boolean;
   confirmDisabled?: boolean;

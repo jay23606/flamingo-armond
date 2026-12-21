@@ -87,7 +87,6 @@ describe("sanitizeReturnTo", () => {
     ["/　/evil.com", "/%E3%80%80/evil.com"],
     ["/a/../learn/abc", "/learn/abc"],
     ["/ok\t", "/ok"],
-    // A sentinel-host spoof keeps only its path; the host never reaches the caller.
     ["/\t/internal.invalid/x", "/x"],
   ])("accepts %j as the same-origin path %j", (input, expected) => {
     expect(sanitizeReturnTo(input)).toBe(expected);

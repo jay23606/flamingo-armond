@@ -6,9 +6,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 
-// Call-through spy on the encoder: every call runs the real implementation until
-// a test arms a one-shot throw, which is how the encode-inside-try tests below
-// simulate the RangeError an oversized input would raise.
+// Simulate the RangeError an oversized input would raise.
 const encoderProbe = vi.hoisted(() => ({
   encode: undefined as unknown as Mock<(text: string) => string>,
 }));
@@ -26,8 +24,7 @@ import { encodeUtf8Base64 } from "@/lib/encode-utf8-base64";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { BatchImportWizard, type ImportResult } from "./batch-import-wizard";
 
-// Mirrors PREVIEW_ROW_CAP in validate-result.tsx. Kept as a local literal so
-// the test pins the documented cap rather than importing an internal constant.
+// Use a local literal to pin the preview cap independently of the implementation.
 const PREVIEW_ROW_CAP = 200;
 
 function makeValidResult(n: number): MockedResponse["result"] {
@@ -70,7 +67,7 @@ const TARGET_ID = "tgt-1";
 const TARGET_NAME = "Spanish Vocab";
 
 const TWO_LINE_TEXT = "apple\tred fruit\nbanana\tyellow fruit";
-// Ends in an unpaired low surrogate, which TextEncoder encodes as U+FFFD ("YQli77+9").
+// TextEncoder replaces the unpaired low surrogate with U+FFFD.
 const LONE_SURROGATE_TEXT = "a\tb\ude00";
 
 function validateMock(text: string, result: MockedResponse["result"]): MockedResponse {
@@ -185,7 +182,6 @@ describe("<BatchImportWizard>", () => {
     expect(screen.getByLabelText(/cards to import/i)).toHaveAccessibleName(
       /cards to import.*separate each pair with a tab/i,
     );
-    // The accessible name comes from a single <label> whose text includes the Tab-separator hint.
     expect(document.querySelectorAll('label[for="batch-import-payload"]')).toHaveLength(1);
   });
 
@@ -197,9 +193,7 @@ describe("<BatchImportWizard>", () => {
     expect(await screen.findByTestId("batch-import-validate-status")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/✓ Valid — 2 cards parsed/i);
     expect(await screen.findByRole("button", { name: /^import$/i })).toBeEnabled();
-    // Preview is collapsed by default.
     expect(screen.queryByText("apple")).toBeNull();
-    // Expanding the collapsible reveals the preview rows.
     await user.click(screen.getByRole("button", { name: /show preview \(2\)/i }));
     await waitFor(() => {
       expect(screen.getByText("apple")).toBeInTheDocument();
@@ -214,7 +208,6 @@ describe("<BatchImportWizard>", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /^import$/i })).toBeEnabled();
     });
-    // Append text — validatedPayload now differs from payloadText.
     await user.click(screen.getByLabelText(/cards to import/i));
     await user.paste("\ncherry\tcherry");
     await waitFor(() => {
@@ -297,7 +290,6 @@ describe("<BatchImportWizard>", () => {
 
   describe("when the payload encoder throws", () => {
     afterEach(() => {
-      // Restores the real encoder and drops a one-shot throw a test never consumed.
       encoderProbe.encode.mockReset();
     });
 
@@ -390,16 +382,13 @@ describe("<BatchImportWizard>", () => {
     await advanceToStep2(user);
     await user.click(await screen.findByTestId("batch-import-confirm-btn"));
     await waitFor(() => expect(screen.getByText(/duplicate front/i)).toBeInTheDocument());
-    // Duplicate rows are counted and labelled as warnings, not errors (warning band, not red).
     const warningRow = screen.getByText(/duplicate front/i).closest("li");
     expect(warningRow).toHaveClass("bg-warning/15");
     expect(warningRow).not.toHaveClass("bg-destructive/10");
-    // The result summary counts the duplicate as a warning, not an error.
     const statuses = screen.getAllByRole("status");
     expect(
       statuses.some((el) => /1 inserted, 0 updated, 1 warning/i.test(el.textContent ?? "")),
     ).toBe(true);
-    // onImported NOT called on a partial result; Done closes the sheet.
     expect(onImported).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: /^done$/i }));
     expect(onImported).toHaveBeenCalledTimes(1);
@@ -410,7 +399,6 @@ describe("<BatchImportWizard>", () => {
     renderWizard({ mocks: [validateMock(TWO_LINE_TEXT, VALID_RESULT)] });
     await advanceToStep2(user);
     await user.click(screen.getByRole("button", { name: /paste & review/i }));
-    // Back on step 1: textarea content preserved.
     expect(screen.getByTestId("batch-import-payload")).toHaveValue(TWO_LINE_TEXT);
   });
 
@@ -432,9 +420,7 @@ describe("<BatchImportWizard>", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
     });
-    // No preview rows rendered after a network error.
     expect(screen.queryByText("apple")).not.toBeInTheDocument();
-    // Forward action is not in the import-enabled state.
     expect(screen.queryByRole("button", { name: /^import$/i })).not.toBeInTheDocument();
   });
 
@@ -483,7 +469,6 @@ describe("<BatchImportWizard>", () => {
     });
     await advanceToStep2(user);
     await user.click(await screen.findByTestId("batch-import-confirm-btn"));
-    // handleImport's outer catch sets bannerError -> role=alert banner.
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
     });
@@ -496,7 +481,6 @@ describe("<BatchImportWizard>", () => {
     vi.spyOn(ApolloClient.prototype, "refetchQueries")
       // biome-ignore lint/suspicious/noExplicitAny: test stub for refetchQueries return
       .mockResolvedValue([] as any);
-    // Partial failure keeps the sheet open on the result panel.
     const onImport = vi.fn(
       async (): Promise<ImportResult> => ({
         __typename: "ImportCardsPayload" as const,
@@ -515,13 +499,10 @@ describe("<BatchImportWizard>", () => {
     renderWizard({ mocks: [validateMock(TWO_LINE_TEXT, VALID_RESULT)], onImport });
     await advanceToStep2(user);
     await user.click(await screen.findByTestId("batch-import-confirm-btn"));
-    // Result banner visible.
     await waitFor(() => {
       expect(screen.getByText(/duplicate front/i)).toBeInTheDocument();
     });
-    // Back to edit from the result panel returns to step 1.
     await user.click(screen.getByRole("button", { name: /back to edit/i }));
-    // setValidatedPayload(null) ran on success, so the forward button reverts to Validate.
     const validateButton = screen.getByRole("button", { name: /^validate$/i });
     expect(validateButton).toBeEnabled();
     expect(screen.queryByRole("button", { name: /^import$/i })).not.toBeInTheDocument();
@@ -544,8 +525,6 @@ describe("<BatchImportWizard>", () => {
 });
 
 describe("BatchImportWizard footer layout", () => {
-  // Pins the WizardFooter left→right slot order across all three footers:
-  // Cancel→primary (step 1), Back→Import (step 2 confirm), Back→Done (step 2 result).
   function assertBefore(left: HTMLElement, right: HTMLElement) {
     expect(left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
@@ -577,7 +556,6 @@ describe("BatchImportWizard footer layout", () => {
     vi.spyOn(ApolloClient.prototype, "refetchQueries")
       // biome-ignore lint/suspicious/noExplicitAny: test stub for refetchQueries return
       .mockResolvedValue({} as any);
-    // Leave a non-empty error row so the result view stays open (no onImported close).
     const onImport = vi.fn(
       async (): Promise<ImportResult> => ({
         __typename: "ImportCardsPayload" as const,
@@ -613,14 +591,11 @@ describe("BatchImportWizard preview cap", () => {
     renderWizard({ mocks: [validateMock(TWO_LINE_TEXT, makeValidResult(250))] });
     await typePayload(user, TWO_LINE_TEXT);
     await user.click(screen.getByRole("button", { name: /^validate$/i }));
-    // The collapsed toggle still reports the FULL parsed count.
     await user.click(await screen.findByRole("button", { name: /show preview \(250\)/i }));
     await waitFor(() => expect(screen.getByText("f1")).toBeInTheDocument());
-    // The capped row renders; rows past the cap do not.
     expect(screen.getByText(`f${PREVIEW_ROW_CAP}`)).toBeInTheDocument();
     expect(screen.queryByText(`f${PREVIEW_ROW_CAP + 1}`)).toBeNull();
     expect(screen.queryByText("f250")).toBeNull();
-    // A single overflow line summarises the hidden rows.
     expect(screen.getByText(/50 more rows/i)).toBeInTheDocument();
   });
 
@@ -629,7 +604,6 @@ describe("BatchImportWizard preview cap", () => {
     renderWizard({ mocks: [validateMock(TWO_LINE_TEXT, makeInvalidResult(250))] });
     await typePayload(user, TWO_LINE_TEXT);
     await user.click(screen.getByRole("button", { name: /^validate$/i }));
-    // Invalid result auto-opens the error list; it renders the cap plus one summary li.
     await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(PREVIEW_ROW_CAP + 1));
     expect(screen.getByText(/50 more rows/i)).toBeInTheDocument();
   });

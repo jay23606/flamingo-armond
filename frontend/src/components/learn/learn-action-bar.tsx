@@ -15,8 +15,6 @@ const DIRECTIONS: { direction: SwipeDirection; Icon: typeof RotateCcw; shortcut:
   { direction: "right", Icon: Smile, shortcut: "ArrowRight" },
 ];
 
-// Circular-button color classes keyed by the shared rating tone. These differ
-// from the overlay chip's classes, so they stay local to this component.
 const TONE_CLASS: Record<RatingTone, string> = {
   again: "border-red-600 text-red-600 hover:bg-red-50 focus-visible:ring-red-500",
   hard: "border-sky-600 text-sky-600 hover:bg-sky-50 focus-visible:ring-sky-500",
@@ -25,8 +23,6 @@ const TONE_CLASS: Record<RatingTone, string> = {
 
 export function LearnActionBar({ onRate }: Props) {
   const t = useTranslations("Learn");
-  // Rating is available whether or not the card is revealed — the learner may
-  // swipe / tap-rate a front-only card, or reveal it first to check the answer.
 
   return (
     <div className="pointer-events-none z-40 flex justify-center px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-[calc(1.5rem+env(safe-area-inset-bottom))]">

@@ -29,11 +29,6 @@ type UserCardFSRSRepoForSwipe interface {
 	FindByUserAndCardIDsTx(ctx context.Context, tx repository.Tx, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
 }
 
-// SwipeUsecase processes a single card swipe and advances the FSRS schedule.
-// A swipe the learn queue would not serve now is accepted and ignored: a repeat
-// within the same JST learn day or without FSRS scheduling credit, or a rating for
-// a card due at or after the end of the current JST learn day. Nothing is written
-// and the normal success outcome is still returned.
 type SwipeUsecase interface {
 	HandleSwipe(ctx context.Context, in HandleSwipeInput) (HandleSwipeOutcome, error)
 }
@@ -52,23 +47,14 @@ type swipeUsecase struct {
 type HandleSwipeInput struct {
 	CardID      string
 	CardgroupID domain.CardgroupID
-	// Rating is the raw, unvalidated value, parsed by domain.RatingFromSwipe.
+
 	Rating int
 }
 
 type SwipeOutput struct {
-	// CardID identifies the swiped card using its stored ID. It is set for a recorded swipe and for an
-	// ignored one alike.
 	CardID string
 }
 
-// HandleSwipeOutcome is the result of SwipeUsecase.HandleSwipe. Exactly one of
-// Swipe or Validation is non-nil on a nil-error return.
-//   - Swipe holds the success result (the swiped card id).
-//   - Validation holds field-level user-input errors: invalid rating, an unknown card, or
-//     an unknown cardgroup. Validation.Field will be one of "rating", "cardId", or "cardgroupId".
-//   - Authorization failures (caller does not own the cardgroup) and infrastructure errors
-//     travel on the error channel, not on Validation.
 type HandleSwipeOutcome struct {
 	Swipe      *SwipeOutput
 	Validation *InputValidationInfo
@@ -108,8 +94,7 @@ func (u *swipeUsecase) HandleSwipe(ctx context.Context, in HandleSwipeInput) (Ha
 	}
 	rating, err := domain.RatingFromSwipe(in.Rating)
 	if err != nil {
-		// Use a plain user-facing message; err.Error() carries an internal layer
-		// prefix ("rating: unknown swipe rating N") that is not appropriate on the wire.
+		// The rating error includes an internal prefix that clients should never see.
 		return HandleSwipeOutcome{Validation: NewInputValidationInfo("rating", "unknown swipe rating")}, nil
 	}
 	if u.userFSRSRepo == nil {
@@ -125,9 +110,8 @@ func (u *swipeUsecase) HandleSwipe(ctx context.Context, in HandleSwipeInput) (Ha
 			return wrapInfraErr(err, "usecase: swipe: find card by id")
 		}
 
-		// A joined schedule can be stale after waiting for the card lock because
-		// PostgreSQL rechecks only locked rows. A separate READ COMMITTED statement
-		// sees the schedule committed by the previous reviewer.
+		// PostgreSQL rechecks only locked rows, so a joined schedule can be stale after a lock wait.
+		// A separate READ COMMITTED statement sees the schedule committed by the other reviewer.
 		now := u.clock.Now().UTC()
 		byCardID, err := u.userFSRSRepo.FindByUserAndCardIDsTx(ctx, tx, user.Sub, []string{card.CardID})
 		if err != nil {
@@ -168,7 +152,7 @@ func (u *swipeUsecase) HandleSwipe(ctx context.Context, in HandleSwipeInput) (Ha
 		return nil
 	})
 	if targetMissing {
-		// Classify a miss after rollback, checking ownership before revealing card existence.
+		// Card existence must stay private until ownership is verified.
 		if err := authorizeCardgroupOrBadInput(ctx, u.cardgroupRepo, in.CardgroupID, domain.UserID(user.Sub)); err != nil {
 			info, err := liftValidationErr(err)
 			return HandleSwipeOutcome{Validation: info}, err

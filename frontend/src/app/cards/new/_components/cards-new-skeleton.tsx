@@ -1,14 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading-state placeholder for the `/cards/new` route. Shape mirrors the
- * `<CardsNewClient>` layout — a cardgroup chip row, two labeled input rows
- * (Front / Back), and a submit + cancel button row — so the page does not
- * shift when the streamed form arrives.
- *
- * Used by both `loading.tsx` (route-segment navigation fallback) and the
- * in-page `<Suspense>` boundary that wraps the bootstrap GraphQL fetch.
- */
+// Matching the form layout prevents a shift when the streamed form arrives.
 export function CardsNewSkeleton() {
   return (
     <section className="space-y-6" aria-busy="true" aria-label="Loading new card form">

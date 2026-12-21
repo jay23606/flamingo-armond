@@ -14,11 +14,6 @@ import {
 } from "../../../__tests__/utils/mock-apollo-paginated";
 import CatalogClient from "./catalog-client";
 
-// ---------------------------------------------------------------------------
-// next/link stub — CatalogClient no longer imports Link directly; the stub is
-// needed because CatalogClient renders <CatalogListItem>, which imports
-// next/link and renders <Link href={`/catalog/${id}`}>.
-// ---------------------------------------------------------------------------
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -34,10 +29,6 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
 
 const M1 = {
   __typename: "MasterCardgroup" as const,
@@ -89,10 +80,6 @@ function makeNextPage(items: MasterNode[]) {
   return page;
 }
 
-// ---------------------------------------------------------------------------
-// IntersectionObserver stub
-// ---------------------------------------------------------------------------
-
 let ioCallbacks: IntersectionObserverCallback[] = [];
 
 class FakeIntersectionObserver {
@@ -113,10 +100,6 @@ function fireIntersect() {
   cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
 }
 
-// ---------------------------------------------------------------------------
-// Lifecycle
-// ---------------------------------------------------------------------------
-
 let leakSpy: ApolloMockLeakSpyResult;
 
 beforeEach(() => {
@@ -135,11 +118,6 @@ afterEach(() => {
   leakSpy.teardown();
 });
 
-// ---------------------------------------------------------------------------
-// Render helper — CatalogClient seeds the cache via useSeedConnectionCache
-// so cache-first renders can use the SSR seed without a network round-trip.
-// ---------------------------------------------------------------------------
-
 function renderClient(
   mocks: unknown[],
   initialConnection: ReturnType<typeof makeConnection> | null,
@@ -151,10 +129,6 @@ function renderClient(
     </MockedProvider>,
   );
 }
-
-// ---------------------------------------------------------------------------
-// Scenarios
-// ---------------------------------------------------------------------------
 
 describe("<CatalogClient>", () => {
   it("renders deck tiles from the SSR seed", async () => {
@@ -189,7 +163,6 @@ describe("<CatalogClient>", () => {
     fireIntersect();
 
     expect(await screen.findByText("JLPT N3 Kanji")).toBeInTheDocument();
-    // The first page row stays rendered (appended, not replaced).
     expect(screen.getByText("Business English")).toBeInTheDocument();
   });
 
@@ -219,7 +192,6 @@ describe("<CatalogClient>", () => {
     const banner = await screen.findByTestId("catalog-fetch-more-error");
     expect(banner).toHaveTextContent("Could not load more cardgroups.");
 
-    // Retry re-runs fetchMore and succeeds.
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("JLPT N3 Kanji")).toBeInTheDocument();
   });
@@ -227,8 +199,6 @@ describe("<CatalogClient>", () => {
   it("debounces search input and refetches with the search variable", async () => {
     const user = userEvent.setup();
     const cache = new InMemoryCache();
-    // Seeded page (search:null) renders from cache; the search query fires the
-    // network once the 300ms debounce elapses.
     const searchMock = {
       request: {
         query: MasterCatalogDocument,
@@ -241,8 +211,7 @@ describe("<CatalogClient>", () => {
 
     expect(await screen.findByText("Business English")).toBeInTheDocument();
 
-    // findByText waits past the 300ms debounce (default 1000ms timeout), so real
-    // timers stay in play and avoid the fake-timer / MockedProvider flush hazard.
+    // Real timers avoid flush issues with MockedProvider.
     await user.type(screen.getByTestId("catalog-search"), "kanji");
 
     expect(await screen.findByText("JLPT N3 Kanji")).toBeInTheDocument();
@@ -251,7 +220,6 @@ describe("<CatalogClient>", () => {
 
   it("warns and falls back to a network fetch when the SSR seed is null", async () => {
     const cache = new InMemoryCache();
-    // No initialConnection ⇒ no cache seed ⇒ cache-first useQuery must fetch.
     const fetchMock = {
       request: { query: MasterCatalogDocument, variables: CATALOG_DEFAULT_VARS },
       result: { data: { masterCatalog: makeConnection([M1]) } },
@@ -260,8 +228,6 @@ describe("<CatalogClient>", () => {
     renderClient([fetchMock], null, cache);
 
     expect(await screen.findByText("Business English")).toBeInTheDocument();
-    // The null-seed degradation emits a triage warn (console.warn is the leak spy,
-    // which records calls even while swallowing output).
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining("[catalog-client] initialConnection is null"),
     );

@@ -5,9 +5,6 @@ import enMessages from "../../../../messages/en.json";
 import jaMessages from "../../../../messages/ja.json";
 import Loading from "./loading";
 
-// The route-segment fallback is a server component, so the catalog is reached
-// through next-intl/server rather than NextIntlClientProvider. The mock is
-// locale-switchable so the heading can be asserted in both catalogs.
 let activeMessages: typeof enMessages = enMessages;
 vi.mock("next-intl/server", () => ({
   getTranslations: vi.fn(async (namespace: "Cards") => (key: string) => {

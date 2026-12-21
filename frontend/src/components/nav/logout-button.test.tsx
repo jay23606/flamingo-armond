@@ -40,9 +40,6 @@ describe("<LogoutButton>", () => {
     renderWithIntl(<LogoutButton />);
     await userEvent.click(screen.getByRole("button", { name: /logout/i }));
 
-    // replace must precede refresh: refreshing on the old (protected) URL is
-    // what causes the anonymous Header to flash a "Sign in" link before the
-    // page-level redirect kicks in.
     expect(callOrder).toEqual(["replace:/login", "refresh"]);
   });
 

@@ -10,10 +10,6 @@ export function LogoutButton() {
   const logout = useLogout();
 
   return (
-    // Quiet secondary sign-out for the mobile drawer, tuned to the drawer's
-    // nav-row rhythm (px-3 / gap-3, matching the Profile link above it). The
-    // desktop rail renders its own Logout row as a SidebarMenuButton, so this
-    // component is drawer-only.
     <Button
       onClick={logout}
       type="button"

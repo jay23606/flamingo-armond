@@ -18,7 +18,7 @@ import (
 type rlsFixture struct {
 	userA     string
 	userB     string
-	userC     string // fresh user with no user_preferences row; used for INSERT-own tests
+	userC     string
 	adminUser string
 	groupA    string
 	groupB    string
@@ -86,10 +86,7 @@ func TestRLSPolicies_AuthenticatedRole(t *testing.T) {
 		execDeniedAs(t, ctx, probePool, fx.adminUser, insertSwipeSQL(),
 			fx.userB, fx.cardB, fx.groupB, time.Now().UTC())
 
-		// The swipe_records_insert_own policy constrains user_id only, so a
-		// caller inserting their own user_id can still name any deck id. The
-		// cardgroup_id foreign key is what rejects a planted value: this insert
-		// passes the RLS WITH CHECK and fails on SQLSTATE 23503 instead.
+		// The swipe_records_insert_own policy checks only user_id, leaving the foreign key to reject unknown cardgroup_id values.
 		execDeniedAs(t, ctx, probePool, fx.userA, insertSwipeSQL(),
 			fx.userA, fx.cardA, uuid.NewString(), time.Now().UTC())
 	})
@@ -98,17 +95,12 @@ func TestRLSPolicies_AuthenticatedRole(t *testing.T) {
 		insertRLSUserCardFSRS(t, ctx, sqlDBForTest(t, db), fx.userA, fx.cardA)
 		insertRLSUserCardFSRS(t, ctx, sqlDBForTest(t, db), fx.userB, fx.cardB)
 
-		// User A can read their own rows.
 		assertCount(t, queryCountAs(t, ctx, authPool, fx.userA, `SELECT count(*) FROM public.user_card_fsrs WHERE user_id = $1`, fx.userA), 1)
-		// User A cannot read User B's rows.
 		assertCount(t, queryCountAs(t, ctx, authPool, fx.userA, `SELECT count(*) FROM public.user_card_fsrs WHERE user_id = $1`, fx.userB), 0)
-		// Admin can read any user's rows.
 		assertCount(t, queryCountAs(t, ctx, authPool, fx.adminUser, `SELECT count(*) FROM public.user_card_fsrs WHERE user_id = $1`, fx.userB), 1)
 
-		// User A can insert a row for themselves.
 		assertRows(t, execOKAs(t, ctx, probePool, fx.userA, insertUserCardFSRSSQL(),
 			fx.userA, fx.cardB, time.Now().UTC()), 1)
-		// User A cannot insert a row with a different user_id.
 		execDeniedAs(t, ctx, probePool, fx.userA, insertUserCardFSRSSQL(),
 			fx.userB, fx.cardA, time.Now().UTC())
 	})
@@ -117,31 +109,21 @@ func TestRLSPolicies_AuthenticatedRole(t *testing.T) {
 		insertRLSUserPreferences(t, ctx, sqlDBForTest(t, db), fx.userA)
 		insertRLSUserPreferences(t, ctx, sqlDBForTest(t, db), fx.userB)
 
-		// SELECT-own: User A can read their own row.
 		assertCount(t, queryCountAs(t, ctx, authPool, fx.userA, `SELECT count(*) FROM public.user_preferences WHERE user_id = $1`, fx.userA), 1)
-		// SELECT-other denied: User A cannot read User B's row.
 		assertCount(t, queryCountAs(t, ctx, authPool, fx.userA, `SELECT count(*) FROM public.user_preferences WHERE user_id = $1`, fx.userB), 0)
-		// SELECT-admin: admin can read any user's row.
 		assertCount(t, queryCountAs(t, ctx, authPool, fx.adminUser, `SELECT count(*) FROM public.user_preferences WHERE user_id = $1`, fx.userB), 1)
 
-		// INSERT-own: User C (no pre-existing row) can insert a row for themselves.
-		// userA/userB already have rows from the fixture setup above, so we use userC
-		// to avoid the ON CONFLICT DO NOTHING returning 0 rows affected.
+		// A fresh user avoids ON CONFLICT DO NOTHING returning zero affected rows.
 		assertRows(t, execOKAs(t, ctx, probePool, fx.userC, insertUserPreferencesSQL(), fx.userC), 1)
-		// INSERT-other denied: User C cannot insert a row with User A's user_id.
 		execDeniedAs(t, ctx, probePool, fx.userC, insertUserPreferencesSQL(), fx.userA)
 
-		// UPDATE-own: User A can update their own row.
 		assertRows(t, execOKAs(t, ctx, probePool, fx.userA,
 			`UPDATE public.user_preferences SET updated_at = now() WHERE user_id = $1`, fx.userA), 1)
-		// UPDATE-other denied: User A cannot update User B's row (0 rows affected).
 		assertRows(t, execOKAs(t, ctx, probePool, fx.userA,
 			`UPDATE public.user_preferences SET updated_at = now() WHERE user_id = $1`, fx.userB), 0)
 
-		// DELETE-own: User A can delete their own row.
 		assertRows(t, execOKAs(t, ctx, probePool, fx.userA,
 			`DELETE FROM public.user_preferences WHERE user_id = $1`, fx.userA), 1)
-		// DELETE-other denied: User A cannot delete User B's row (0 rows affected).
 		assertRows(t, execOKAs(t, ctx, probePool, fx.userA,
 			`DELETE FROM public.user_preferences WHERE user_id = $1`, fx.userB), 0)
 	})
@@ -173,10 +155,6 @@ func TestRLSPolicies_AuthenticatedRole(t *testing.T) {
 	})
 
 	t.Run("schema_migrations", func(t *testing.T) {
-		// golang-migrate's bookkeeping table carries a deny-all posture: RLS is
-		// enabled with no policy and the API-role GRANTs are revoked, so an
-		// authenticated PostgREST caller is denied outright. The owner connection
-		// used by golang-migrate and the backend bypasses RLS and is unaffected.
 		execPrivilegeDeniedAs(t, ctx, authPool, fx.userA,
 			`SELECT version FROM public.schema_migrations`)
 	})
@@ -186,7 +164,7 @@ func createRLSFixture(t *testing.T, ctx context.Context, sqlDB *sql.DB) rlsFixtu
 	t.Helper()
 	userA := insertRLSAuthUser(t, ctx, sqlDB)
 	userB := insertRLSAuthUser(t, ctx, sqlDB)
-	userC := insertRLSAuthUser(t, ctx, sqlDB) // reserved for INSERT-own tests; no pre-inserted rows
+	userC := insertRLSAuthUser(t, ctx, sqlDB)
 	adminUser := insertRLSAuthUser(t, ctx, sqlDB)
 
 	var adminRoleID string
@@ -301,7 +279,6 @@ func openAuthenticatedPool(t *testing.T, ctx context.Context) *pgxpool.Pool {
 	return pool
 }
 
-// openPolicyProbePool opens an owner-role pool for beginPolicyProbe.
 func openPolicyProbePool(t *testing.T, ctx context.Context) *pgxpool.Pool {
 	t.Helper()
 	pool, err := pgxpool.New(ctx, testDSN)
@@ -315,10 +292,7 @@ func openPolicyProbePool(t *testing.T, ctx context.Context) *pgxpool.Pool {
 	return pool
 }
 
-// beginPolicyProbe re-grants INSERT/UPDATE/DELETE (withheld from the API roles
-// since 20260927000001_revoke_client_writes) and switches to authenticated inside
-// the returned tx. Callers must roll back: committing persists the GRANT for the
-// whole shared test DB.
+// Roll back every probe transaction because committing would persist the write grants for the shared test database.
 func beginPolicyProbe(t *testing.T, ctx context.Context, pool *pgxpool.Pool, userID string) pgx.Tx {
 	t.Helper()
 	tx, err := pool.Begin(ctx)
@@ -387,8 +361,6 @@ func execDeniedAs(t *testing.T, ctx context.Context, pool *pgxpool.Pool, userID,
 	}
 }
 
-// execPrivilegeDeniedAs asserts the statement fails on the table-privilege check
-// (SQLSTATE 42501, permission denied for table), before any RLS policy runs.
 func execPrivilegeDeniedAs(t *testing.T, ctx context.Context, pool *pgxpool.Pool, userID, query string, args ...any) {
 	t.Helper()
 	tx, err := pool.Begin(ctx)
@@ -403,17 +375,13 @@ func execPrivilegeDeniedAs(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	}
 }
 
-// isTablePrivilegeDenial reports whether err is the table-privilege check failure
-// (SQLSTATE 42501, permission denied for table) rather than an RLS policy denial,
-// which shares the SQLSTATE but not the message.
+// PostgreSQL uses SQLSTATE 42501 for both table privilege and RLS policy denials.
 func isTablePrivilegeDenial(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "42501" &&
 		strings.Contains(pgErr.Message, "permission denied for table")
 }
 
-// insertRoleAs probes the roles INSERT policy as userID. The probe transaction is
-// rolled back, so the returned id does not persist; seed FK targets with insertRLSRole.
 func insertRoleAs(t *testing.T, ctx context.Context, pool *pgxpool.Pool, userID, name string) string {
 	t.Helper()
 	tx := beginPolicyProbe(t, ctx, pool, userID)

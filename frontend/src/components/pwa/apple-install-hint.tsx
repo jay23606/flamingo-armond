@@ -3,16 +3,9 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
-// localStorage key used to remember that the user dismissed the banner.
 const DISMISSED_KEY = "pwa-ios-install-hint-dismissed";
 
-// Returns true when all three conditions for showing the hint are satisfied:
-//   (a) The UA string indicates an iOS device (iPhone/iPad/iPod) and is not
-//       the IE/Edge MSStream quirk that also sets window.MSStream.
-//   (b) The app is NOT already running in standalone / installed mode.
-//   (c) The user has not previously dismissed the hint.
-// Every browser API access is wrapped in try/catch so a missing API (e.g.
-// localStorage in a restricted environment) never throws.
+// IE and Edge can expose MSStream even when the user agent matches iOS.
 function shouldShowHint(): boolean {
   try {
     const ua = navigator.userAgent;
@@ -34,8 +27,7 @@ function shouldShowHint(): boolean {
 
 export function AppleInstallHint() {
   const t = useTranslations("Pwa");
-  // Start hidden to avoid a hydration mismatch — the server never knows
-  // whether the client is an iOS device or has already dismissed the hint.
+  // The server cannot detect iOS or prior dismissal, so showing the hint risks a hydration mismatch.
   const [visible, setVisible] = useState<boolean>(false);
 
   useEffect(() => {
@@ -48,7 +40,7 @@ export function AppleInstallHint() {
     try {
       localStorage.setItem(DISMISSED_KEY, "true");
     } catch {
-      // localStorage may be unavailable in private/restricted contexts — ignore.
+      // Private or restricted contexts can block localStorage.
     }
     setVisible(false);
   }
@@ -73,7 +65,7 @@ export function AppleInstallHint() {
           onClick={handleDismiss}
           className="mt-0.5 flex-shrink-0 rounded-full p-1 text-brand-primary-foreground opacity-80 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary-foreground"
         >
-          {/* X icon drawn inline — no icon-library dependency needed */}
+          {/* Avoid an icon library dependency. */}
           <svg
             aria-hidden="true"
             width="16"

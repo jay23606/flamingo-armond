@@ -16,8 +16,6 @@ import (
 
 const cardgroupsOwnerUpdatedAtIndex = "idx_cardgroups_owner_updated_at_id"
 
-// cardgroupsComposite is the index set 20260927000006_cardgroups_owner_updated_at_index
-// leaves on public.cardgroups; cardgroupsSingleColumn is the set its down restores.
 var (
 	cardgroupsComposite = map[string]string{
 		cardgroupsOwnerUpdatedAtIndex: "CREATE INDEX idx_cardgroups_owner_updated_at_id ON public.cardgroups USING btree (owner_id, updated_at DESC, id DESC)",
@@ -28,12 +26,7 @@ var (
 	}
 )
 
-// TestCardgroupsOwnerUpdatedAtIndex_DownUpRoundtrip pins the composite's exact
-// definition and the absence of the two indexes it replaces, the rollback that
-// restores them, and that a replica of the default myCardgroupsConnection page
-// query plans without a Sort node.
-//
-// t.Parallel() is intentionally absent: migrations change global suite state.
+// Migrations change global suite state, so this test must run serially.
 func TestCardgroupsOwnerUpdatedAtIndex_DownUpRoundtrip(t *testing.T) {
 	// Named versions avoid relative step counts that drift after new migrations.
 	const (
@@ -76,8 +69,6 @@ func TestCardgroupsOwnerUpdatedAtIndex_DownUpRoundtrip(t *testing.T) {
 	requireCardgroupsPageIsIndexOrdered(t, ctx, sqlDB)
 }
 
-// requireCardgroupsIndexDefs asserts that, of the three indexes the migration
-// swaps, exactly the entries of want exist on public.cardgroups with those defs.
 func requireCardgroupsIndexDefs(t *testing.T, ctx context.Context, sqlDB *sql.DB, at string, want map[string]string) {
 	t.Helper()
 	rows, err := sqlDB.QueryContext(ctx,
@@ -107,10 +98,7 @@ func requireCardgroupsIndexDefs(t *testing.T, ctx context.Context, sqlDB *sql.DB
 	}
 }
 
-// requireCardgroupsPageIsIndexOrdered asserts that an owner-scoped, cursorless
-// replica of FindPageByOwner's UPDATED_AT page, in both directions, scans the
-// composite without a Sort node. It does not run FindPageByOwner: keep the SQL
-// in cardgroupsPagePlan in sync with repository.CardgroupPageOrder.
+// Keep the SQL in cardgroupsPagePlan in sync with repository.CardgroupPageOrder.
 func requireCardgroupsPageIsIndexOrdered(t *testing.T, ctx context.Context, sqlDB *sql.DB) {
 	t.Helper()
 	for _, dir := range []string{"DESC", "ASC"} {
@@ -124,7 +112,6 @@ func requireCardgroupsPageIsIndexOrdered(t *testing.T, ctx context.Context, sqlD
 	}
 }
 
-// nodeTypes returns the node type of every node in the subtree.
 func (n explainNode) nodeTypes() []string {
 	types := []string{n.NodeType}
 	for _, child := range n.Plans {
@@ -133,29 +120,23 @@ func (n explainNode) nodeTypes() []string {
 	return types
 }
 
-// cardgroupsPagePlan returns the plan of an owner-scoped first page ordered by
-// (updated_at, id) in dir, with sequential scans and Sort nodes cost-penalized
-// (enable_seqscan/enable_sort = off).
 func cardgroupsPagePlan(t *testing.T, ctx context.Context, sqlDB *sql.DB, dir string) explainNode {
 	t.Helper()
-	// A pinned connection, not the pool: SET is session-scoped.
+	// SET is session-scoped, so pin the connection.
 	conn, err := sqlDB.Conn(ctx)
 	if err != nil {
 		t.Fatalf("pin connection: %v", err)
 	}
 	defer conn.Close()
 
-	// Not the default costs: on the near-empty table the planner prefers a seq or
-	// bitmap scan plus Sort and hides whether an index-ordered path exists at all.
-	// enable_sort = off only penalizes a Sort node, so one still appears when no
-	// sort-free path exists.
+	// On the near-empty table, sequential or bitmap scans plus Sort would hide whether an index-ordered path exists.
+	// Disabling enable_sort only penalizes Sort nodes, so an unavoidable Sort still appears.
 	for _, stmt := range []string{`SET enable_seqscan = off`, `SET enable_sort = off`} {
 		if _, err := conn.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}
 	}
-	// Not a bind parameter: ORDER BY directions cannot be bound, and dir comes
-	// from the constant list in requireCardgroupsPageIsIndexOrdered.
+	// ORDER BY directions cannot be bound as SQL parameters.
 	query := fmt.Sprintf(`EXPLAIN (FORMAT JSON)
 		SELECT * FROM public.cardgroups WHERE owner_id = $1
 		ORDER BY updated_at %[1]s, id %[1]s LIMIT 21`, dir)
