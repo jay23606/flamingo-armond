@@ -18,11 +18,7 @@ func (r *cardRepo) FindPracticeCardsForUser(ctx context.Context, userID domain.U
 	return findPracticeCardsOn(r.db.WithContext(ctx), string(userID), string(cardgroupID), reviewedAfter, limit)
 }
 
-// dueCardRow is the raw scan target for findDueCardsOn. It holds all cards.*
-// columns as flat fields plus nullable FSRS columns from the LEFT JOIN.
-// Embedding gormCard is intentionally avoided: gormCard carries a TableName()
-// method that confuses GORM's embedded-struct schema parser when the outer
-// scan target is a different type.
+// Embedding gormCard exposes TableName(), which confuses GORM's schema parser.
 type dueCardRow struct {
 	ID               string     `gorm:"column:id"`
 	CardgroupID      string     `gorm:"column:cardgroup_id"`
@@ -54,14 +50,10 @@ const dueCardJoin = "LEFT JOIN user_card_fsrs ucs ON ucs.user_id = ? AND ucs.car
 const reviewOrder = "floor(extract(epoch FROM (?::timestamptz - ucs_last_review)) / 86400) / greatest(ucs_stability, 0.001) ASC, ucs_due ASC, id ASC"
 const newCardOrder = "created_at DESC, position DESC, id DESC"
 
-// findDueCardsOn enforces JST learn-day exclusion and UTC-date scheduling credit via last_review guards.
-// Reviews require due < DueBefore (exclusive JST day end) and sort by floor(elapsed days)/stability ASC, then due and ID.
-// In go-fsrs, parameters.go:ForgettingCurve and arithmetic.go:decayAndFactor make retrievability R decrease with t/S.
-// steps.go:dateDiffRaw floors elapsed days, and arithmetic.go:constrainStability clamps stability.
-// Each window has an inner LIMIT so a backlog of new cards cannot displace reviews.
-// Only rows within each limit are numbered. UNION ALL guarantees no order, so the outer ORDER BY
-// puts reviews first, followed by the newest-added cards. The result contains up to 2*limit rows.
-// OrderingPolicy interleaves the two kinds without reordering either.
+// In go-fsrs, retrievability decreases as elapsed days divided by stability increases.
+// dateDiffRaw floors elapsed days and constrainStability clamps stability.
+// Separate limits prevent a backlog of new cards from displacing reviews.
+// UNION ALL does not guarantee row order.
 func findDueCardsOn(db *gorm.DB, userID, cardgroupID string, window domain.LearnWindow, limit int) ([]domain.DueCard, error) {
 	userID = coalesceUserIDForJoin(userID)
 	if limit <= 0 {
@@ -99,14 +91,6 @@ func findDueCardsOn(db *gorm.DB, userID, cardgroupID string, window domain.Learn
 	return dueCardsFromRows(rows, wrapMsg)
 }
 
-// findPracticeCardsOn fetches the FSRS-safe practice pool: cards whose last_review is
-// at or after reviewedAfter. Callers pass LearnWindow.PracticeReviewedAfter(), the
-// earlier of the two review-window last_review bounds, so practice is the exact
-// complement of findDueCardsOn's last_review guards (due is not consulted).
-// random() gives a fresh arrangement per practice round.
-//
-// NULL last_review (never-reviewed cards) can never satisfy `>=`, so no
-// `IS NOT NULL` guard is needed.
 func findPracticeCardsOn(db *gorm.DB, userID, cardgroupID string, reviewedAfter time.Time, limit int) ([]domain.DueCard, error) {
 	userID = coalesceUserIDForJoin(userID)
 	if limit <= 0 {
@@ -127,8 +111,7 @@ func findPracticeCardsOn(db *gorm.DB, userID, cardgroupID string, reviewedAfter 
 	return dueCardsFromRows(rows, wrapMsg)
 }
 
-// A missing LEFT JOIN row leaves Schedule nil. All schedule columns are
-// non-null when ucs_card_id is present.
+// All schedule columns are non-null when ucs_card_id is present.
 func dueCardsFromRows(rows []dueCardRow, wrapMsg string) ([]domain.DueCard, error) {
 	out := make([]domain.DueCard, len(rows))
 	for i, r := range rows {

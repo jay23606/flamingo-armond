@@ -29,14 +29,8 @@ func (gormUserCardFSRS) TableName() string { return "user_card_fsrs" }
 type UserCardFSRSRepository interface {
 	FindByUserAndCardIDs(ctx context.Context, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
 	FindByUserAndCardIDsTx(ctx context.Context, tx Tx, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error)
-	// TallyMasteryByUser returns one row per non-empty combination of deck and tier.
 	TallyMasteryByUser(ctx context.Context, userID string) ([]domain.MasteryTally, error)
-	// ListStrugglingCards returns up to limit lapsed cards ordered by lapses
-	// descending, stability ascending, then card ID ascending.
-	// A card with no lapse is never struggling.
 	ListStrugglingCards(ctx context.Context, userID string, limit int) ([]domain.StrugglingCard, error)
-	// CountCardsByCardgroupForUser returns a card count for every owned deck,
-	// including zero for empty decks.
 	CountCardsByCardgroupForUser(ctx context.Context, userID string) (map[domain.CardgroupID]int, error)
 }
 
@@ -46,8 +40,7 @@ func NewUserCardFSRSRepository(db *gorm.DB) UserCardFSRSRepository {
 	return &userCardFSRSRepo{db: db}
 }
 
-// TallyMasteryByUser counts the domain bounds reached by each studied card.
-// Keep a sample invalid ID per group so corrupt rows cannot silently affect stats.
+// An invalid ID per group keeps corrupt rows from silently skewing statistics.
 func (r *userCardFSRSRepo) TallyMasteryByUser(ctx context.Context, userID string) ([]domain.MasteryTally, error) {
 	var rows []struct {
 		domain.MasteryTally
@@ -79,8 +72,7 @@ func (r *userCardFSRSRepo) TallyMasteryByUser(ctx context.Context, userID string
 	return tallies, nil
 }
 
-// ListStrugglingCards excludes cards without lapses and ranks ties by lower
-// stability, then card ID for a deterministic cutoff.
+// The card ID breaks ties at the cutoff deterministically.
 func (r *userCardFSRSRepo) ListStrugglingCards(ctx context.Context, userID string, limit int) ([]domain.StrugglingCard, error) {
 	cards := make([]domain.StrugglingCard, 0)
 	err := r.db.WithContext(ctx).Raw(`
@@ -95,8 +87,7 @@ func (r *userCardFSRSRepo) ListStrugglingCards(ctx context.Context, userID strin
 	return cards, nil
 }
 
-// CountCardsByCardgroupForUser includes every owned deck so the caller can
-// infer ownership. COUNT(c.id) ignores the null card ID for an empty deck.
+// Empty decks must be included to distinguish ownership from absence.
 func (r *userCardFSRSRepo) CountCardsByCardgroupForUser(ctx context.Context, userID string) (map[domain.CardgroupID]int, error) {
 	type countRow struct {
 		CardgroupID domain.CardgroupID
@@ -136,12 +127,8 @@ func (r *userCardFSRSRepo) FindByUserAndCardIDsTx(ctx context.Context, tx Tx, us
 	return out, nil
 }
 
-// findUserCardFSRSByUserAndCardIDs is shared by FindByUserAndCardIDs (pool) and
-// FindByUserAndCardIDsTx (transaction). It runs the (user_id, card_id IN ?)
-// fetch against the supplied db handle and maps the rows into domain values. An
-// empty cardIDs slice returns an empty map with no SQL (GORM drops an empty
-// IN ? clause and would otherwise full-table scan). The error is returned
-// unwrapped so each caller can attach its own layer prefix.
+// An empty IN list can cause GORM to scan the entire table.
+// Each caller needs its own error prefix.
 func findUserCardFSRSByUserAndCardIDs(ctx context.Context, db *gorm.DB, userID string, cardIDs []string) (map[string]*domain.UserCardFSRS, error) {
 	if len(cardIDs) == 0 {
 		return map[string]*domain.UserCardFSRS{}, nil
@@ -183,17 +170,8 @@ func userCardFSRSToRow(u *domain.UserCardFSRS) *gormUserCardFSRS {
 	}
 }
 
-// userCardFSRSToDomain reconstitutes a persisted row into the domain aggregate.
-// Every column that the domain constrains is re-checked here rather than trusted:
-// the table carries no CHECK constraints, so a row edited outside the application
-// is the one way an out-of-range value can reach the domain. Rejecting is
-// deliberate — non-finite or below-floor stability or difficulty on a non-New
-// card would otherwise make go-fsrs reject the next swipe. FSRSScheduler.Apply
-// panics far from the corrupt row, making diagnosis harder. Reps and Lapses are
-// also checked because the scheduler widens them to uint64, where a negative
-// persisted value becomes an enormous unsigned count; ScheduledDays is checked
-// because it is never negative by construction. TallyMasteryByUser checks phase and
-// stability in SQL for the stats read.
+// The table lacks CHECK constraints, so external edits can introduce invalid values.
+// Invalid stability or difficulty on a non-New card can panic the scheduler on the next swipe.
 func userCardFSRSToDomain(row gormUserCardFSRS) (*domain.UserCardFSRS, error) {
 	state := domain.FSRSPhase(row.State)
 	if !state.IsValid() {
@@ -205,11 +183,7 @@ func userCardFSRSToDomain(row gormUserCardFSRS) (*domain.UserCardFSRS, error) {
 	if !domain.IsValidDifficulty(row.Difficulty) {
 		return nil, eris.Errorf("repository: invalid difficulty value %v for card %s", row.Difficulty, row.CardID)
 	}
-	// Reps and Lapses are unvalidated by the table (no CHECK constraints) and are
-	// widened to uint64 on the way into go-fsrs, where a negative value becomes an
-	// enormous unsigned count that the scheduler's own Reps++ then wraps to 0 —
-	// silently destroying the counter with no error. ScheduledDays is widened to
-	// uint64 the same way and is never negative by construction.
+	// Converting negative values to uint64 can turn them into huge counts or make Reps wrap to zero on increment.
 	if row.Reps < 0 || row.Lapses < 0 || row.ScheduledDays < 0 {
 		return nil, eris.Errorf("repository: negative counter for card %s (reps=%d lapses=%d scheduled_days=%d)",
 			row.CardID, row.Reps, row.Lapses, row.ScheduledDays)

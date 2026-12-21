@@ -93,20 +93,7 @@ func TestSwipeRecordRepository_SaveReviewTx_WritesBoth(t *testing.T) {
 	require.True(t, sr.ReviewedAt.Equal(rows[0].ReviewedAt))
 }
 
-// TestSwipeRecordRepository_OnDeleteCardgroup_CascadesSwipeRecords proves the
-// swipe_records.cardgroup_id foreign key carries ON DELETE CASCADE.
-//
-// The fixture deliberately records the swipe against a DIFFERENT deck than the
-// one holding the card: deleting a deck that owns the card would remove the swipe
-// through the cards -> card_id cascade even with no cardgroup_id foreign key at
-// all, so a same-deck fixture cannot tell the two constraints apart. Here the
-// card survives in cgCurrent and only the cardgroup_id reference reaches the
-// deleted deck, so the assertion isolates the new constraint.
-//
-// The alternatives this rules out:
-//   - NO ACTION / RESTRICT would make the cardgroup DELETE fail outright,
-//     breaking deck deletion for every user with review history.
-//   - SET NULL would violate the column's NOT NULL and abort the DELETE.
+// A separate deck prevents the card_id cascade from masking a missing cardgroup_id cascade.
 func TestSwipeRecordRepository_OnDeleteCardgroup_CascadesSwipeRecords(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -136,8 +123,6 @@ func TestSwipeRecordRepository_OnDeleteCardgroup_CascadesSwipeRecords(t *testing
 	require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM public.swipe_records WHERE id = $1`, sr.ID).Scan(&count))
 	require.Zero(t, count, "swipe record survived the cardgroup delete: the FK is not ON DELETE CASCADE")
 
-	// The card itself lives in a different deck and must be untouched, proving the
-	// cascade travelled through cardgroup_id rather than through cards.card_id.
 	survivor, err := cardRepo.FindByID(ctx, string(card.ID))
 	require.NoError(t, err)
 	require.Equal(t, card.ID, survivor.ID)

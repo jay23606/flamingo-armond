@@ -10,7 +10,6 @@ import (
 	"backend/internal/repository"
 )
 
-// TestCardRepository_BulkDelete covers DeleteByIDs across five scenarios.
 func TestCardRepository_BulkDelete(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

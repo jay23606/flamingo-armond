@@ -10,7 +10,6 @@ import (
 	"backend/internal/repository"
 )
 
-// mockPrefRepo stubs lastViewedCardgroupRepo and records UpsertLastViewedCardgroup calls.
 type mockPrefRepo struct {
 	err            error
 	called         int
@@ -25,7 +24,6 @@ func (m *mockPrefRepo) UpsertLastViewedCardgroup(_ context.Context, userID domai
 	return m.err
 }
 
-// mockUserRefetchRepo stubs lastViewedCardgroupUsersRepo for the post-upsert refetch step.
 type mockUserRefetchRepo struct {
 	user  *domain.User
 	err   error
@@ -90,9 +88,7 @@ func TestLastViewedCardgroup_HappyPath_ReturnsRefreshedUser(t *testing.T) {
 	}
 }
 
-// TestLastViewedCardgroup_CardgroupNotFound_ValidationVariant verifies ErrCardgroupNotFound
-// maps to the Validation outcome variant (cardgroupId) — "not owned" and "does not exist"
-// collapse to the same variant to avoid leaking cardgroup existence.
+// Distinguishing unowned cardgroups from missing ones would leak their existence.
 func TestLastViewedCardgroup_CardgroupNotFound_ValidationVariant(t *testing.T) {
 	t.Parallel()
 
@@ -118,9 +114,6 @@ func TestLastViewedCardgroup_CardgroupNotFound_ValidationVariant(t *testing.T) {
 	}
 }
 
-// TestLastViewedCardgroup_LegacyErrNotFound_FallsThroughToInternal verifies that
-// bare ErrNotFound (without ErrCardgroupNotFound join) maps to an error (INTERNAL),
-// not the Validation variant — guards the "check specific sentinel first" rule.
 func TestLastViewedCardgroup_LegacyErrNotFound_FallsThroughToInternal(t *testing.T) {
 	t.Parallel()
 
@@ -154,9 +147,6 @@ func TestLastViewedCardgroup_ContextCancelled_Cancelled(t *testing.T) {
 	assertCancelled(t, err)
 }
 
-// TestLastViewedCardgroup_RefetchUserMissing_Internal verifies that a user row
-// deleted between the upsert and refetch reports as an error (INTERNAL), not
-// the Validation variant — genuinely abnormal state.
 func TestLastViewedCardgroup_RefetchUserMissing_Internal(t *testing.T) {
 	t.Parallel()
 
@@ -182,8 +172,6 @@ func TestLastViewedCardgroup_RefetchContextCancelled_Cancelled(t *testing.T) {
 	assertCancelled(t, err)
 }
 
-// TestLastViewedCardgroup_EmptySub_Unauthenticated verifies that an auth context
-// with an empty Sub is treated as anonymous (defence-in-depth).
 func TestLastViewedCardgroup_EmptySub_Unauthenticated(t *testing.T) {
 	t.Parallel()
 

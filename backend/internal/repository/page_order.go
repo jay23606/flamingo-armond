@@ -1,6 +1,5 @@
 package repository
 
-// PageSortKey names what a connection is ordered by. The zero value is invalid.
 type PageSortKey uint8
 
 const (
@@ -10,7 +9,6 @@ const (
 	SortBySortOrder
 )
 
-// PageOrder is a connection's fixed ordering. The id column always breaks ties.
 type PageOrder struct {
 	Key       PageSortKey
 	Direction SortOrder
@@ -23,7 +21,6 @@ var (
 	MasterCatalogPageOrder = PageOrder{Key: SortBySortOrder, Direction: SortAsc}
 )
 
-// column maps the key to its SQL column. It panics on an unknown key.
 func (k PageSortKey) column() string {
 	switch k {
 	case SortByID:

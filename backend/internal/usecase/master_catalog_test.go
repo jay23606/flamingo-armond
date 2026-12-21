@@ -16,9 +16,7 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// mockMasterCatalogRepository is a manual test double for MasterCatalogRepository.
 type mockMasterCatalogRepository struct {
-	// FindPublishedPage and CountPublished
 	findPageResult []*repository.MasterCatalogItem
 	findPageTotal  int64
 	countSearch    *string
@@ -26,13 +24,9 @@ type mockMasterCatalogRepository struct {
 	findPageErr    error
 	findPageCalls  []findPublishedPageCall
 
-	// FindByID (admin cursor resolution) and FindPublishedByID (published cursor
-	// resolution + ImportMaster's published check) are backed by separate funcs so
-	// a test can assert which scope a cursor was hydrated through.
 	findByIDFn          func(id string) (*domain.MasterCardgroup, error)
 	findPublishedByIDFn func(id string) (*domain.MasterCardgroup, error)
 
-	// Admin methods including FindPageAnyStatus and CountAnyStatus
 	findPageAnyStatus      []*repository.MasterCatalogItem
 	findPageAnyStatusTotal int64
 	findAdminErr           error
@@ -146,7 +140,6 @@ func (m *mockMasterCatalogRepository) SaveLifecycleTx(_ context.Context, tx repo
 	return m.saveLifecycleTxFn(tx, master)
 }
 
-// catalogItem builds a MasterCatalogItem with the given id and published status.
 func catalogItem(id string, cardCount int64) *repository.MasterCatalogItem {
 	now := time.Now().UTC()
 	return &repository.MasterCatalogItem{
@@ -161,10 +154,6 @@ func catalogItem(id string, cardCount int64) *repository.MasterCatalogItem {
 		CardCount: cardCount,
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Constructor
-// ---------------------------------------------------------------------------
 
 func TestNewMasterCatalogUsecase_NilRepoPanics(t *testing.T) {
 	defer func() {
@@ -184,10 +173,6 @@ func TestNewMasterCatalogUsecase_NilDeckUCPanics(t *testing.T) {
 	NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, nil, newTestAdminGate(true))
 }
 
-// ---------------------------------------------------------------------------
-// Authentication gate
-// ---------------------------------------------------------------------------
-
 func TestListPublishedConnection_Unauthenticated(t *testing.T) {
 	uc := NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 
@@ -197,14 +182,9 @@ func TestListPublishedConnection_Unauthenticated(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Forward pagination + catalog-visibility semantics
-// ---------------------------------------------------------------------------
-
 func TestListPublishedConnection_Forward_TrimsExtraRow_SetsHasNext(t *testing.T) {
 	repo := &mockMasterCatalogRepository{
 		findPageTotal: 5,
-		// first=2 → usecase asks for 3 (+1). Repo returns 3 → trim to 2, hasNext=true.
 		findPageResult: []*repository.MasterCatalogItem{
 			catalogItem("a", 10), catalogItem("b", 20), catalogItem("c", 30),
 		},
@@ -236,7 +216,6 @@ func TestListPublishedConnection_Forward_TrimsExtraRow_SetsHasNext(t *testing.T)
 		t.Fatalf("want cardCount 10 preserved, got %d", out.Items[0].CardCount)
 	}
 
-	// Verify the +1 fetch reached the repo under the fixed (sort_order, ASC).
 	if len(repo.findPageCalls) != 1 {
 		t.Fatalf("want 1 FindPublishedPage call, got %d", len(repo.findPageCalls))
 	}
@@ -268,13 +247,6 @@ func TestListPublishedConnection_Forward_NoExtraRow_NoNextPage(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Relay argument guard
-// ---------------------------------------------------------------------------
-
-// TestListPublishedConnection_AfterWithoutFirst pins the resolveRelayPage wiring
-// in listMasterCatalogCore: a resolvable after cursor with no first is rejected
-// with BAD_USER_INPUT on "after" and the page query never runs.
 func TestListPublishedConnection_AfterWithoutFirst(t *testing.T) {
 	t.Parallel()
 	repo := &mockMasterCatalogRepository{
@@ -292,8 +264,6 @@ func TestListPublishedConnection_AfterWithoutFirst(t *testing.T) {
 	}
 }
 
-// TestListAdminConnection_AfterWithoutFirst is the admin-surface twin of
-// TestListPublishedConnection_AfterWithoutFirst (a DRAFT cursor is valid here).
 func TestListAdminConnection_AfterWithoutFirst(t *testing.T) {
 	t.Parallel()
 	repo := &mockMasterCatalogRepository{
@@ -311,10 +281,6 @@ func TestListAdminConnection_AfterWithoutFirst(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Counting a zero-sized page
-// ---------------------------------------------------------------------------
-
 func TestListPublishedConnection_TotalCountOnlyRequest(t *testing.T) {
 	repo := &mockMasterCatalogRepository{
 		findPageTotal:  42,
@@ -322,7 +288,6 @@ func TestListPublishedConnection_TotalCountOnlyRequest(t *testing.T) {
 	}
 	uc := NewMasterCatalogUsecase(nil, repo, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 
-	// The page method receives zero and the counter remains available.
 	out, err := uc.ListPublishedConnection(authedCtx("u1"), MasterCatalogConnectionInput{First: intPtr(0)})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -334,10 +299,6 @@ func TestListPublishedConnection_TotalCountOnlyRequest(t *testing.T) {
 		t.Fatalf("want FindPublishedPage invoked once, got %d", len(repo.findPageCalls))
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Repo error propagation
-// ---------------------------------------------------------------------------
 
 func TestListPublishedConnection_FindPageError_Wrapped(t *testing.T) {
 	boom := eris.New("db down")
@@ -360,14 +321,6 @@ func TestListPublishedConnection_FindPage_PropagatesCancelled(t *testing.T) {
 	assertCancelled(t, err)
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
-
-// ---------------------------------------------------------------------------
-// Search normalization at the usecase boundary
-//
-// nil and whitespace-only search both mean "no filter"; a non-empty search is
-// trimmed. The normalized value must reach BOTH the count and the page query so
-// totalCount and the page agree under an active filter, mirroring ListMasterCards.
-// ---------------------------------------------------------------------------
 
 func TestListPublishedConnection_SearchNormalizedToNil(t *testing.T) {
 	t.Parallel()
@@ -457,24 +410,13 @@ func TestListAdminConnection_SearchTrimmed(t *testing.T) {
 	require.Equal(t, repo.findAdminCalls[0].Search, repo.countSearch)
 }
 
-// ---------------------------------------------------------------------------
-// Cursor-resolution scope (guards the published-vs-admin split through the
-// unified helper). Published cursors hydrate via FindPublishedByID (drafts are
-// rejected as cursor-not-found); admin cursors hydrate via FindByID (drafts are
-// valid). An inverted scope would swap these behaviors.
-// ---------------------------------------------------------------------------
-
 func TestListPublishedConnection_CursorRejectsDraftViaPublishedScope(t *testing.T) {
 	t.Parallel()
 	cur := cursor.Encode("draft-id")
 	repo := &mockMasterCatalogRepository{
-		// FindByID would resolve the draft (admin scope) — present to prove the
-		// published path does NOT use it.
 		findByIDFn: func(id string) (*domain.MasterCardgroup, error) {
 			return &domain.MasterCardgroup{ID: id, Name: domain.CardgroupName("Draft"), Status: domain.MasterStatusDraft}, nil
 		},
-		// FindPublishedByID rejects the draft, which is the path the published list
-		// must take.
 		findPublishedByIDFn: func(string) (*domain.MasterCardgroup, error) {
 			return nil, repository.ErrNotFound
 		},
@@ -500,12 +442,9 @@ func TestListAdminConnection_CursorAcceptsDraftViaFindByID(t *testing.T) {
 	repo := &mockMasterCatalogRepository{
 		findPageAnyStatusTotal: 1,
 		findPageAnyStatus:      []*repository.MasterCatalogItem{catalogItem("x", 1)},
-		// FindByID resolves the draft — the admin list includes DRAFT decks.
 		findByIDFn: func(id string) (*domain.MasterCardgroup, error) {
 			return &domain.MasterCardgroup{ID: id, Name: domain.CardgroupName("Draft"), Status: domain.MasterStatusDraft}, nil
 		},
-		// FindPublishedByID would reject the draft — present to prove the admin path
-		// does NOT use it (an inverted scope would surface as cursor-not-found).
 		findPublishedByIDFn: func(string) (*domain.MasterCardgroup, error) {
 			return nil, repository.ErrNotFound
 		},
@@ -524,12 +463,6 @@ func TestListAdminConnection_CursorAcceptsDraftViaFindByID(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Fixed ordering
-// ---------------------------------------------------------------------------
-
-// TestMasterCatalog_FixedOrdering_SortOrderAsc verifies both catalog
-// connections serve every page under the fixed (sort_order, ASC) ordering.
 func TestMasterCatalog_FixedOrdering_SortOrderAsc(t *testing.T) {
 	want := PageOrdering{OrderBy: "sort_order", Direction: "ASC"}
 	uc := NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
@@ -551,12 +484,6 @@ func TestMasterCatalog_FixedOrdering_SortOrderAsc(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// ImportMaster
-// ---------------------------------------------------------------------------
-
-// mockCopyMasterToUserUC stubs the masterDeckUsecaseFacade for ImportMaster,
-// SeedDefaultStarters, and MergeMaster tests.
 type mockCopyMasterToUserUC struct {
 	fn          func(ctx context.Context, masterID string, ownerID domain.UserID) (CopyMasterToUserResult, error)
 	seedResult  []*domain.Cardgroup
@@ -568,9 +495,7 @@ type mockCopyMasterToUserUC struct {
 }
 
 func (m *mockCopyMasterToUserUC) CopyMasterToUser(ctx context.Context, masterID string, ownerID domain.UserID) (CopyMasterToUserResult, error) {
-	// Mirror mockMasterCatalogRepository.FindPublishedByID: a nil fn (the placeholder
-	// passed on paths that never reach the copy) yields an attributed error rather
-	// than an unattributed nil-function panic if a future test wires it incorrectly.
+	// A missing mock function would otherwise cause a nil-function panic with no attribution.
 	if m.fn == nil {
 		return CopyMasterToUserResult{}, eris.New("mockCopyMasterToUserUC: fn not set")
 	}
@@ -596,8 +521,6 @@ func (m *mockCopyMasterToUserUC) PreviewMergeMasterIntoCardgroup(_ context.Conte
 }
 
 func TestImportMaster_UnknownOrDraft_ReturnsNotFoundOutcome(t *testing.T) {
-	// Default mock FindPublishedByID returns repository.ErrNotFound (covers both
-	// unknown id and draft — FindPublishedByID filters status='published').
 	repo := &mockMasterCatalogRepository{}
 	copyUC := &mockCopyMasterToUserUC{fn: func(context.Context, string, domain.UserID) (CopyMasterToUserResult, error) {
 		t.Fatal("copy must not run when the master is not published")
@@ -618,10 +541,7 @@ func TestImportMaster_UnknownOrDraft_ReturnsNotFoundOutcome(t *testing.T) {
 }
 
 func TestImportMaster_MasterUnpublishedMidFlight_ReturnsNotFoundOutcome(t *testing.T) {
-	// TOCTOU: the master is published when the FindPublishedByID gate runs, but the
-	// delegated copy's own published-scoped re-read surfaces repository.ErrNotFound
-	// (an unpublish landed in between). ImportMaster must collapse that into the same
-	// NotFound outcome as a pre-gate unknown/draft — not a silent import, not an error.
+	// An admin can unpublish the master between the catalog check and the copy.
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(id string) (*domain.MasterCardgroup, error) {
 			return &domain.MasterCardgroup{ID: id, Name: domain.CardgroupName("Deck"), Status: domain.MasterStatusPublished}, nil
@@ -713,8 +633,6 @@ func TestImportMaster_CopyError_Wrapped(t *testing.T) {
 	assertInternalChain(t, err, "usecase: master catalog: import: copy master to user")
 }
 
-// TestSeedDefaultStarters_DeletedOwner_ReturnsUnauthenticated verifies that
-// onboarding maps a deleted-owner failure from cardgroupRepo.CreateTx to ErrUnauthenticated.
 func TestSeedDefaultStarters_DeletedOwner_ReturnsUnauthenticated(t *testing.T) {
 	deck := &mockCopyMasterToUserUC{
 		seedErr: eris.Wrap(repository.ErrCardgroupOwnerNotFound, "usecase: master deck: seed for new user"),
@@ -727,9 +645,6 @@ func TestSeedDefaultStarters_DeletedOwner_ReturnsUnauthenticated(t *testing.T) {
 }
 
 func TestImportMaster_VerifyPublishedError_Wrapped(t *testing.T) {
-	// A non-ErrNotFound failure from FindPublishedByID (e.g. a DB outage) is an
-	// internal error, not the errors-as-data NotFound outcome. The copy primitive
-	// must not run when the published-check itself fails.
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(string) (*domain.MasterCardgroup, error) {
 			return nil, eris.New("db down")
@@ -746,9 +661,6 @@ func TestImportMaster_VerifyPublishedError_Wrapped(t *testing.T) {
 }
 
 func TestImportMaster_FindPublishedByID_ContextCancelled_PassesThrough(t *testing.T) {
-	// context.Canceled from the published-check must propagate unwrapped so its
-	// identity survives errors.Is at the resolver boundary (FromUsecaseError →
-	// CANCELLED). An eris.Wrap here would break the == identity contract.
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(string) (*domain.MasterCardgroup, error) {
 			return nil, context.Canceled
@@ -764,7 +676,6 @@ func TestImportMaster_FindPublishedByID_ContextCancelled_PassesThrough(t *testin
 }
 
 func TestImportMaster_CopyMasterToUser_ContextCancelled_PassesThrough(t *testing.T) {
-	// context.Canceled surfaced by the copy primitive must propagate unwrapped.
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(id string) (*domain.MasterCardgroup, error) {
 			return &domain.MasterCardgroup{ID: id, Name: domain.CardgroupName("Deck"), Status: domain.MasterStatusPublished}, nil
@@ -782,10 +693,6 @@ func TestImportMaster_CopyMasterToUser_ContextCancelled_PassesThrough(t *testing
 	}
 }
 
-// ---------------------------------------------------------------------------
-// FindPublishedMaster
-// ---------------------------------------------------------------------------
-
 func TestFindPublishedMaster_Unauthenticated(t *testing.T) {
 	uc := NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 
@@ -795,9 +702,7 @@ func TestFindPublishedMaster_Unauthenticated(t *testing.T) {
 	}
 }
 
-// A DRAFT or unknown deck surfaces from FindPublishedByID as ErrNotFound, which
-// FindPublishedMaster collapses to (nil, nil) so the resolver returns GraphQL
-// null — draft existence is never disclosed (non-disclosure gate).
+// Callers must not be able to distinguish a draft from a nonexistent deck.
 func TestFindPublishedMaster_DraftOrUnknown_ReturnsNil(t *testing.T) {
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(string) (*domain.MasterCardgroup, error) { return nil, repository.ErrNotFound },
@@ -822,7 +727,6 @@ func TestFindPublishedMaster_Success(t *testing.T) {
 			}
 			return want, nil
 		},
-		// Non-zero so a dropped CountCards hydration fails the assertion below.
 		countCardsRes: 7,
 	}
 	uc := NewMasterCatalogUsecase(nil, repo, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
@@ -839,8 +743,6 @@ func TestFindPublishedMaster_Success(t *testing.T) {
 	}
 }
 
-// A non-ErrNotFound failure from FindPublishedByID (e.g. a DB outage) is an
-// internal error wrapped into the eris chain, not the nil-data non-disclosure path.
 func TestFindPublishedMaster_InfraError_Wrapped(t *testing.T) {
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(string) (*domain.MasterCardgroup, error) { return nil, eris.New("db down") },
@@ -852,9 +754,6 @@ func TestFindPublishedMaster_InfraError_Wrapped(t *testing.T) {
 }
 
 func TestFindPublishedMaster_ContextCancelled_PassesThrough(t *testing.T) {
-	// context.Canceled from the published-check must propagate unwrapped so its
-	// identity survives errors.Is at the resolver boundary (FromUsecaseError →
-	// CANCELLED). An eris.Wrap here would break the == identity contract.
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(string) (*domain.MasterCardgroup, error) { return nil, context.Canceled },
 	}
@@ -867,8 +766,6 @@ func TestFindPublishedMaster_ContextCancelled_PassesThrough(t *testing.T) {
 	}
 }
 
-// A CountCards failure after the published gate passes is an infrastructure
-// error wrapped with the count-cards prefix, not the nil-data non-disclosure path.
 func TestFindPublishedMaster_CountCardsInfraError_Wrapped(t *testing.T) {
 	deck := &domain.MasterCardgroup{ID: "m1", Name: domain.CardgroupName("Deck"), Status: domain.MasterStatusPublished, Version: 1}
 	repo := &mockMasterCatalogRepository{
@@ -882,8 +779,6 @@ func TestFindPublishedMaster_CountCardsInfraError_Wrapped(t *testing.T) {
 }
 
 func TestFindPublishedMaster_CountCards_PropagatesCancelled(t *testing.T) {
-	// context.Canceled from CountCards must propagate unwrapped for the same
-	// identity contract as the published-check pass-through above.
 	deck := &domain.MasterCardgroup{ID: "m1", Name: domain.CardgroupName("Deck"), Status: domain.MasterStatusPublished, Version: 1}
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(string) (*domain.MasterCardgroup, error) { return deck, nil },
@@ -897,10 +792,6 @@ func TestFindPublishedMaster_CountCards_PropagatesCancelled(t *testing.T) {
 		t.Fatalf("expected unwrapped context.Canceled, got %v", err)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// SeedDefaultStarters
-// ---------------------------------------------------------------------------
 
 func TestSeedDefaultStarters_Unauthenticated_ReturnsErrUnauthenticated(t *testing.T) {
 	uc := NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
@@ -954,10 +845,6 @@ func TestSeedDefaultStarters_ContextCancelled_PassesThrough(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// MergeMaster
-// ---------------------------------------------------------------------------
-
 func TestMasterCatalogUsecase_MergeMaster_Success_PassesCounts(t *testing.T) {
 	t.Parallel()
 	cg := &domain.Cardgroup{
@@ -996,11 +883,6 @@ func TestMasterCatalogUsecase_MergeMaster_Success_PassesCounts(t *testing.T) {
 	}
 }
 
-// TestMasterCatalogUsecase_MergeMaster_WrappedValidationError_StillClassifies pins
-// that a ucerr.ValidationError returned by the delegate survives eris.Wrap and is
-// still classifiable via errors.As at the caller boundary. MergeMaster wraps the
-// delegate error unconditionally, so this property must hold for gqlerr.FromUsecaseError
-// to map it to BAD_USER_INPUT correctly.
 func TestMasterCatalogUsecase_MergeMaster_WrappedValidationError_StillClassifies(t *testing.T) {
 	t.Parallel()
 	repo := &mockMasterCatalogRepository{
@@ -1027,8 +909,6 @@ func TestMasterCatalogUsecase_MergeMaster_WrappedValidationError_StillClassifies
 }
 
 func TestMasterCatalogUsecase_MergeMaster_DelegateError_Wrapped(t *testing.T) {
-	// A non-ucerr infra error from the merge delegate is wrapped into the eris chain
-	// with the merge-step prefix, mirroring how ImportMaster wraps CopyMasterToUser.
 	t.Parallel()
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(id string) (*domain.MasterCardgroup, error) {
@@ -1043,11 +923,7 @@ func TestMasterCatalogUsecase_MergeMaster_DelegateError_Wrapped(t *testing.T) {
 }
 
 func TestMasterCatalogUsecase_MergeMaster_MasterUnpublishedMidFlight_ReturnsNotFoundOutcome(t *testing.T) {
-	// TOCTOU: the master is published at the FindPublishedByID gate, but the merge
-	// delegate's published-scoped re-read surfaces repository.ErrNotFound. MergeMaster
-	// must collapse that into MergeMasterOutcome{NotFound:true}, matching a pre-gate
-	// unknown/draft — not a silent merge, not an error. A ucerr.ValidationError from the
-	// destination ownership gate is unaffected (it is not repository.ErrNotFound).
+	// An admin can unpublish the master between the catalog check and the merge.
 	t.Parallel()
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(id string) (*domain.MasterCardgroup, error) {
@@ -1069,15 +945,6 @@ func TestMasterCatalogUsecase_MergeMaster_MasterUnpublishedMidFlight_ReturnsNotF
 	}
 }
 
-// TestMasterCatalogUsecase_MergeMaster_UnpublishCommitsAfterGate_NoCardsImported
-// wires the real master-deck usecase and sequences the unpublish exactly where
-// the race used to live: the catalog gate reads the master and finds it
-// published, the admin's unpublish commits the instant that read returns, and
-// only then does the merge transaction open. The merge's in-transaction probe
-// must see the unpublished deck, so the caller gets the non-disclosure not-found
-// outcome and not one card is written. Pre-existing coverage starts from an
-// already-unpublished deck; this one starts from a published gate, which is the
-// interleaving the pooled probe used to admit.
 func TestMasterCatalogUsecase_MergeMaster_UnpublishCommitsAfterGate_NoCardsImported(t *testing.T) {
 	t.Parallel()
 	const ownerID = "u1"
@@ -1088,8 +955,6 @@ func TestMasterCatalogUsecase_MergeMaster_UnpublishCommitsAfterGate_NoCardsImpor
 	userCard := &fakeUserCardRepo{}
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(id string) (*domain.MasterCardgroup, error) {
-			// The gate observes a published deck, and the unpublish commits the
-			// moment it returns — before the merge transaction body runs.
 			delete(deckCG.byID, id)
 			return &domain.MasterCardgroup{ID: id, Name: domain.CardgroupName("Master"), Status: domain.MasterStatusPublished}, nil
 		},
@@ -1097,8 +962,7 @@ func TestMasterCatalogUsecase_MergeMaster_UnpublishCommitsAfterGate_NoCardsImpor
 	deck := NewMasterDeckUsecase(
 		deckCG,
 		&fakeMasterCardRepo{byMaster: map[string][]*domain.MasterCard{
-			// The master cards outlive the unpublish, so only the published probe
-			// can stop the merge here.
+			// Master cards survive unpublishing, so only the publication check can prevent the merge.
 			masterID: {masterCard("mc-1", masterID, "alpha", "first", 0)},
 		}},
 		userCard,
@@ -1130,10 +994,7 @@ func TestMasterCatalogUsecase_MergeMaster_UnpublishCommitsAfterGate_NoCardsImpor
 	}
 }
 
-// TestMasterCatalogUsecase_PreviewMergeMaster_UnpublishCommitsAfterGate_ReturnsNotFoundOutcome
-// is the dry-run half of the parity decision: the same interleaving that makes
-// the merge report not-found must make the preview report not-found too, so a
-// learner is never shown a tally for a deck the confirm will refuse.
+// A learner should never see a preview tally for a deck the merge will refuse.
 func TestMasterCatalogUsecase_PreviewMergeMaster_UnpublishCommitsAfterGate_ReturnsNotFoundOutcome(t *testing.T) {
 	t.Parallel()
 	const ownerID = "u1"
@@ -1176,13 +1037,7 @@ func TestMasterCatalogUsecase_PreviewMergeMaster_UnpublishCommitsAfterGate_Retur
 	}
 }
 
-// TestMasterCatalogUsecase_MergeMaster_DestVanishedAfterCommit_NotNotFoundOutcome
-// wires the real master-deck usecase so the post-commit destination read-back is
-// exercised end to end. The merge commits, then the destination cardgroup is
-// deleted concurrently and FindByID yields repository.ErrNotFound. MergeMaster
-// must surface an internal-class error rather than MergeMasterOutcome{NotFound:true},
-// which would tell the learner the catalog deck does not exist and hide both the
-// committed merge and the deleted destination.
+// Reporting a missing master would hide both the committed merge and the concurrent destination deletion.
 func TestMasterCatalogUsecase_MergeMaster_DestVanishedAfterCommit_NotNotFoundOutcome(t *testing.T) {
 	t.Parallel()
 	const ownerID = "u1"
@@ -1203,7 +1058,7 @@ func TestMasterCatalogUsecase_MergeMaster_DestVanishedAfterCommit_NotNotFoundOut
 		&fakeUserCG{
 			byID:              map[string]*domain.Cardgroup{destID: mustCardgroup(t, destID, ownerID, "My Deck")},
 			findByIDErr:       repository.ErrNotFound,
-			findByIDErrOnCall: 2, // call 1 = ownership gate (succeeds), call 2 = post-commit read (destination deleted)
+			findByIDErrOnCall: 2,
 		},
 		&mockAdminRoleTxReader{},
 		stubTxRunner,
@@ -1218,17 +1073,9 @@ func TestMasterCatalogUsecase_MergeMaster_DestVanishedAfterCommit_NotNotFoundOut
 	assertInternalChain(t, err, "usecase: master catalog: merge: merge master into cardgroup")
 }
 
-// --- PreviewMergeMaster tests ------------------------------------------------
-
-// TestMasterCatalog_EmptySubCaller_RejectedAsUnauthenticated pins the requireCallerSub
-// gate on the import/merge paths. A NON-NIL *auth.AuthUser whose Sub is empty must be
-// rejected as unauthenticated rather than treated as an authenticated owner with id "".
-// The prior `caller == nil` guard let this case through (the pointer is non-nil), which
-// would have carried an empty ownership identity into the copy/merge delegates.
+// An empty subject would give the copy and merge operations an empty owner ID.
 func TestMasterCatalog_EmptySubCaller_RejectedAsUnauthenticated(t *testing.T) {
 	t.Parallel()
-	// A non-nil authenticated user carrying an empty Sub — the exact case
-	// requireCallerSub guards and the old nil-only check missed.
 	ctx := auth.ContextWithUser(context.Background(), &auth.AuthUser{Sub: ""})
 	uc := NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 
@@ -1253,8 +1100,6 @@ func TestMasterCatalog_EmptySubCaller_RejectedAsUnauthenticated(t *testing.T) {
 }
 
 func TestPreviewMergeMaster_HappyPathDelegatesToDeckUC(t *testing.T) {
-	// A published master: PreviewMergeMaster must delegate to the deck usecase and
-	// pass its Added/Updated tallies straight through.
 	t.Parallel()
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(id string) (*domain.MasterCardgroup, error) {
@@ -1278,16 +1123,7 @@ func TestPreviewMergeMaster_HappyPathDelegatesToDeckUC(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// v2 cursors — the catalog orders by the admin-mutable sort_order column, so
-// its cursors must carry the ordering-key value captured at serve time rather
-// than re-reading it off the current row.
-// ---------------------------------------------------------------------------
-
-// TestListPublishedConnection_V2Cursor_UsesEmbeddedOrderKey verifies the
-// repository receives the sort_order value the cursor captured, NOT the value
-// the row currently holds. The stub row deliberately reports a different
-// sort_order so a re-hydration regression would fail this assertion.
+// An admin can change sort_order between page requests.
 func TestListPublishedConnection_V2Cursor_UsesEmbeddedOrderKey(t *testing.T) {
 	t.Parallel()
 
@@ -1300,7 +1136,7 @@ func TestListPublishedConnection_V2Cursor_UsesEmbeddedOrderKey(t *testing.T) {
 	repo := &mockMasterCatalogRepository{
 		findPublishedByIDFn: func(id string) (*domain.MasterCardgroup, error) {
 			mcg := catalogItem(id, 0).Cardgroup
-			mcg.SortOrder = 999 // an admin re-ordered the deck since the page was served
+			mcg.SortOrder = 999
 			return mcg, nil
 		},
 	}
@@ -1328,10 +1164,7 @@ func TestListPublishedConnection_V2Cursor_UsesEmbeddedOrderKey(t *testing.T) {
 	}
 }
 
-// TestListPublishedConnection_V2Cursor_DraftScopeStillEnforced verifies the
-// published-scope gate is not bypassed by a v2 cursor. A v2 cursor can hydrate
-// its ordering column without the repository, but FindPublishedByID must still
-// run or a draft deck's existence leaks through the catalog.
+// Trusting the embedded order key alone would leak the existence of draft decks.
 func TestListPublishedConnection_V2Cursor_DraftScopeStillEnforced(t *testing.T) {
 	t.Parallel()
 
@@ -1358,9 +1191,6 @@ func TestListPublishedConnection_V2Cursor_DraftScopeStillEnforced(t *testing.T) 
 	assertValidationError(t, err, "after", "cursor not found")
 }
 
-// TestListPublishedConnection_CarriesOrderingAndOrderKeys verifies the output
-// carries the ordering metadata the resolver needs to emit a v2 cursor for
-// every edge, defaulting to the schema's (SORT_ORDER, ASC).
 func TestListPublishedConnection_CarriesOrderingAndOrderKeys(t *testing.T) {
 	t.Parallel()
 
@@ -1390,9 +1220,6 @@ func TestListPublishedConnection_CarriesOrderingAndOrderKeys(t *testing.T) {
 	}
 }
 
-// TestMasterCatalogOrderKeyCodec covers both halves of the ordering-key codec:
-// sort_order serializes to a key that decodes back into the cursor, and a
-// malformed key is errCursorKeyMalformed rather than an INTERNAL fault.
 func TestMasterCatalogOrderKeyCodec(t *testing.T) {
 	t.Parallel()
 

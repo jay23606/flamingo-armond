@@ -7,8 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// windowMembership evaluates lastReview against the review window's two last_review
-// guards and against the practice pool's inclusive lower bound.
 func windowMembership(w LearnWindow, lastReview time.Time) (reviewEligible, practice bool) {
 	reviewEligible = lastReview.Before(w.ReviewedBefore) && lastReview.Before(w.CreditReviewedBefore)
 	practice = !lastReview.Before(w.PracticeReviewedAfter())
