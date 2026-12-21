@@ -8,22 +8,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// domainSentinel names one package-level validation sentinel. identityMatched
-// marks the sentinels declared with plain errors.New, which errors.Is resolves by
-// pointer identity; the rest interpolate an exported bound and stay on
-// eris.Errorf, which errors.Is resolves by message equality.
+// Sentinels interpolating exported bounds use eris.Errorf, which matches errors by message.
 type domainSentinel struct {
 	name            string
 	err             error
 	identityMatched bool
 }
 
-// domainSentinels lists every package-level validation sentinel in this package.
-// The cross-match matrix runs over the whole list rather than the identity-matched
-// subset alone, because eris compares messages: a duplicated message on any pair
-// makes errors.Is answer true for the wrong sentinel, and the per-aggregate tables
-// are positive-only so the duplicate would make a new assertion pass instead of
-// making an existing one fail.
+// Eris matches duplicate messages across sentinels, and positive-only aggregate tests cannot detect those false matches.
 var domainSentinels = []domainSentinel{
 	{"ErrCardFrontRequired", ErrCardFrontRequired, true},
 	{"ErrCardFrontTooLong", ErrCardFrontTooLong, false},
@@ -66,12 +58,7 @@ func TestDomainSentinels_DoNotCrossMatch(t *testing.T) {
 	}
 }
 
-// TestDomainSentinels_MatchByIdentityNotMessage pins the declaration style itself.
-// The cross-match matrix above only fires once two sentinels share a message, so it
-// stays green if a single sentinel goes back to eris.New with its current unique text.
-// An eris root answers errors.Is for ANY error carrying the same message, so comparing
-// each sentinel against a freshly built twin of its own message discriminates the two
-// declarations directly: errors.New says no, eris.New says yes.
+// Cross-matching distinct sentinels cannot detect message-based matching when their messages are unique.
 func TestDomainSentinels_MatchByIdentityNotMessage(t *testing.T) {
 	t.Parallel()
 

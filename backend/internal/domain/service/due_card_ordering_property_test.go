@@ -17,7 +17,6 @@ import (
 func TestInterleave_Property_FollowsRatioRules(t *testing.T) {
 	t.Parallel()
 
-	// Every accepted ratio has a reduced denominator within this range.
 	var ratios []domain.NewCardRatio
 	for den := 2; den <= domain.NewCardRatioDenMax; den++ {
 		for num := 1; num < den; num++ {
@@ -30,8 +29,7 @@ func TestInterleave_Property_FollowsRatioRules(t *testing.T) {
 
 	policy := NewOrderingPolicy()
 	rapid.Check(t, func(t *rapid.T) {
-		// Draw counts independently. Unless one kind runs out first, the two
-		// trailing append loops are not exercised with any remaining cards.
+		// Independent counts exercise appending the remaining cards when one kind runs out.
 		newCount := rapid.IntRange(0, 60).Draw(t, "newCount")
 		reviewCount := rapid.IntRange(0, 60).Draw(t, "reviewCount")
 		cards := make([]domain.DueCard, 0, newCount+reviewCount)
@@ -68,8 +66,6 @@ func TestInterleave_Property_FollowsRatioRules(t *testing.T) {
 func checkInterleaveRatioRules(t *rapid.T, got, wantNew, wantReview []domain.DueCard, ratio domain.NewCardRatio) {
 	num, den := ratio.Numerator(), ratio.Denominator()
 
-	// Equal length and identical per-kind subsequences establish permutation
-	// and preservation of input order, including Card and Schedule identity.
 	require.Len(t, got, len(wantNew)+len(wantReview))
 	var gotNew, gotReview []domain.DueCard
 	for _, card := range got {
@@ -90,9 +86,6 @@ func checkInterleaveRatioRules(t *rapid.T, got, wantNew, wantReview []domain.Due
 	maxShare := big.NewRat(4, 5)
 	newSeen, reviewSeen := 0, 0
 	for i, card := range got {
-		// Once either kind is exhausted, the remaining cards must follow in
-		// order. The prefix cap and rounding rules apply only while both kinds
-		// remain available before serving the next card.
 		if newSeen == len(wantNew) {
 			require.True(t, slices.Equal(wantReview[reviewSeen:], got[i:]), "ratio %d/%d: trailing reviews", num, den)
 			break
@@ -111,8 +104,7 @@ func checkInterleaveRatioRules(t *rapid.T, got, wantNew, wantReview []domain.Due
 		actualShare := big.NewRat(int64(newSeen), int64(k))
 		require.LessOrEqual(t, actualShare.Cmp(maxShare), 0, "ratio %d/%d: prefix %d exceeds 80%% new", num, den, k)
 
-		// FloatString rounds exact rational values to the nearest integer,
-		// with positive half ties rounded up. The cap is rounded down.
+		// FloatString rounds exact rational values to the nearest integer with positive half ties rounded up.
 		prefixSize := big.NewRat(int64(k), 1)
 		ideal := new(big.Rat).Mul(prefixSize, share)
 		nearest, err := strconv.Atoi(ideal.FloatString(0))

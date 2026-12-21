@@ -7,9 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests pin the SQL strings emitted through the shared cursor builders,
-// including each aggregate's aliases and tie-break columns.
-
 func ptrTime(t time.Time) *time.Time { return &t }
 func ptrInt(i int) *int              { return &i }
 
@@ -68,7 +65,6 @@ func TestCursorWhere_Cardgroup(t *testing.T) {
 	ua := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	cur := &CardgroupCursor{ID: "gid", UpdatedAt: ptrTime(ua)}
 
-	// The tuple form is unaliased on the id tie-break.
 	clause, args, err := buildCursorWhere(cardgroupCursorSpec(cur), CardgroupPageOrder.Direction, cur.ID)
 	require.NoError(t, err)
 	require.Equal(t, "(updated_at < ? OR (updated_at = ? AND id < ?))", clause)

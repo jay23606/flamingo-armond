@@ -11,10 +11,7 @@ import (
 
 const DisplayNameMax = 50
 
-// Display name validation sentinels. The bound-free reasons use plain errors.New
-// so errors.Is matches by identity rather than by eris's message equality; the
-// bound-carrying reason stays on eris.Errorf so the exported DisplayNameMax and
-// the message cannot drift apart.
+// Bound-free sentinels use errors.New to avoid eris's message-based equality.
 var (
 	ErrDisplayNameRequired         = errors.New("user: display name is required")
 	ErrDisplayNameTooLong          = eris.Errorf("user: display name exceeds %d characters", DisplayNameMax)
@@ -22,8 +19,7 @@ var (
 	ErrDisplayNameReserved         = errors.New("user: display name is reserved")
 )
 
-// reservedDisplayNames stores names reserved to prevent impersonation of the
-// platform or staff as keys produced by reservedNameKey. Only exact keys match.
+// Reserve these names to prevent impersonation of the platform or staff.
 var reservedDisplayNames = func() map[string]struct{} {
 	entries := []string{
 		"admin",
@@ -47,8 +43,6 @@ var reservedDisplayNames = func() map[string]struct{} {
 	return m
 }()
 
-// DisplayName is the user-chosen profile display name, trimmed, 1..DisplayNameMax graphemes.
-// The zero value (DisplayName("")) is invalid; use ParseDisplayName to construct.
 type DisplayName string
 
 var displayNameRule = textRule{
@@ -58,9 +52,6 @@ var displayNameRule = textRule{
 	invalidCharacter: ErrDisplayNameInvalidCharacter,
 }
 
-// ParseDisplayName trims surrounding whitespace from s, counts grapheme clusters,
-// checks against the reserved-name blocklist, and returns a validated DisplayName
-// or a sentinel error.
 func ParseDisplayName(s string) (DisplayName, error) {
 	trimmed, err := displayNameRule.parse(s)
 	if err != nil {
@@ -72,9 +63,6 @@ func ParseDisplayName(s string) (DisplayName, error) {
 	return DisplayName(trimmed), nil
 }
 
-// reservedNameKey applies NFKC, removes non-whitespace invisible runes,
-// trims surrounding whitespace, then lowercases the result. This comparison
-// key does not change the stored display name.
 func reservedNameKey(s string) string {
 	key := strings.Map(func(r rune) rune {
 		if isInvisibleRune(r) && !unicode.Is(unicode.White_Space, r) {

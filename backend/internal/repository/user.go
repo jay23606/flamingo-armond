@@ -11,8 +11,7 @@ import (
 	"backend/internal/domain"
 )
 
-// gormUser is the row mapping for public.users. Package-private so
-// callers cannot bypass the domain conversion.
+// Keeping the row private prevents callers from bypassing domain conversion.
 type gormUser struct {
 	ID          string    `gorm:"column:id;primaryKey;type:uuid"`
 	DisplayName *string   `gorm:"column:display_name"`
@@ -25,30 +24,18 @@ type gormUser struct {
 
 func (gormUser) TableName() string { return "users" }
 
-// authUserLastSignIn is the projection for the auth.users last-sign-in read.
-// It is not a full auth.users mapping — only the columns LastSignInByUserIDs
-// needs.
 type authUserLastSignIn struct {
 	ID           string     `gorm:"column:id"`
 	LastSignInAt *time.Time `gorm:"column:last_sign_in_at"`
 }
 
-// ErrNotFound is returned when a lookup or update targets a row that does not
-// exist.
 var ErrNotFound = errors.New("repository: not found")
 
-// ErrConcurrentUpdate is returned when a versioned update targets an existing
-// row whose version no longer matches the caller's expected version.
 var ErrConcurrentUpdate = errors.New("repository: concurrent update")
 
-// ErrCursorNotFound is returned by paginated queries when the supplied cursor
-// references a user that no longer exists (e.g. deleted between page fetches).
-// Plain errors.New so callers can branch with errors.Is without going through
-// eris's chain walk.
+// A plain sentinel lets errors.Is skip the eris chain walk.
 var ErrCursorNotFound = errors.New("user pagination: cursor user not found")
 
-// UserUpdate carries patch fields. nil means "leave untouched"; a non-nil
-// pointer to "" is a request to clear the column.
 type UserUpdate struct {
 	DisplayName *string
 	Bio         *string
@@ -57,73 +44,28 @@ type UserUpdate struct {
 
 type UserRepository interface {
 	FindByID(ctx context.Context, id string) (*domain.User, error)
-	// Update applies the patch and bumps version so an admin holding a stale
-	// expectedVersion sees ErrConcurrentUpdate instead of overwriting the
-	// change. An empty patch reads without writing and leaves version unchanged.
+	// The version bump prevents stale admin edits from overwriting this change.
 	Update(ctx context.Context, id string, patch UserUpdate) (*domain.User, error)
-	// UpdateTxVersioned applies the patch inside the caller-provided
-	// transaction only when the row's current version matches expectedVersion.
-	// It always issues an UPDATE and bumps version, even for an empty patch.
-	// A missing row returns ErrNotFound; an existing row with a different
-	// version returns ErrConcurrentUpdate.
 	UpdateTxVersioned(ctx context.Context, tx Tx, id string, patch UserUpdate, expectedVersion int64) error
-	// ListPage returns a page of users ordered by created_at DESC with id ASC
-	// as a stable tiebreaker. The cursor is the user UUID. Paging is
-	// forward-only: at most `first` rows strictly after `after`.
-	//
-	// search is a substring match on display_name (case-insensitive ILIKE).
-	// Whitespace-only input is treated as nil. `%` and `_` literals in the
-	// search term are escaped so they match literally.
-	//
-	// Repository caps page size at PageCap so callers can use the
-	// usecase-level +1 fetch trick at the documented maximum.
+	// The page cap leaves room for one extra row even at the maximum page size.
 	ListPage(
 		ctx context.Context,
 		after *string,
 		first int,
 		search *string,
 	) ([]*domain.User, error)
-	// CountMatching counts all users matching the display name search.
 	CountMatching(ctx context.Context, search *string) (int64, error)
 
-	// DeleteAuthUserTx deletes the auth.users row identified by id inside the
-	// supplied transaction. The public.users row and every cascade-linked row
-	// (user_roles, cardgroups → cards → swipe_records / user_card_fsrs,
-	// user_preferences) are removed automatically by the existing ON DELETE
-	// CASCADE foreign keys — no application-level multi-step delete is needed.
-	// Returns ErrNotFound when no auth.users row matches id (RowsAffected == 0).
-	// The delete is transaction-scoped because callers must hold the admin-role
-	// advisory lock (AcquireAdminRoleLockTx) across the last-admin count and the
-	// delete; a delete issued on a pooled connection outside that transaction
-	// would commit after the lock released and reopen the race.
-	//
-	// The operation requires the connection role to have DELETE privilege on
-	// auth.users; the production DSN connects as the postgres role, which has it
-	// (the same statement is exercised by the repository integration tests). This
-	// is the single isolation point for auth-account deletion: swapping to the
-	// Supabase Admin REST API is a change to this method body alone.
+	// ON DELETE CASCADE makes separate deletes for dependent rows unnecessary.
+	// The admin-role lock must cover both the last-admin count and deletion to prevent a race.
+	// The connection role needs DELETE on auth.users.
 	DeleteAuthUserTx(ctx context.Context, tx Tx, id string) error
 
-	// AuthUserExists reports whether an auth.users row with the given id exists.
-	// It is the existence probe that lets a caller distinguish a deleted account
-	// from a public.users row the handle_new_user trigger has not written yet —
-	// both surface as ErrNotFound on a public.users read.
-	//
-	// Like DeleteAuthUserTx, this is an isolated auth.users access point; it
-	// requires the connection role to have SELECT on auth.users (the production
-	// postgres role has it).
+	// A missing public.users row can mean account deletion or a pending handle_new_user trigger.
+	// The connection role needs SELECT on auth.users.
 	AuthUserExists(ctx context.Context, id string) (bool, error)
 
-	// LastSignInByUserIDs reads auth.users.last_sign_in_at for the given user
-	// ids. Each known id maps to its *time.Time (nil when the column is NULL,
-	// i.e. the user has never signed in); ids without an auth.users row are
-	// omitted from the map. Empty ids returns an empty map (GORM turns
-	// "WHERE id IN ()" into an unfiltered full scan, so the call is
-	// short-circuited).
-	//
-	// Like DeleteAuthUserTx, this is an isolated auth.users access point; it
-	// requires the connection role to have SELECT on auth.users (the
-	// production postgres role has it).
+	// The connection role needs SELECT on auth.users.
 	LastSignInByUserIDs(ctx context.Context, ids []string) (map[string]*time.Time, error)
 }
 
@@ -135,7 +77,7 @@ func (r *userRepo) FindByID(ctx context.Context, id string) (*domain.User, error
 	var row gormUser
 	err := r.db.WithContext(ctx).Where("id = ?", id).Take(&row).Error
 	if err != nil {
-		// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.
+		// SQLSTATE 22P02 identifies an invalid ID only if no other client input can trigger it.
 		if errors.Is(err, gorm.ErrRecordNotFound) || pgInvalidTextRepresentation(err) {
 			return nil, ErrNotFound
 		}
@@ -147,7 +89,6 @@ func (r *userRepo) FindByID(ctx context.Context, id string) (*domain.User, error
 func (r *userRepo) Update(ctx context.Context, id string, patch UserUpdate) (*domain.User, error) {
 	updates := userUpdates(patch)
 	if len(updates) == 0 {
-		// No-op patch: return current value rather than touching DB.
 		return r.FindByID(ctx, id)
 	}
 	updates["version"] = gorm.Expr("version + 1")
@@ -156,7 +97,7 @@ func (r *userRepo) Update(ctx context.Context, id string, patch UserUpdate) (*do
 	if res.Error != nil {
 		return nil, eris.Wrap(res.Error, "repository: user: update")
 	}
-	// Re-fetch so callers see the trigger-refreshed updated_at and the bumped version.
+	// The database trigger refreshes updated_at.
 	return refetchAfterUpdate(res.RowsAffected, ErrNotFound,
 		func() (*domain.User, error) { return r.FindByID(ctx, id) }, "")
 }
@@ -170,7 +111,7 @@ func (r *userRepo) UpdateTxVersioned(ctx context.Context, tx Tx, id string, patc
 		Where("id = ? AND version = ?", id, expectedVersion).
 		Updates(updates)
 	if res.Error != nil {
-		// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.
+		// SQLSTATE 22P02 identifies an invalid ID only if no other client input can trigger it.
 		if pgInvalidTextRepresentation(res.Error) {
 			return ErrNotFound
 		}
@@ -191,16 +132,13 @@ func (r *userRepo) UpdateTxVersioned(ctx context.Context, tx Tx, id string, patc
 	return ErrConcurrentUpdate
 }
 
-// DeleteAuthUserTx deletes the auth.users row, cascading to public.users and all
-// child data via the schema's ON DELETE CASCADE foreign keys. See the interface
-// doc for the privilege, transaction-scoping, and isolation rationale.
 func (r *userRepo) DeleteAuthUserTx(ctx context.Context, tx Tx, id string) error {
 	if tx == nil {
 		return eris.New("repository: user: delete auth user tx is nil")
 	}
 	res := tx.conn().WithContext(ctx).Exec("DELETE FROM auth.users WHERE id = ?", id)
 	if res.Error != nil {
-		// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.
+		// SQLSTATE 22P02 identifies an invalid ID only if no other client input can trigger it.
 		if pgInvalidTextRepresentation(res.Error) {
 			return ErrNotFound
 		}
@@ -225,8 +163,7 @@ func (r *userRepo) AuthUserExists(ctx context.Context, id string) (bool, error) 
 }
 
 func (r *userRepo) LastSignInByUserIDs(ctx context.Context, ids []string) (map[string]*time.Time, error) {
-	// GORM turns "WHERE id IN ()" into an unfiltered full scan, so short-circuit
-	// empty input.
+	// An empty IN list can cause GORM to scan the entire table.
 	if len(ids) == 0 {
 		return map[string]*time.Time{}, nil
 	}
@@ -259,7 +196,6 @@ func userUpdates(patch UserUpdate) map[string]any {
 	return updates
 }
 
-// usersMatching shares the display name filter so totalCount matches the rows a caller can walk.
 func usersMatching(db *gorm.DB, search *string) *gorm.DB {
 	q := db.Model(&gormUser{})
 	if pattern, ok := searchLikePattern(search); ok {
@@ -276,9 +212,7 @@ func (r *userRepo) CountMatching(ctx context.Context, search *string) (int64, er
 	return total, nil
 }
 
-// ListPage implements the cursor-paginated user list. Order is fixed at
-// (created_at DESC, id ASC) so cursors stay deterministic even when multiple
-// users share a created_at.
+// The ID breaks timestamp ties so pagination stays deterministic.
 func (r *userRepo) ListPage(
 	ctx context.Context,
 	after *string,
@@ -296,15 +230,10 @@ func (r *userRepo) ListPage(
 	q := usersMatching(r.db.WithContext(ctx), search)
 	var cursorRow gormUser
 	if after != nil {
-		// Hydrate the cursor user's created_at so we can build the tuple
-		// comparison. A missing user means the cursor row was deleted between
-		// fetches — surface as ErrCursorNotFound so callers can map to a
-		// BAD_USER_INPUT-shaped error; a cursor (v1 or legacy bare id) whose id
-		// is not a uuid is the same not-found.
 		err := r.db.WithContext(ctx).Select("id", "created_at").
 			Where("id = ?", *after).Take(&cursorRow).Error
 		if err != nil {
-			// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.
+			// SQLSTATE 22P02 identifies an invalid ID only if no other client input can trigger it.
 			if errors.Is(err, gorm.ErrRecordNotFound) || pgInvalidTextRepresentation(err) {
 				return nil, ErrCursorNotFound
 			}
@@ -335,7 +264,6 @@ func (r *userRepo) ListPage(
 	return out, nil
 }
 
-// userCursorSpec describes the fixed (created_at DESC, id ASC) user order.
 func userCursorSpec(cursor gormUser) cursorSpec {
 	return cursorSpec{
 		orderCol: "created_at",
@@ -347,11 +275,6 @@ func userCursorSpec(cursor gormUser) cursorSpec {
 }
 
 func userToDomain(g gormUser) *domain.User {
-	// The gormUser DisplayName field is *string (DB column type); the domain
-	// DisplayName is a string newtype, so (*domain.DisplayName)(g.DisplayName)
-	// is a straight pointer cast across the same underlying type. Bio is the
-	// trinary VO; BioFromPtr maps a NULL column to Bio{} (Ptr() returns nil) and a
-	// text column to a set Bio whose Ptr() returns a defensive copy with the same string value.
 	return &domain.User{
 		ID:          domain.UserID(g.ID),
 		DisplayName: (*domain.DisplayName)(g.DisplayName),
