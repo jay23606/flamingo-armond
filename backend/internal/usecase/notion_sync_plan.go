@@ -11,23 +11,15 @@ type masterCardCandidate struct {
 	Card *domain.MasterCard
 }
 
-// masterRowSkip records one parsed row that domain.NewMasterCard rejected,
-// carrying both the caller-facing diagnostic and the log-facing detail.
-// The plan deliberately does not log: it stays pure, and the sync emits the
-// structured warns from these entries.
 type masterRowSkip struct {
 	Position   int
 	Reason     error
 	Diagnostic CardImportError
 }
 
-// notionSyncPlan is everything a Notion sync would persist, computed without a
-// repository, transaction runner, clock or logger. Keeping it a plain value —
-// rather than wiring these steps into the sync routine — is what turns "never
-// persist a plan that keeps nothing" into a checkable property of that value
-// (NothingValidToPersist) instead of an ad-hoc condition.
+// A plain value lets us check for an empty keep-set before persistence.
 type notionSyncPlan struct {
-	Rows         []ParsedRow // Last valid row per front, in document order.
+	Rows         []ParsedRow
 	ParseErrors  []CardImportError
 	Cards        []*domain.MasterCard
 	KeepFronts   map[string]struct{}
@@ -35,22 +27,13 @@ type notionSyncPlan struct {
 	SkippedPages int
 }
 
-// NothingValidToPersist reports whether all parsed rows failed domain
-// construction. Such a plan has an empty KeepFronts, so persisting
-// it would let the diff-prune wipe a published deck. A plan with no rows at all
-// deliberately does not qualify: the empty payload is caught earlier by the
-// grammar-skip short-circuit.
 func (p notionSyncPlan) NothingValidToPersist() bool {
 	return len(p.Cards) == 0 && len(p.DomainSkips) > 0
 }
 
-// PruneSafe reports whether the diff-prune may run. Both oversize pages and
-// pages that parse to zero cards count as skipped. A skipped page leaves the
-// keep-set incomplete, so deletion is deferred until the next fully-parsed sync.
 func (p notionSyncPlan) PruneSafe() bool { return p.SkippedPages == 0 }
 
-// computeSyncPlan validates all parsed rows before deduplication so an invalid
-// duplicate cannot displace a valid card. Winners retain their input positions.
+// Deduplicating before validation could let an invalid duplicate displace a valid card.
 func computeSyncPlan(
 	rows []ParsedRow,
 	parseErrs []CardImportError,
@@ -80,10 +63,6 @@ func computeSyncPlan(
 	}
 }
 
-// masterCardsFromParsedRows validates every row, including duplicates, and pairs
-// each valid row with a card positioned by its input index. A row the constructor
-// rejects is skipped rather than failing the whole sync; the returned skips
-// carry the caller diagnostic and the detail the warn is keyed on.
 func masterCardsFromParsedRows(
 	masterCardgroupID string, rows []ParsedRow, now time.Time,
 ) ([]masterCardCandidate, []masterRowSkip) {

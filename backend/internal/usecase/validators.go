@@ -11,11 +11,7 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// validateRelayArgs rejects an `after` cursor without a positive `first` as
-// BAD_USER_INPUT on "after". The repository trusts its inputs: an omitted first
-// would serve the cursor at a default page size the client never asked for, and
-// a first <= 0 would silently drop it. A request with neither argument is the
-// legitimate first page. Call it before any repository access.
+// Without a positive first, the repository would apply an unrequested page size or silently drop the cursor.
 func validateRelayArgs(first *int, after *string) error {
 	if after != nil && (first == nil || *first <= 0) {
 		return ucerr.NewValidationError("after", "after requires first")
@@ -23,18 +19,11 @@ func validateRelayArgs(first *int, after *string) error {
 	return nil
 }
 
-// invalidCharacterError reports a character that cannot be saved in the given field.
 func invalidCharacterError(field string) error {
 	return ucerr.NewValidationError(field, field+" contains a character that cannot be saved")
 }
 
-// translateTrinaryTextErr maps a domain trinary-text sentinel (Bio or Description)
-// into a usecase-layer typed error. It is the shared body of translateBioErr
-// and translateDescriptionErr. A nil error returns nil. A match on invalidCharacter
-// returns a field-scoped ValidationError for unsavable text. A match on tooLong
-// returns a field-scoped ValidationError whose message references max. Any other
-// error is wrapped with the caller-supplied prefix so the error_chain names the
-// calling field's module, per the shared-helper wrap convention.
+// The caller's prefix identifies the field's module in the error chain.
 func translateTrinaryTextErr(err error, field string, max int, tooLong, invalidCharacter error, wrap string) error {
 	if err == nil {
 		return nil
@@ -48,14 +37,10 @@ func translateTrinaryTextErr(err error, field string, max int, tooLong, invalidC
 	return eris.Wrap(err, wrap)
 }
 
-// translateBioErr maps domain Bio sentinels into usecase-layer typed errors.
-// Unexpected errors are wrapped with eris. Returns nil when err is nil.
 func translateBioErr(err error) error {
 	return translateTrinaryTextErr(err, "bio", domain.BioMax, domain.ErrBioTooLong, domain.ErrBioInvalidCharacter, "usecase: translate bio error")
 }
 
-// translateCardErr maps domain Card sentinels into usecase-layer typed errors.
-// Unexpected errors are wrapped with eris. Returns nil when err is nil.
 func translateCardErr(err error) error {
 	if err == nil {
 		return nil
@@ -78,17 +63,7 @@ func translateCardErr(err error) error {
 	}
 }
 
-// translateTextLengthViolation maps a *repository.TextLengthViolationError -- the
-// database-side backstop for a text-length CHECK (SQLSTATE 23514) or a front too
-// large for its unique index (SQLSTATE 54000) -- to a field-scoped BAD_USER_INPUT
-// validation error keyed on the guarded column ("front", "back", "name").
-//
-// It returns nil when err is not a text-length violation, so callers use it as a
-// pre-filter before their existing eris.Wrap. The domain layer enforces the
-// user-visible cap in grapheme clusters and the database bounds sit above it for
-// realistic input, so this path fires only for pathological input;
-// classifying it as BAD_USER_INPUT rather than INTERNAL means the learner sees a
-// length message instead of an unexplained failure.
+// Even text within the grapheme limit can exceed database limits, so learners need a length message.
 func translateTextLengthViolation(err error) error {
 	if v, ok := errors.AsType[*repository.TextLengthViolationError](err); ok {
 		return ucerr.NewValidationError(v.Field, fmt.Sprintf("%s is too long", v.Field))
@@ -96,13 +71,6 @@ func translateTextLengthViolation(err error) error {
 	return nil
 }
 
-// translateMasterCardgroupNotFound maps repository.ErrMasterCardgroupNotFound --
-// raised when a master-card write targets a deck that does not exist -- to a
-// field-scoped BAD_USER_INPUT validation error on "masterCardgroupId".
-//
-// It returns nil when err is not that sentinel, so callers use it as a pre-filter
-// ahead of their remaining transaction-error classifiers, mirroring
-// translateTextLengthViolation's shape.
 func translateMasterCardgroupNotFound(err error) error {
 	if errors.Is(err, repository.ErrMasterCardgroupNotFound) {
 		return ucerr.NewValidationError("masterCardgroupId", "master cardgroup not found")
@@ -110,14 +78,7 @@ func translateMasterCardgroupNotFound(err error) error {
 	return nil
 }
 
-// translateCardCardgroupNotFound maps repository.ErrCardCardgroupNotFound --
-// raised when a user-card write targets a cardgroup deleted between the
-// ownership gate and the insert -- to a field-scoped BAD_USER_INPUT validation
-// error on "cardgroupId", the exact wording of the authorization gate.
-//
-// It returns nil when err is not that sentinel, so callers use it as a
-// pre-filter ahead of their remaining classifiers, mirroring
-// translateMasterCardgroupNotFound's shape.
+// The cardgroup can be deleted between the ownership check and the insert.
 func translateCardCardgroupNotFound(err error) error {
 	if errors.Is(err, repository.ErrCardCardgroupNotFound) {
 		return ucerr.NewValidationError("cardgroupId", "cardgroup not found")
@@ -125,9 +86,6 @@ func translateCardCardgroupNotFound(err error) error {
 	return nil
 }
 
-// translateCardgroupNameErr maps domain sentinel errors from ParseCardgroupName
-// to usecase-layer typed errors. Unexpected domain errors are wrapped with eris.
-// Returns nil when err is nil.
 func translateCardgroupNameErr(err error) error {
 	if err == nil {
 		return nil
@@ -144,16 +102,10 @@ func translateCardgroupNameErr(err error) error {
 	}
 }
 
-// translateDescriptionErr maps domain Description sentinels into usecase-layer
-// typed errors. Unexpected errors are wrapped with eris. Returns nil when err
-// is nil.
 func translateDescriptionErr(err error) error {
 	return translateTrinaryTextErr(err, "description", domain.DescriptionMax, domain.ErrDescriptionTooLong, domain.ErrDescriptionInvalidCharacter, "usecase: translate description error")
 }
 
-// translateDisplayNameErr maps domain DisplayName sentinels into usecase-layer
-// typed errors. Unexpected errors are wrapped with eris. Returns nil when err
-// is nil.
 func translateDisplayNameErr(err error) error {
 	if err == nil {
 		return nil
@@ -172,8 +124,6 @@ func translateDisplayNameErr(err error) error {
 	}
 }
 
-// translateRoleNameErr maps domain RoleName sentinels into usecase-layer typed
-// errors. Unexpected errors are wrapped with eris. Returns nil when err is nil.
 func translateRoleNameErr(err error) error {
 	if err == nil {
 		return nil
@@ -190,19 +140,12 @@ func translateRoleNameErr(err error) error {
 	}
 }
 
-// InputValidationInfo carries an input-validation failure as a typed value
-// (not as an error). The resolver maps it to model.InputValidationError.
-// Lives at package usecase so all promoted outcome-returning methods can
-// share the carrier.
 type InputValidationInfo struct {
 	Field   string
 	Message string
 }
 
-// NewInputValidationInfo constructs an InputValidationInfo. Panics on an
-// empty field for the same reason as ucerr.NewValidationError: an empty
-// field produces extensions.field == "" on the wire, which the frontend
-// cannot render against any input.
+// The frontend cannot associate an empty field name with an input.
 func NewInputValidationInfo(field, message string) *InputValidationInfo {
 	if field == "" {
 		panic("usecase.NewInputValidationInfo: field must be non-empty")
@@ -210,12 +153,6 @@ func NewInputValidationInfo(field, message string) *InputValidationInfo {
 	return &InputValidationInfo{Field: field, Message: message}
 }
 
-// liftValidationErr bridges a validator that returns error into an outcome-
-// bearing call site. *ucerr.ValidationError values are unwrapped into an
-// InputValidationInfo carrier (first slot); any other error is passed through
-// unchanged (second slot). nil maps to (nil, nil). The shape lets call sites
-// in promoted methods uniformly route validation failures into outcome data
-// without having to re-classify each validator's return type.
 func liftValidationErr(err error) (*InputValidationInfo, error) {
 	if err == nil {
 		return nil, nil
@@ -226,17 +163,12 @@ func liftValidationErr(err error) (*InputValidationInfo, error) {
 	return nil, err
 }
 
-// SentinelMapping maps a repository error sentinel to an input-validation field/message pair.
 type SentinelMapping struct {
 	Sentinel error
 	Field    string
 	Message  string
 }
 
-// classifyRepoErr classifies a repository error sentinel set into either input-validation data
-// or a propagating error. The mappings list defines the sentinel-to-field/message mapping;
-// if no mapping matches, context-done errors pass through unchanged and other errors are
-// wrapped with the supplied prefix per error-wrapping conventions.
 func classifyRepoErr(err error, wrap string, mappings []SentinelMapping) (*InputValidationInfo, error) {
 	for _, m := range mappings {
 		if errors.Is(err, m.Sentinel) {

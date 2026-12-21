@@ -11,21 +11,14 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// UpdateNewCardRatioUsecase persists the authenticated caller's preferred
-// new-card ratio and returns the refreshed user row.
 type UpdateNewCardRatioUsecase interface {
 	Set(ctx context.Context, numerator, denominator int) (*domain.User, error)
 }
 
-// updateNewCardRatioPrefsRepo is the narrow consumer interface for the
-// user-preferences persistence step. Satisfied by
-// repository.UserPreferenceRepository.
 type updateNewCardRatioPrefsRepo interface {
 	UpsertNewCardRatio(ctx context.Context, userID string, num, den int) error
 }
 
-// updateNewCardRatioUsersRepo is the narrow consumer interface for the
-// post-write user refetch step. Satisfied by repository.UserRepository.
 type updateNewCardRatioUsersRepo interface {
 	FindByID(ctx context.Context, id string) (*domain.User, error)
 }
@@ -35,7 +28,6 @@ type updateNewCardRatioUsecase struct {
 	users updateNewCardRatioUsersRepo
 }
 
-// NewUpdateNewCardRatio accepts the repository operations needed for saving the new card ratio.
 func NewUpdateNewCardRatio(
 	prefs updateNewCardRatioPrefsRepo,
 	users updateNewCardRatioUsersRepo,
@@ -43,29 +35,8 @@ func NewUpdateNewCardRatio(
 	return &updateNewCardRatioUsecase{prefs: prefs, users: users}
 }
 
-// Set validates numerator/denominator, persists the reduced ratio as the
-// caller's new-card preference, and returns the refreshed user row.
-// Authorization and validation rules:
-//
-//   - Anonymous (no auth context) → UNAUTHENTICATED. The auth check runs before
-//     validation so an invalid ratio never reveals the bounds to an
-//     unauthenticated caller.
-//   - A ratio outside 1 <= numerator < denominator (after reduction), one whose
-//     reduced denominator does not divide domain.DefaultLearnSessionSize, or one
-//     whose new-card share exceeds 4/5 (80%) — the review floor — → a
-//     field-scoped ValidationError the resolver maps to BAD_USER_INPUT.
-//   - Authenticated caller with a valid ratio → updated preference + refreshed
-//     user row.
-//
-// The usecase owns domain.ParseNewCardRatio (previously the resolver's job) so
-// value-object validation and field attribution live in the application layer,
-// like every sibling mutation.
 func (u *updateNewCardRatioUsecase) Set(ctx context.Context, numerator, denominator int) (*domain.User, error) {
-	// Auth runs before validation so an invalid ratio never short-circuits the
-	// unauthenticated path (an anonymous caller gets UNAUTHENTICATED, never a
-	// hint that the ratio was malformed). setUserPreference re-checks auth, but
-	// this guard is what fixes the auth->validate ordering the shared core,
-	// which authenticates internally, cannot express on its own.
+	// Authenticate before validation to avoid revealing ratio bounds to anonymous callers.
 	if err := requireCallerSub(auth.UserFrom(ctx)); err != nil {
 		return nil, err
 	}
@@ -80,11 +51,7 @@ func (u *updateNewCardRatioUsecase) Set(ctx context.Context, numerator, denomina
 	}, u.users, "usecase: update new card ratio")
 }
 
-// translateNewCardRatioErr maps domain NewCardRatio sentinels into usecase-layer
-// typed errors: a bad share faults the numerator; a non-positive, over-cap, or
-// non-dividing reduced denominator faults the denominator. The wire message stays
-// generic so the internal bounds phrasing never leaks; unexpected errors are
-// eris-wrapped, and a nil error passes through.
+// Keep the message generic to avoid exposing internal bounds.
 func translateNewCardRatioErr(err error) error {
 	if err == nil {
 		return nil

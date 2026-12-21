@@ -9,8 +9,6 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// mockLearnModePrefRepo stubs updateLearnDisplayModePrefsRepo for
-// UpsertLearnDisplayMode calls.
 type mockLearnModePrefRepo struct {
 	err       error
 	called    int
@@ -25,8 +23,6 @@ func (m *mockLearnModePrefRepo) UpsertLearnDisplayMode(_ context.Context, userID
 	return m.err
 }
 
-// mockLearnModeUserRepo stubs updateLearnDisplayModeUsersRepo for the
-// post-write user refetch step.
 type mockLearnModeUserRepo struct {
 	user  *domain.User
 	err   error
@@ -84,9 +80,6 @@ func TestUpdateLearnDisplayMode_Success(t *testing.T) {
 	}
 }
 
-// TestUpdateLearnDisplayMode_PrefsWriteError verifies that a generic prefs repo
-// error is eris-wrapped (not the bare UNAUTHENTICATED sentinel) and that the
-// user refetch is skipped after a write failure.
 func TestUpdateLearnDisplayMode_PrefsWriteError(t *testing.T) {
 	t.Parallel()
 
@@ -107,9 +100,6 @@ func TestUpdateLearnDisplayMode_PrefsWriteError(t *testing.T) {
 	}
 }
 
-// TestUpdateLearnDisplayMode_PrefsWriteCancelled verifies that context.Canceled
-// from the prefs repo is returned as-is (identity preserved, not eris-wrapped
-// as INTERNAL).
 func TestUpdateLearnDisplayMode_PrefsWriteCancelled(t *testing.T) {
 	t.Parallel()
 
@@ -123,8 +113,6 @@ func TestUpdateLearnDisplayMode_PrefsWriteCancelled(t *testing.T) {
 	}
 }
 
-// TestUpdateLearnDisplayMode_RefetchError verifies that a generic error from
-// the user refetch step is eris-wrapped (not the bare UNAUTHENTICATED sentinel).
 func TestUpdateLearnDisplayMode_RefetchError(t *testing.T) {
 	t.Parallel()
 
@@ -142,8 +130,6 @@ func TestUpdateLearnDisplayMode_RefetchError(t *testing.T) {
 	}
 }
 
-// TestUpdateLearnDisplayMode_RefetchCancelled verifies that context.DeadlineExceeded
-// from the user refetch step is returned as-is (identity preserved).
 func TestUpdateLearnDisplayMode_RefetchCancelled(t *testing.T) {
 	t.Parallel()
 
