@@ -21,8 +21,6 @@ func TestWithUser_Roundtrip(t *testing.T) {
 }
 
 func TestUserFrom_WrongType_ReturnsNil(t *testing.T) {
-	// indirect verification that external packages cannot share the same key type:
-	// inserting with a string key does not surface via UserFrom
 	ctx := context.WithValue(context.Background(), "contextKey{}", &AuthUser{Sub: "x"})
 	if got := UserFrom(ctx); got != nil {
 		t.Fatalf("expected nil, got %+v", got)

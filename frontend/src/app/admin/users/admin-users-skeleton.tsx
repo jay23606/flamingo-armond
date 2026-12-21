@@ -1,11 +1,7 @@
 import { ListSkeleton } from "@/components/layout/list-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for the /admin/users listing route. Mirrors the resolved
- * page layout to prevent CLS while the server component runs auth checks and
- * while the Apollo initial query resolves.
- */
+// Matching the loaded layout prevents layout shifts during auth and the initial query.
 export function AdminUsersSkeleton() {
   return (
     <ListSkeleton

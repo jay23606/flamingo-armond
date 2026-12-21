@@ -1,13 +1,5 @@
 package repository_test
 
-// Integration tests for the published master-catalog read path
-// (FindPublishedPage, CountPublished and FindPublishedByID) use the shared
-// PostgreSQL instance provisioned by TestMain in user_test.go.
-//
-// Shared helpers reused from master_cardgroup_test.go:
-//   - newMasterCardgroupMinimal
-//   - filterMasterCardgroupsByIDs
-
 import (
 	"context"
 	"errors"
@@ -21,11 +13,6 @@ import (
 	"backend/internal/repository"
 )
 
-// insertPublishedMCG creates a published master cardgroup with the given name
-// and sort_order and returns it. The deck holds ZERO cards, so it is invisible
-// to the public catalog reads (FindPublishedPage / FindPublishedByID) and
-// visible only to the admin any-status list. Use insertCatalogVisibleMCG when
-// the fixture is meant to appear in the public catalog.
 func insertPublishedMCG(t *testing.T, ctx context.Context, name string, sortOrder int) *domain.MasterCardgroup {
 	t.Helper()
 	repo := repository.NewMasterCardgroupRepository(testDB.GORM)
@@ -36,11 +23,6 @@ func insertPublishedMCG(t *testing.T, ctx context.Context, name string, sortOrde
 	return m
 }
 
-// insertCatalogVisibleMCG creates a master cardgroup that satisfies the full
-// public-catalog visibility predicate: status = published AND at least one
-// master card. Published-but-card-less decks are deliberately excluded from the
-// catalog, so every fixture that expects to be listed, found by id, imported or
-// seeded must be created through this helper rather than insertPublishedMCG.
 func insertCatalogVisibleMCG(t *testing.T, ctx context.Context, name string, sortOrder int) *domain.MasterCardgroup {
 	t.Helper()
 	m := insertPublishedMCG(t, ctx, name, sortOrder)
@@ -48,7 +30,6 @@ func insertCatalogVisibleMCG(t *testing.T, ctx context.Context, name string, sor
 	return m
 }
 
-// insertDraftMCG creates a draft master cardgroup and returns it.
 func insertDraftMCG(t *testing.T, ctx context.Context, name string) *domain.MasterCardgroup {
 	t.Helper()
 	repo := repository.NewMasterCardgroupRepository(testDB.GORM)
@@ -58,8 +39,6 @@ func insertDraftMCG(t *testing.T, ctx context.Context, name string) *domain.Mast
 	return m
 }
 
-// insertMasterCards inserts n master cards into the given master cardgroup so
-// the cardCount aggregation has rows to count.
 func insertMasterCards(t *testing.T, ctx context.Context, masterCardgroupID string, n int) {
 	t.Helper()
 	cardRepo := repository.NewMasterCardRepository(testDB.GORM)
@@ -76,7 +55,6 @@ func insertMasterCards(t *testing.T, ctx context.Context, masterCardgroupID stri
 	}
 }
 
-// catalogIDs extracts the cardgroup IDs from a page of catalog items.
 func catalogIDs(items []*repository.MasterCatalogItem) []string {
 	out := make([]string, len(items))
 	for i, it := range items {
@@ -85,8 +63,7 @@ func catalogIDs(items []*repository.MasterCatalogItem) []string {
 	return out
 }
 
-// filterCatalogByIDs keeps only the catalog items whose cardgroup ID is in want,
-// preserving order. Isolates parallel-test cross-pollution from the shared DB.
+// Parallel tests share the database and can add unrelated rows.
 func filterCatalogByIDs(items []*repository.MasterCatalogItem, want []string) []*repository.MasterCatalogItem {
 	set := make(map[string]struct{}, len(want))
 	for _, id := range want {
@@ -154,10 +131,6 @@ func TestCatalogVisibility_SQLMatchesDomainRule(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Published-only filter: draft never leaks
-// ---------------------------------------------------------------------------
-
 func TestMasterCardgroupRepository_FindPublishedPage_DraftNeverLeaks(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -175,10 +148,6 @@ func TestMasterCardgroupRepository_FindPublishedPage_DraftNeverLeaks(t *testing.
 	require.Contains(t, ids, pub.ID, "published row must be returned")
 	require.NotContains(t, ids, draft.ID, "draft row must NOT be returned")
 }
-
-// ---------------------------------------------------------------------------
-// cardCount aggregation
-// ---------------------------------------------------------------------------
 
 func TestMasterCardgroupRepository_FindPublishedPage_CardCount(t *testing.T) {
 	t.Parallel()
@@ -202,18 +171,7 @@ func TestMasterCardgroupRepository_FindPublishedPage_CardCount(t *testing.T) {
 	require.Equal(t, int64(1), counts[oneCard.ID], "deck with 1 card reports cardCount=1")
 }
 
-// ---------------------------------------------------------------------------
-// Catalog visibility: published-but-card-less decks are excluded, and the page
-// and the total are excluded together
-// ---------------------------------------------------------------------------
-
-// TestMasterCardgroupRepository_FindPublishedPage_EmptyDeckExcludedFromPageAndTotal
-// pins the read-side catalog predicate: a published deck whose cards have all
-// been deleted is not something a learner can study, so it leaves the catalog
-// without any admin action. The total is asserted alongside the rows because
-// findCatalogPage builds the COUNT and the page as two independent queries over
-// the same logical base — filtering only one of them would strand the caller on
-// a "showing 1 of 2" page that can never reach 2.
+// The page and count use separate queries, so inconsistent filters can leave the last item unreachable.
 func TestMasterCardgroupRepository_FindPublishedPage_EmptyDeckExcludedFromPageAndTotal(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -223,8 +181,7 @@ func TestMasterCardgroupRepository_FindPublishedPage_EmptyDeckExcludedFromPageAn
 	withCards := insertCatalogVisibleMCG(t, ctx, "VisibleDeck "+base, 1)
 	empty := insertPublishedMCG(t, ctx, "EmptyDeck "+base, 2)
 
-	// The shared base UUID suffix isolates this test's two rows from the other
-	// tests running against the same database.
+	// The UUID isolates these rows from parallel tests in the shared database.
 	search := base
 	page, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, &search)
 	require.NoError(t, err)
@@ -238,8 +195,6 @@ func TestMasterCardgroupRepository_FindPublishedPage_EmptyDeckExcludedFromPageAn
 	require.Equal(t, int64(len(page)), total,
 		"page length and totalCount must agree for a single-page result")
 
-	// Restoring one card brings the deck back with no admin action: visibility is
-	// a read-side predicate, so there is no stale write-side state to repair.
 	insertMasterCards(t, ctx, empty.ID, 1)
 
 	page, err = repo.FindPublishedPage(ctx, nil, repository.PageCap, &search)
@@ -252,10 +207,6 @@ func TestMasterCardgroupRepository_FindPublishedPage_EmptyDeckExcludedFromPageAn
 		"totalCount recovers together with the page")
 }
 
-// ---------------------------------------------------------------------------
-// CountPublished: excludes drafts, applies the search filter
-// ---------------------------------------------------------------------------
-
 func TestMasterCardgroupRepository_FindPublishedPage_TotalExcludesDraft(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -265,7 +216,7 @@ func TestMasterCardgroupRepository_FindPublishedPage_TotalExcludesDraft(t *testi
 	insertCatalogVisibleMCG(t, ctx, "CountPub "+base, 1)
 	insertDraftMCG(t, ctx, "CountDraft "+base)
 
-	// A name search isolates this test's rows from the shared DB.
+	// The name search isolates these rows from other tests in the shared database.
 	search := "CountPub " + base
 	_, err := repo.FindPublishedPage(ctx, nil, repository.PageCap, &search)
 	require.NoError(t, err)
@@ -273,10 +224,6 @@ func TestMasterCardgroupRepository_FindPublishedPage_TotalExcludesDraft(t *testi
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total, "only the published row matching the search counts")
 }
-
-// ---------------------------------------------------------------------------
-// FindPublishedByID
-// ---------------------------------------------------------------------------
 
 func TestMasterCardgroupRepository_FindPublishedByID(t *testing.T) {
 	t.Parallel()
@@ -300,11 +247,6 @@ func TestMasterCardgroupRepository_FindPublishedByID(t *testing.T) {
 		"absent id must return ErrNotFound")
 }
 
-// TestMasterCardgroupRepository_FindPublishedByID_EmptyDeckNotFound covers the
-// detail / import / merge gate: FindPublishedByID is the single lookup every one
-// of those paths funnels through, so a published deck with zero cards must be
-// indistinguishable from an unknown id there. Restoring one card makes it
-// resolvable again with no admin action.
 func TestMasterCardgroupRepository_FindPublishedByID_EmptyDeckNotFound(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -323,11 +265,6 @@ func TestMasterCardgroupRepository_FindPublishedByID_EmptyDeckNotFound(t *testin
 	require.Equal(t, empty.ID, got.ID)
 }
 
-// TestMasterCardgroupRepository_FindPublishedByIDTx_MatchesPooledVisibility pins
-// that the transaction-scoped read applies the identical catalog-visibility
-// filter as the pooled one: published-with-cards resolves, draft and unknown
-// collapse to ErrNotFound. The two share one private helper precisely so this
-// cannot drift.
 func TestMasterCardgroupRepository_FindPublishedByIDTx_MatchesPooledVisibility(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -356,12 +293,7 @@ func TestMasterCardgroupRepository_FindPublishedByIDTx_MatchesPooledVisibility(t
 	require.True(t, errors.Is(err, repository.ErrNotFound), "absent id must return ErrNotFound")
 }
 
-// TestMasterCardgroupRepository_FindPublishedByIDTx_LocksRowForShare proves the
-// lock that closes the unpublish window: while the reading transaction is open,
-// a second transaction cannot take the exclusive lock UnpublishMaster needs,
-// while another catalog-visibility read
-// still proceeds because FOR SHARE is compatible with itself. Two concurrent
-// imports of the same deck therefore do not serialise against each other.
+// FOR SHARE prevents unpublishing during an import while allowing concurrent imports of the same deck.
 func TestMasterCardgroupRepository_FindPublishedByIDTx_LocksRowForShare(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -382,8 +314,7 @@ func TestMasterCardgroupRepository_FindPublishedByIDTx_LocksRowForShare(t *testi
 	err = tx2.Raw("SELECT id FROM master_cardgroups WHERE id = ? FOR UPDATE NOWAIT", pub.ID).Scan(&id).Error
 	require.Error(t, err, "an unpublish (FOR UPDATE) must not acquire the row while the read transaction holds FOR SHARE")
 
-	// NOWAIT on the compatibility probe too: a regression to FOR UPDATE would
-	// otherwise hang this test instead of failing it.
+	// Without NOWAIT, a regression to FOR UPDATE would hang the test.
 	tx3 := testDB.GORM.WithContext(ctx).Begin()
 	require.NoError(t, tx3.Error)
 	defer tx3.Rollback()
@@ -391,39 +322,26 @@ func TestMasterCardgroupRepository_FindPublishedByIDTx_LocksRowForShare(t *testi
 	require.NoError(t, err, "two concurrent catalog-visibility reads share the lock and do not serialise")
 }
 
-// ---------------------------------------------------------------------------
-// Forward pagination round-trip
-// ---------------------------------------------------------------------------
-
 func TestMasterCardgroupRepository_FindPublishedPage_Forward(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := repository.NewMasterCardgroupRepository(testDB.GORM)
 
 	base := uuid.NewString()
-	// Three published decks with distinct sort_order so the (sort_order, id)
-	// ordering is total and deterministic.
 	m1 := insertCatalogVisibleMCG(t, ctx, "Page1 "+base, 1)
 	m2 := insertCatalogVisibleMCG(t, ctx, "Page2 "+base, 2)
 	m3 := insertCatalogVisibleMCG(t, ctx, "Page3 "+base, 3)
 	ourIDs := []string{m1.ID, m2.ID, m3.ID}
 
-	// A name search on the shared base UUID isolates this test's three rows from
-	// the shared parallel DB — every name ends with " "+base. Without it, a
-	// no-cursor first=N query returns the globally-lowest sort_order rows, which
-	// other parallel tests' published rows can occupy (the same isolation pattern
-	// used by the CountPublished test above).
+	// Without the UUID filter, rows from parallel tests could fill the first page.
 	search := base
 
-	// Forward page 1: first=2, no cursor. The two lowest sort_order rows of the
-	// isolated set come back in order: [m1, m2].
 	fwd1, err := repo.FindPublishedPage(ctx, nil, 2, &search)
 	require.NoError(t, err)
 	ours1 := filterCatalogByIDs(fwd1, ourIDs)
 	require.Equal(t, []string{m1.ID, m2.ID}, catalogIDs(ours1),
 		"forward first=2 yields the two lowest sort_order rows [m1, m2]")
 
-	// Forward from m1: cursor after m1 → [m2, m3].
 	afterM1 := &repository.MasterCatalogCursor{ID: m1.ID, SortOrder: &m1.SortOrder}
 	fwd2, err := repo.FindPublishedPage(ctx, afterM1, repository.PageCap, &search)
 	require.NoError(t, err)
@@ -432,27 +350,17 @@ func TestMasterCardgroupRepository_FindPublishedPage_Forward(t *testing.T) {
 		"forward after m1 yields [m2, m3] in sort order")
 }
 
-// ---------------------------------------------------------------------------
-// Cursor missing the sort_order ordering column is a caller bug
-// ---------------------------------------------------------------------------
-
 func TestMasterCardgroupRepository_FindPublishedPage_MissingCursorColumn(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := repository.NewMasterCardgroupRepository(testDB.GORM)
 
-	// The cursor carries only ID (SortOrder unset). A silent zero-value fallback
-	// would emit a wrong-but-valid predicate and skip rows; the repository must
-	// surface this caller bug as an error instead.
-	badCursor := &repository.MasterCatalogCursor{ID: uuid.NewString()} // SortOrder == nil
+	// Defaulting a missing sort order to zero could silently skip rows.
+	badCursor := &repository.MasterCatalogCursor{ID: uuid.NewString()}
 	_, err := repo.FindPublishedPage(ctx, badCursor, 10, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "cursor missing sort_order column")
 }
-
-// ---------------------------------------------------------------------------
-// Search escapes ILIKE metacharacters so a literal '%' matches literally
-// ---------------------------------------------------------------------------
 
 func TestMasterCardgroupRepository_SearchEscapesLikeMetacharacters(t *testing.T) {
 	t.Parallel()
@@ -460,10 +368,6 @@ func TestMasterCardgroupRepository_SearchEscapesLikeMetacharacters(t *testing.T)
 	repo := repository.NewMasterCardgroupRepository(testDB.GORM)
 
 	base := uuid.NewString()
-	// Deck A's name contains a literal '%' immediately before base; deck B has a
-	// plain letter there instead. A search term carrying the literal '%' must
-	// match only A. If '%' were treated as an ILIKE wildcard, the term would also
-	// match B (… "50" <anything> base …), so the count would be 2.
 	a := insertCatalogVisibleMCG(t, ctx, "pct50%"+base, 1)
 	b := insertCatalogVisibleMCG(t, ctx, "pct50x"+base, 2)
 

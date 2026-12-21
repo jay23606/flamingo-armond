@@ -12,39 +12,26 @@ import (
 	"backend/internal/repository"
 )
 
-// ---------------------------------------------------------------------------
-// Test doubles
-// ---------------------------------------------------------------------------
-
-// mockAdminRoleRepoForCRUD implements the narrow adminRoleRepoForCRUD surface.
-// Each method records the args it was called with, plus a per-method return
-// slot the tests pre-load. Counters let assertions confirm the usecase did
-// (or did not) reach the repository.
 type mockAdminRoleRepoForCRUD struct {
-	// FindByID
 	findResult *domain.Role
 	findErr    error
 	findCalls  int
 	lastFindID string
 
-	// Create
 	createErr      error
 	createCalls    int
 	lastCreateRole *domain.Role
 
-	// Update
 	updateResult   *domain.Role
 	updateErr      error
 	updateCalls    int
 	lastUpdateID   string
 	lastUpdateName domain.RoleName
 
-	// Delete
 	deleteErr    error
 	deleteCalls  int
 	lastDeleteID string
 
-	// ListAll
 	listResult []*domain.Role
 	listErr    error
 	listCalls  int
@@ -92,13 +79,6 @@ func (m *mockAdminRoleRepoForCRUD) ListAll(_ context.Context) ([]*domain.Role, e
 	return m.listResult, nil
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-// buildAdminRoleUC wires a usecase with the supplied stubs. nil arguments are
-// replaced with empty defaults so individual tests need only specify what
-// they exercise.
 func buildAdminRoleUC(
 	roles *mockAdminRoleRepoForCRUD,
 	authChk AdminChecker,
@@ -112,13 +92,6 @@ func buildAdminRoleUC(
 	return NewAdminRole(roles, NewAdminGate(authChk)), roles
 }
 
-// ---------------------------------------------------------------------------
-// FORBIDDEN gate: every method rejects non-admins
-// ---------------------------------------------------------------------------
-
-// TestAdminRole_NonAdminForbidden exercises the auth gate on every entry
-// point. A non-admin caller must receive FORBIDDEN before any repository
-// call is made.
 func TestAdminRole_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
 
@@ -165,7 +138,7 @@ func TestAdminRole_NonAdminForbidden(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			authChk := &adminAuthChecker{admins: map[string]bool{}} // u1 is not admin
+			authChk := &adminAuthChecker{admins: map[string]bool{}}
 			roles := &mockAdminRoleRepoForCRUD{}
 			uc, _ := buildAdminRoleUC(roles, authChk)
 
@@ -183,13 +156,6 @@ func TestAdminRole_NonAdminForbidden(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// UNAUTHENTICATED gate: anonymous callers
-// ---------------------------------------------------------------------------
-
-// TestAdminRole_Unauthenticated covers the no-AuthUser-in-context branch on
-// every entry point. Anonymous callers receive UNAUTHENTICATED and the
-// IsAdmin checker is never consulted.
 func TestAdminRole_Unauthenticated(t *testing.T) {
 	t.Parallel()
 
@@ -249,13 +215,6 @@ func TestAdminRole_Unauthenticated(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Create
-// ---------------------------------------------------------------------------
-
-// TestAdminRole_Create_Success normalises mixed-case input to lowercase and
-// passes the canonical form to the repository. The outcome carries the new
-// role in Role; Validation is nil on the happy path.
 func TestAdminRole_Create_Success(t *testing.T) {
 	t.Parallel()
 
@@ -286,8 +245,6 @@ func TestAdminRole_Create_PassesDomainMintedID(t *testing.T) {
 	require.Same(t, roles.lastCreateRole, outcome.Role)
 }
 
-// TestAdminRole_Create_Validation_DuplicateName maps ErrRoleDuplicate from
-// the repo to outcome.Validation keyed on "name" (errors-as-data).
 func TestAdminRole_Create_Validation_DuplicateName(t *testing.T) {
 	t.Parallel()
 
@@ -305,8 +262,6 @@ func TestAdminRole_Create_Validation_DuplicateName(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Create_Validation_EmptyName rejects whitespace-only input via
-// outcome.Validation before the repository is reached.
 func TestAdminRole_Create_Validation_EmptyName(t *testing.T) {
 	t.Parallel()
 
@@ -333,9 +288,6 @@ func TestAdminRole_Create_Validation_EmptyName(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Create_Validation_TooLong rejects 51-character input via
-// outcome.Validation before the repo is reached. The post-normalisation
-// grapheme-cluster count is what bounds.
 func TestAdminRole_Create_Validation_TooLong(t *testing.T) {
 	t.Parallel()
 
@@ -357,18 +309,14 @@ func TestAdminRole_Create_Validation_TooLong(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Create_Validation_InvalidChars rejects names whose
-// post-normalisation form contains characters outside [a-z0-9_-]. Uppercase
-// is folded by the normaliser (so "FOO" → "foo" passes), but a punctuation
-// character that survives normalisation triggers the regex check.
 func TestAdminRole_Create_Validation_InvalidChars(t *testing.T) {
 	t.Parallel()
 
 	cases := []string{
-		"foo bar", // whitespace inside the name
-		"FOO!",    // exclamation survives lower-case
-		"rôle",    // non-ASCII (U+00F4 LATIN SMALL LETTER O WITH CIRCUMFLEX) outside the allowed set
-		"foo.bar", // period
+		"foo bar",
+		"FOO!",
+		"rôle",
+		"foo.bar",
 	}
 	for _, in := range cases {
 		t.Run("input="+in, func(t *testing.T) {
@@ -392,9 +340,6 @@ func TestAdminRole_Create_Validation_InvalidChars(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Create_ContextCanceled propagates context cancellation from
-// the repository as CANCELLED on the error return rather than INTERNAL. The
-// outcome remains zero-valued because no variant is set.
 func TestAdminRole_Create_ContextCanceled(t *testing.T) {
 	t.Parallel()
 
@@ -409,13 +354,7 @@ func TestAdminRole_Create_ContextCanceled(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Create_InfraError verifies that a non-sentinel error from
-// roles.Create (anything other than ErrRoleDuplicate, context.Canceled, or
-// context.DeadlineExceeded) surfaces via the error return and carries the
-// "usecase: admin role create" wrap prefix. The outcome must be zero-value
-// (no Role, no Validation) so a future refactor that drops the eris.Wrap
-// cannot silently change the resolver classification from INTERNAL to a
-// no-extensions passthrough.
+// Without eris.Wrap, the resolver can pass the error through without INTERNAL classification.
 func TestAdminRole_Create_InfraError(t *testing.T) {
 	t.Parallel()
 
@@ -430,10 +369,6 @@ func TestAdminRole_Create_InfraError(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Create_NormalizesBeforeUniqueCheck exercises the normalisation
-// (lowercase + trim) step so that mixed-case input reaches the repository in
-// canonical form. The unique-check constraint then applies to the normalised
-// name, not the original user input.
 func TestAdminRole_Create_NormalizesBeforeUniqueCheck(t *testing.T) {
 	t.Parallel()
 
@@ -484,11 +419,6 @@ func TestAdminRole_Create_NormalizesBeforeUniqueCheck(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Create_Validation_DuplicateMatchesAfterNormalization ensures
-// that when a user supplies a mixed-case name (e.g. "Admin") and a normalised
-// form already exists in the system (e.g. a system role "admin"), the
-// duplicate check catches the collision and surfaces via outcome.Validation
-// keyed on "name".
 func TestAdminRole_Create_Validation_DuplicateMatchesAfterNormalization(t *testing.T) {
 	t.Parallel()
 
@@ -513,13 +443,6 @@ func TestAdminRole_Create_Validation_DuplicateMatchesAfterNormalization(t *testi
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Update
-// ---------------------------------------------------------------------------
-
-// TestAdminRole_Update_Success looks the role up, confirms it is not the
-// system admin role, and pushes the normalised new name to the repo. The
-// happy-path outcome carries the renamed Role without validation or system-role errors.
 func TestAdminRole_Update_Success(t *testing.T) {
 	t.Parallel()
 
@@ -550,13 +473,6 @@ func TestAdminRole_Update_Success(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Update_RenameSystemRoleConflict enforces the system-role
-// guard for every name in the protected set. Renaming any of them must
-// return UpdateRoleOutcome{SystemRoleConflict: ...} with a nil error (the
-// refusal is surfaced as data, not as an error), and the repo Update must
-// not be called. A negative case (a non-system role with a similar-looking
-// name) is included so a future widening of the guard cannot silently route
-// a custom role through the system branch.
 func TestAdminRole_Update_RenameSystemRoleConflict(t *testing.T) {
 	t.Parallel()
 
@@ -567,8 +483,6 @@ func TestAdminRole_Update_RenameSystemRoleConflict(t *testing.T) {
 	}{
 		{name: "admin", roleName: "admin", wantSystem: true},
 		{name: "general", roleName: "general", wantSystem: true},
-		// Negative: a non-system role with a confusable prefix must NOT be
-		// rejected by the system-role guard. It still hits the repo Update.
 		{name: "non-system 'general-2'", roleName: "general-2", wantSystem: false},
 	}
 
@@ -621,8 +535,6 @@ func TestAdminRole_Update_RenameSystemRoleConflict(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Update_NotFound maps ErrRoleNotFound from the FindByID lookup
-// to validation data keyed on "id".
 func TestAdminRole_Update_NotFound(t *testing.T) {
 	t.Parallel()
 
@@ -645,8 +557,6 @@ func TestAdminRole_Update_NotFound(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Update_DuplicateOnRepo maps ErrRoleDuplicate from the repo
-// Update call to validation data keyed on "name".
 func TestAdminRole_Update_DuplicateOnRepo(t *testing.T) {
 	t.Parallel()
 
@@ -669,9 +579,6 @@ func TestAdminRole_Update_DuplicateOnRepo(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Update_EmptyName rejects whitespace-only input before the
-// FindByID lookup is issued. Validation runs first so the repo is never
-// reached on a bad name.
 func TestAdminRole_Update_EmptyName(t *testing.T) {
 	t.Parallel()
 
@@ -695,8 +602,6 @@ func TestAdminRole_Update_EmptyName(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Update_Validation_TooLong rejects a 51-character name before
-// FindByID is reached. The outcome carries validation data keyed on "name".
 func TestAdminRole_Update_Validation_TooLong(t *testing.T) {
 	t.Parallel()
 
@@ -721,9 +626,6 @@ func TestAdminRole_Update_Validation_TooLong(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Update_Validation_InvalidChars rejects names whose
-// post-normalisation form contains characters outside [a-z0-9_-]. The outcome
-// carries validation data keyed on "name".
 func TestAdminRole_Update_Validation_InvalidChars(t *testing.T) {
 	t.Parallel()
 
@@ -747,10 +649,7 @@ func TestAdminRole_Update_Validation_InvalidChars(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Update_TOCTOUNotFound covers the race where FindByID succeeds
-// (role existed at lookup time) but the subsequent Update returns
-// ErrRoleNotFound because another admin deleted the row in between. This must
-// surface as validation data keyed on "id".
+// Another admin can delete the role between FindByID and Update.
 func TestAdminRole_Update_TOCTOUNotFound(t *testing.T) {
 	t.Parallel()
 
@@ -773,12 +672,6 @@ func TestAdminRole_Update_TOCTOUNotFound(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Delete
-// ---------------------------------------------------------------------------
-
-// TestAdminRole_Delete_Success looks the role up, confirms it is not the
-// system admin role, and asks the repo to delete it.
 func TestAdminRole_Delete_Success(t *testing.T) {
 	t.Parallel()
 
@@ -799,10 +692,6 @@ func TestAdminRole_Delete_Success(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Delete_SystemRoleForbidden enforces the system-role guard
-// for every name in the protected set on Delete. Deleting any of them must
-// be rejected with FORBIDDEN. A negative case (a non-system role with a
-// confusable prefix) verifies the guard does not over-match.
 func TestAdminRole_Delete_SystemRoleForbidden(t *testing.T) {
 	t.Parallel()
 
@@ -813,8 +702,6 @@ func TestAdminRole_Delete_SystemRoleForbidden(t *testing.T) {
 	}{
 		{name: "admin", roleName: "admin", want: "FORBIDDEN"},
 		{name: "general", roleName: "general", want: "FORBIDDEN"},
-		// Negative: a non-system role with a confusable prefix must NOT be
-		// rejected by the guard. It hits the repo Delete instead.
 		{name: "non-system 'admin-2'", roleName: "admin-2", want: ""},
 	}
 
@@ -847,8 +734,6 @@ func TestAdminRole_Delete_SystemRoleForbidden(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Delete_NotFound maps ErrRoleNotFound from the FindByID lookup
-// to BAD_USER_INPUT keyed on "id".
 func TestAdminRole_Delete_NotFound(t *testing.T) {
 	t.Parallel()
 
@@ -863,10 +748,7 @@ func TestAdminRole_Delete_NotFound(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Delete_TOCTOUNotFound covers the race where FindByID succeeds
-// (role existed at lookup time) but the subsequent Delete returns
-// ErrRoleNotFound because another admin deleted the row in between. This must
-// surface as BAD_USER_INPUT(field=id), not INTERNAL.
+// Another admin can delete the role between FindByID and Delete.
 func TestAdminRole_Delete_TOCTOUNotFound(t *testing.T) {
 	t.Parallel()
 
@@ -881,9 +763,6 @@ func TestAdminRole_Delete_TOCTOUNotFound(t *testing.T) {
 	assertValidationError(t, err, "id", "")
 }
 
-// TestAdminRole_Delete_RepoInternalError surfaces a generic repository error
-// (anything other than the classified sentinels) as INTERNAL with the eris
-// chain attached.
 func TestAdminRole_Delete_RepoInternalError(t *testing.T) {
 	t.Parallel()
 
@@ -898,17 +777,11 @@ func TestAdminRole_Delete_RepoInternalError(t *testing.T) {
 	assertInternalChain(t, err, "usecase: admin role delete")
 }
 
-// Test 3: Update default-branch chain assertion.
-// TestAdminRole_Update_RepoInternalError surfaces a generic repository error
-// from the roles.Update call (anything other than the classified sentinels) as
-// INTERNAL with the eris chain attached. The pattern mirrors
-// TestAdminRole_Delete_RepoInternalError: adminGate.Require OK, domain.ParseRoleName OK,
-// FindByID returns a non-system role, roles.Update returns a non-sentinel error.
 func TestAdminRole_Update_RepoInternalError(t *testing.T) {
 	t.Parallel()
 
 	roles := &mockAdminRoleRepoForCRUD{
-		findResult: &domain.Role{ID: "r-1", Name: "moderator"}, // non-system role
+		findResult: &domain.Role{ID: "r-1", Name: "moderator"},
 		updateErr:  errors.New("boom: db blew up"),
 	}
 	authChk := &adminAuthChecker{admins: map[string]bool{"admin-1": true}}
@@ -916,20 +789,12 @@ func TestAdminRole_Update_RepoInternalError(t *testing.T) {
 
 	outcome, err := uc.Update(authedCtx("admin-1"), "r-1", "reviewer")
 
-	// The outcome struct must be zero-value (no variant set).
 	if outcome.Role != nil || outcome.Validation != nil || outcome.SystemRoleConflict != nil {
 		t.Fatalf("expected zero-value outcome, got %+v", outcome)
 	}
-	// The error must be non-nil and carry the "usecase: admin role update" wrap.
 	assertInternalChain(t, err, "usecase: admin role update")
 }
 
-// ---------------------------------------------------------------------------
-// Get
-// ---------------------------------------------------------------------------
-
-// TestAdminRole_Get_NotFoundReturnsNilNil maps ErrRoleNotFound to (nil, nil)
-// so the resolver renders Query.role(id) as null without erroring.
 func TestAdminRole_Get_NotFoundReturnsNilNil(t *testing.T) {
 	t.Parallel()
 
@@ -946,7 +811,6 @@ func TestAdminRole_Get_NotFoundReturnsNilNil(t *testing.T) {
 	}
 }
 
-// TestAdminRole_Get_Found returns the role when the repo finds it.
 func TestAdminRole_Get_Found(t *testing.T) {
 	t.Parallel()
 
@@ -964,13 +828,6 @@ func TestAdminRole_Get_Found(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// List
-// ---------------------------------------------------------------------------
-
-// TestAdminRole_List_Empty returns an empty (non-nil) slice when the repo has
-// no rows. The repo contract says ListAll returns an empty slice; the usecase
-// passes it through unchanged.
 func TestAdminRole_List_Empty(t *testing.T) {
 	t.Parallel()
 
@@ -990,8 +847,6 @@ func TestAdminRole_List_Empty(t *testing.T) {
 	}
 }
 
-// TestAdminRole_List_Multiple passes the repo's ordered slice through
-// untouched; the usecase does not re-sort.
 func TestAdminRole_List_Multiple(t *testing.T) {
 	t.Parallel()
 
@@ -1018,14 +873,6 @@ func TestAdminRole_List_Multiple(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// XOR-invariant outcome assertions
-// ---------------------------------------------------------------------------
-
-// assertCreateRoleOutcomeXOR asserts that exactly one of Role or Validation is
-// set in the outcome. Used at every nil-error return site so a future variant
-// addition cannot accidentally produce a multi-variant or zero-variant
-// outcome.
 func assertCreateRoleOutcomeXOR(t *testing.T, outcome CreateRoleOutcome) {
 	t.Helper()
 	set := 0

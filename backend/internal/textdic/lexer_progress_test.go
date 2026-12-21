@@ -35,8 +35,7 @@ func TestLexer_Property_EveryTokenConsumesInput(t *testing.T) {
 	})
 }
 
-// A stuck parser leaks the parser mutex on timeout, so the lexer progress
-// property provides the primary guarantee.
+// A stuck parser leaks the parser mutex on timeout, so the lexer progress property provides the primary guarantee.
 func TestProcess_Property_Terminates(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -44,7 +43,6 @@ func TestProcess_Property_Terminates(t *testing.T) {
 	})
 }
 
-// processTerminationTimeout guards only against an infinite loop in the lexer or parser.
 // Allow time for parallel tests to wait on parserExecMutex under -race and coverage in CI.
 const processTerminationTimeout = 30 * time.Second
 

@@ -16,12 +16,6 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import { installApolloMockLeakSpy } from "../../../../__tests__/utils/mock-apollo-paginated";
 import CardsNewClient from "./cards-new-client";
 
-// ---------------------------------------------------------------------------
-// Captured picker props — populated by the CardgroupPickerSheet mock below.
-// Only used by the CardgroupPickerSheet prop-wiring describe block; the
-// navigate-on-success tests do not use this mock (they rely on the real
-// component with the picker closed).
-// ---------------------------------------------------------------------------
 type PickerSheetProps = React.ComponentProps<
   typeof import("@/components/cardgroups/cardgroup-picker-sheet").default
 >;
@@ -37,10 +31,6 @@ vi.mock("@/components/cardgroups/cardgroup-picker-sheet", () => ({
     return null;
   },
 }));
-
-// ---------------------------------------------------------------------------
-// next/navigation + next/link stubs
-// ---------------------------------------------------------------------------
 
 const mockPush = vi.fn();
 const mockReplace = vi.fn();
@@ -59,10 +49,6 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
 const CG_ID = "cg-1";
 const CG_NAME = "Spanish 101";
 
@@ -77,7 +63,6 @@ function makeCreateMock(args: {
   cardgroupId?: string;
   cardId?: string;
   onCalled?: () => void;
-  /** When set, returns the `CardDuplicateFrontError` union variant as data. */
   duplicate?: { existingCardId: string; existingBack: string };
   errors?: GraphQLError[];
   unexpectedPayload?: { __typename: string } | null;
@@ -280,10 +265,6 @@ async function fillAndSubmit(front: string, back: string) {
   await user.click(screen.getByRole("button", { name: /add card/i }));
 }
 
-// ---------------------------------------------------------------------------
-// Setup / teardown
-// ---------------------------------------------------------------------------
-
 let leakSpy: ReturnType<typeof installApolloMockLeakSpy>;
 let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
 let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
@@ -293,33 +274,22 @@ beforeEach(() => {
   mockReplace.mockClear();
   mockSearchParamsValue = "";
   capturedPickerProps = null;
-  // Capture MockedProvider unmatched-mock leak warnings — assertNoLeaks() in
-  // afterEach turns them into hard failures.
   leakSpy = installApolloMockLeakSpy({
     operationNames: ["CreateCard", "SetLastViewedCardgroup", "UpdateCard"],
   });
-  // Track non-leak warnings so we can introspect [cards-new] persist failures.
   consoleWarnSpy = vi.spyOn(console, "warn");
   consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  // Always reset to real timers — a test that throws while fake timers are
-  // installed would otherwise leak fake timers into subsequent tests and
-  // every userEvent / Apollo mutation would silently hang.
+  // Fake timers left by a failed test can hang later userEvent and Apollo calls.
   vi.useRealTimers();
   leakSpy.assertNoLeaks();
-  // Restore outer spy first so console.warn is back to leakSpy's mock, then
-  // restore leakSpy so console.warn is back to the real implementation.
-  // Reversing the order would leave leakSpy's mock installed permanently.
+  // Restoring the spies in reverse order would leave the leak spy installed.
   consoleWarnSpy.mockRestore();
   leakSpy.teardown();
   consoleErrorSpy.mockRestore();
 });
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 describe("<CardsNewClient> — navigate-on-success", () => {
   it("calls router.push with default cardgroup edit path after a successful submit (no ?returnTo=)", async () => {
@@ -335,7 +305,6 @@ describe("<CardsNewClient> — navigate-on-success", () => {
   });
 
   async function expectUnexpectedCreate(payload: { __typename: string } | null) {
-    // An unexpected last-viewed mutation has no matching mock and fails the leak check.
     renderClient({
       mocks: [makeCreateMock({ front: "Hello", back: "Hola", unexpectedPayload: payload })],
     });
@@ -409,10 +378,7 @@ describe("<CardsNewClient> — navigate-on-success", () => {
   });
 
   it("logs [cards-new] warning and still calls router.push when setLastViewed rejects", async () => {
-    // leakSpy (inner spy, silent=true) already swallows console output, so no
-    // extra mockImplementation is needed here. Calling mockImplementation on the
-    // outer consoleWarnSpy would break the call chain into leakSpy and silence
-    // Apollo unmatched-mock leak detection for the rest of this test.
+    // Replacing the outer spy implementation would silence Apollo unmatched-mock detection.
     renderClient({
       mocks: [
         makeCreateMock({ front: "Hello", back: "Hola" }),
@@ -428,11 +394,9 @@ describe("<CardsNewClient> — navigate-on-success", () => {
 
     await fillAndSubmit("Hello", "Hola");
 
-    // Navigation still happens even if setLastViewed rejects (fire-and-forget).
     await waitFor(() => {
       expect(mockPush).toHaveBeenCalledWith(`/cardgroups/${CG_ID}/edit`);
     });
-    // No alert banner from createCard (which succeeded).
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     await waitFor(() => {
@@ -443,10 +407,7 @@ describe("<CardsNewClient> — navigate-on-success", () => {
       });
     });
 
-    // PII redaction contract.
-    // The payload must carry only narrowed fields (cardgroupId, err class name, and
-    // the safe extensions.code list from liftGraphQLCodes) — never the raw error
-    // object or its user-echoing message.
+    // Raw errors and their messages may expose user input.
     const warnCall = consoleWarnSpy.mock.calls.find(
       (call: unknown[]) => call[0] === "[cards-new] setLastViewedCardgroup failed",
     );
@@ -478,14 +439,11 @@ describe("<CardsNewClient> — navigate-on-success", () => {
 
     await fillAndSubmit("Hello", "Hola");
 
-    // Banner from CardForm's getBackendErrorBanner.
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
     });
-    // Form values are preserved so the user can retry.
     expect((screen.getByLabelText(/front/i) as HTMLInputElement).value).toBe("Hello");
     expect((screen.getByLabelText(/back/i) as HTMLInputElement).value).toBe("Hola");
-    // No navigation on rejection.
     expect(mockPush).not.toHaveBeenCalled();
 
     await waitFor(() => {
@@ -538,8 +496,6 @@ describe("<CardsNewClient> — navigate-on-success", () => {
   it("does NOT render a Cancel button when currentId is null", () => {
     renderClient({
       initialCardgroupId: null,
-      // forcePickerOpen would render the picker which queries myCardgroupsConnection; keep
-      // it closed here so MockedProvider does not need an extra mock.
       forcePickerOpen: false,
     });
 
@@ -547,9 +503,6 @@ describe("<CardsNewClient> — navigate-on-success", () => {
   });
 
   it("uses URL cardgroup id (not initialCardgroupId) for setLastViewed and router.push after picker switch", async () => {
-    // Simulate the router having already written cg-2 into the URL (e.g. the
-    // user picked "French 101" via the picker and the URL reflects that).
-    // initialCardgroupId is still cg-1 (server-resolved before the client switch).
     mockSearchParamsValue = "cardgroup=cg-2";
 
     const persistCalled = vi.fn();
@@ -561,17 +514,14 @@ describe("<CardsNewClient> — navigate-on-success", () => {
       ],
     });
 
-    // The component should show the French 101 chip because the URL wins.
     expect(screen.getByText("French 101")).toBeInTheDocument();
 
     await fillAndSubmit("Bonjour", "Hello");
 
-    // SetLastViewedCardgroup must be called with cg-2 (the URL-driven id).
     await waitFor(() => {
       expect(persistCalled).toHaveBeenCalledTimes(1);
     });
 
-    // The selected cardgroup determines which edit page opens.
     await waitFor(() => {
       expect(mockPush).toHaveBeenCalledWith("/cardgroups/cg-2/edit");
     });
@@ -595,21 +545,15 @@ describe("<CardsNewClient> — duplicate-front overwrite flow", () => {
 
     await fillAndSubmit("apple", "new back text");
 
-    // Dialog title acts as the discriminator.
     await screen.findByText("Card already exists");
-    // Both sides of the comparison must be visible to make the choice informed.
     expect(screen.getByText("existing back text")).toBeInTheDocument();
     expect(screen.getByText("new back text")).toBeInTheDocument();
-    // No navigation for the failed create.
     expect(mockPush).not.toHaveBeenCalled();
-    // Duplicate-front is routine validation: the create-rejection log path must
-    // be skipped so operators are not paged for a normal collision.
+    // Routine duplicate collisions should not page operators.
     expect(consoleErrorSpy).not.toHaveBeenCalledWith(
       "[useCardMutations] create rejection",
       expect.anything(),
     );
-    // Dialog itself does not surface an inline error banner unless updateCard
-    // fails; CardForm's banner is also empty for field-only BAD_USER_INPUT.
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -645,13 +589,11 @@ describe("<CardsNewClient> — duplicate-front overwrite flow", () => {
             existingBack: "existing back text",
           },
         }),
-        // Second MockedResponse entry consumed by the overwrite click.
         makeUpdateMock({
           id: "existing-id",
           back: "new back text",
           onCalled: updateCalled,
         }),
-        // Mirror create-success path: setLastViewed fire-and-forget.
         makePersistMock(),
       ],
     });
@@ -662,15 +604,12 @@ describe("<CardsNewClient> — duplicate-front overwrite flow", () => {
     const confirmBtn = await screen.findByRole("button", { name: "Overwrite" });
     await user.click(confirmBtn);
 
-    // updateCard mock was consumed exactly once.
     await waitFor(() => {
       expect(updateCalled).toHaveBeenCalledTimes(1);
     });
-    // Dialog closes.
     await waitFor(() => {
       expect(screen.queryByText("Card already exists")).not.toBeInTheDocument();
     });
-    // Navigation happens after successful overwrite.
     await waitFor(() => {
       expect(mockPush).toHaveBeenCalledWith(`/cardgroups/${CG_ID}/edit`);
     });
@@ -687,7 +626,6 @@ describe("<CardsNewClient> — duplicate-front overwrite flow", () => {
             existingBack: "existing back text",
           },
         }),
-        // No updateCard mock — the leak spy in afterEach would catch a stray call.
       ],
     });
 
@@ -700,14 +638,11 @@ describe("<CardsNewClient> — duplicate-front overwrite flow", () => {
     const cancelBtn = within(dialogEl).getByRole("button", { name: "Cancel" });
     await user.click(cancelBtn);
 
-    // Dialog closes.
     await waitFor(() => {
       expect(screen.queryByText("Card already exists")).not.toBeInTheDocument();
     });
-    // Form values preserved so the user can edit `front` and resubmit.
     expect((screen.getByLabelText(/front/i) as HTMLInputElement).value).toBe("apple");
     expect((screen.getByLabelText(/back/i) as HTMLInputElement).value).toBe("new back text");
-    // No navigation on cancel.
     expect(mockPush).not.toHaveBeenCalled();
   });
 
@@ -736,17 +671,13 @@ describe("<CardsNewClient> — duplicate-front overwrite flow", () => {
     const confirmBtn = await screen.findByRole("button", { name: "Overwrite" });
     await user.click(confirmBtn);
 
-    // Dialog stays mounted.
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
     });
     expect(screen.getByText("Card already exists")).toBeInTheDocument();
-    // Form is NOT reset (overwrite failed, so the user can retry).
     expect((screen.getByLabelText(/front/i) as HTMLInputElement).value).toBe("apple");
     expect((screen.getByLabelText(/back/i) as HTMLInputElement).value).toBe("new back text");
-    // No navigation on overwrite failure.
     expect(mockPush).not.toHaveBeenCalled();
-    // The inline error log carries the structured shape.
     await waitFor(() => {
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         "[useCardMutations] overwrite rejection",
@@ -759,10 +690,6 @@ describe("<CardsNewClient> — duplicate-front overwrite flow", () => {
   });
 
   it("shows field-level error from updateCard back validator inline in the dialog", async () => {
-    // Two MockedResponse entries: the first triggers the duplicate dialog,
-    // the second is consumed by the overwrite click and rejects with a
-    // BAD_USER_INPUT error carrying field=back. The dialog must render the
-    // backend message verbatim instead of the generic fallback.
     const backValidatorMessage = "back must be at most 4096 characters";
     renderClient({
       mocks: [
@@ -792,22 +719,14 @@ describe("<CardsNewClient> — duplicate-front overwrite flow", () => {
     const confirmBtn = await screen.findByRole("button", { name: "Overwrite" });
     await user.click(confirmBtn);
 
-    // Dialog stays open and the backend's field-level message replaces the
-    // generic fallback.
     await waitFor(() => {
       expect(screen.getByText(backValidatorMessage)).toBeInTheDocument();
     });
     expect(screen.getByText("Card already exists")).toBeInTheDocument();
-    // The generic fallback must NOT be shown when a field-level message is
-    // available — that was the original bug.
     expect(screen.queryByText("Overwrite failed. Please try again.")).not.toBeInTheDocument();
   });
 
   it("overwrite returns InputValidationError union variant — dialog stays open with server message", async () => {
-    // Two MockedResponse entries: the first triggers the duplicate dialog,
-    // the second is consumed by the overwrite click and returns an
-    // InputValidationError via the union data path (not the error channel).
-    // The dialog must surface the server message and keep the duplicate state.
     const validationMessage = "back must not be empty";
     renderClient({
       mocks: [
@@ -819,9 +738,6 @@ describe("<CardsNewClient> — duplicate-front overwrite flow", () => {
             existingBack: "existing back text",
           },
         }),
-        // Union-data path: server returns InputValidationError as data, not as
-        // a GraphQL error. `__typename: "InputValidationError" as const` ensures
-        // the discriminated union is correctly typed.
         {
           request: {
             query: UpdateCardDocument,
@@ -846,24 +762,16 @@ describe("<CardsNewClient> — duplicate-front overwrite flow", () => {
     const confirmBtn = await screen.findByRole("button", { name: "Overwrite" });
     await user.click(confirmBtn);
 
-    // Dialog stays open (duplicate state is not cleared on InputValidationError).
     await waitFor(() => {
       expect(screen.getByText(validationMessage)).toBeInTheDocument();
     });
     expect(screen.getByText("Card already exists")).toBeInTheDocument();
-    // The duplicate-detection state persists — the comparison is still visible.
     expect(screen.getByText("existing back text")).toBeInTheDocument();
     expect(screen.getByText("new back text")).toBeInTheDocument();
-    // No navigation on validation failure.
     expect(mockPush).not.toHaveBeenCalled();
-    // The generic fallback is not shown when the server provides a message.
     expect(screen.queryByText("Overwrite failed. Please try again.")).not.toBeInTheDocument();
   });
 });
-
-// ---------------------------------------------------------------------------
-// CardgroupPickerSheet prop wiring
-// ---------------------------------------------------------------------------
 
 describe("<CardsNewClient> — CardgroupPickerSheet prop wiring", () => {
   it('passes createReturnTo="/cards/new" to CardgroupPickerSheet', () => {
@@ -874,14 +782,12 @@ describe("<CardsNewClient> — CardgroupPickerSheet prop wiring", () => {
   });
 
   it("onSelect calls router.replace with the new cardgroup path and scroll:false (no ?returnTo=)", () => {
-    // mockSearchParamsValue is "" (reset in beforeEach) — no return param present.
     renderClient({ initialCardgroupId: CG_ID, forcePickerOpen: false });
 
     expect(capturedPickerProps).not.toBeNull();
     capturedPickerProps?.onSelect("cg-2");
 
     expect(mockReplace).toHaveBeenCalledWith("/cards/new?cardgroup=cg-2", { scroll: false });
-    // Confirm the URL does not include a stray &returnTo= when none was present.
     expect(mockReplace).not.toHaveBeenCalledWith(
       expect.stringContaining("returnTo="),
       expect.anything(),
@@ -889,23 +795,18 @@ describe("<CardsNewClient> — CardgroupPickerSheet prop wiring", () => {
   });
 
   it("onSelect preserves the existing ?returnTo= query param when switching cardgroups", () => {
-    // Simulate arriving via /cards/new?cardgroup=cg-1&returnTo=/learn/cg-1
     mockSearchParamsValue = "cardgroup=cg-1&returnTo=/learn/cg-1";
     renderClient({ initialCardgroupId: CG_ID, forcePickerOpen: false });
 
     expect(capturedPickerProps).not.toBeNull();
     capturedPickerProps?.onSelect("cg-2");
 
-    // The rebuilt URL must carry both the new cardgroup id and the sanitized
-    // return path. encodeURIComponent("/learn/cg-1") === "%2Flearn%2Fcg-1".
     expect(mockReplace).toHaveBeenCalledWith("/cards/new?cardgroup=cg-2&returnTo=%2Flearn%2Fcg-1", {
       scroll: false,
     });
   });
 
   it("onSelect does NOT include ?returnTo= when the returnTo param is an external URL (blocked by sanitizeReturnTo)", () => {
-    // sanitizeReturnTo rejects external URLs; the rebuilt URL must not carry
-    // a poisoned returnTo= value.
     mockSearchParamsValue = "cardgroup=cg-1&returnTo=https://evil.example.com";
     renderClient({ initialCardgroupId: CG_ID, forcePickerOpen: false });
 
@@ -943,13 +844,8 @@ describe("<CardsNewClient> — CardgroupPickerSheet prop wiring", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// ?returnTo= query parameter — open-redirect guard and post-create navigation
-// ---------------------------------------------------------------------------
-
 describe("<CardsNewClient> — ?returnTo= navigation", () => {
   it("pushes to the sanitized ?returnTo= path after a successful create", async () => {
-    // A valid internal path is allowed through; router.push should use it.
     mockSearchParamsValue = `cardgroup=${CG_ID}&returnTo=/learn/abc`;
 
     renderClient({
@@ -979,7 +875,6 @@ describe("<CardsNewClient> — ?returnTo= navigation", () => {
   });
 
   it("falls back to /cardgroups/<id>/edit when ?returnTo= is an external URL (open-redirect blocked)", async () => {
-    // sanitizeReturnTo returns null for external URLs; the fallback path is used.
     mockSearchParamsValue = `cardgroup=${CG_ID}&returnTo=https://evil.example.com`;
 
     renderClient({
@@ -991,7 +886,6 @@ describe("<CardsNewClient> — ?returnTo= navigation", () => {
     await waitFor(() => {
       expect(mockPush).toHaveBeenCalledWith(`/cardgroups/${CG_ID}/edit`);
     });
-    // The evil URL must never be passed to router.push.
     expect(mockPush).not.toHaveBeenCalledWith("https://evil.example.com");
   });
 });

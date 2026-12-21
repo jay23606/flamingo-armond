@@ -15,13 +15,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// buildEdges is the generic edge mapper shared by the five to*ConnectionModel
-// shims. The shims are covered end-to-end in helpers_test.go and
-// master_catalog_mapper_test.go; these cases pin the generic's own contract
-// directly: the caller-supplied encoder is applied exactly once per edge, nil
-// nodes are skipped, the edge constructor receives the encoded cursor and
-// mapped node, and the WarnContext label is the caller-supplied one.
-
 type buildEdgesItem struct {
 	id   string
 	node *buildEdgesNode
@@ -36,9 +29,6 @@ type buildEdgesEdge struct {
 	node   *buildEdgesNode
 }
 
-// TestBuildEdges_EncodesCursorOncePerEdge verifies that buildEdges emits one
-// edge per non-nil node with cursor == enc(getID(item)) and the mapped node
-// threaded through the edge constructor.
 func TestBuildEdges_EncodesCursorOncePerEdge(t *testing.T) {
 	t.Parallel()
 
@@ -64,9 +54,6 @@ func TestBuildEdges_EncodesCursorOncePerEdge(t *testing.T) {
 	}
 }
 
-// TestBuildEdges_UsesSuppliedEncoder verifies that buildEdges routes every edge
-// cursor through the caller-supplied encoder rather than hardcoding
-// cursor.Encode — the seam the mutable-key connections use to emit v2 cursors.
 func TestBuildEdges_UsesSuppliedEncoder(t *testing.T) {
 	t.Parallel()
 
@@ -88,10 +75,6 @@ func TestBuildEdges_UsesSuppliedEncoder(t *testing.T) {
 	assert.Equal(t, 1, calls, "the encoder must be applied exactly once per edge")
 }
 
-// TestOrderedCursorEncoder_EmitsV2WithCapturedKey verifies that the encoder the
-// mutable-key connections use embeds the page's ordering plus the row's
-// captured ordering-key value, and that a node absent from the key map encodes
-// with an empty key (the correct value when the ordering key IS the id).
 func TestOrderedCursorEncoder_EmitsV2WithCapturedKey(t *testing.T) {
 	t.Parallel()
 
@@ -116,9 +99,6 @@ func TestOrderedCursorEncoder_EmitsV2WithCapturedKey(t *testing.T) {
 	assert.Empty(t, missing.OrderKey)
 }
 
-// TestEncodeBoundaryCursor_EmptyIDIsNil verifies that the PageInfo boundary
-// encoder maps the empty id (an empty page has no boundary row) to a nil
-// cursor rather than encoding the empty string.
 func TestEncodeBoundaryCursor_EmptyIDIsNil(t *testing.T) {
 	t.Parallel()
 
@@ -127,11 +107,9 @@ func TestEncodeBoundaryCursor_EmptyIDIsNil(t *testing.T) {
 	assert.Equal(t, cursor.Encode("a"), *encodeBoundaryCursor(cursor.Encode, "a"))
 }
 
-// TestBuildEdges_SkipsNilNodesWithLabel verifies that buildEdges drops items
-// whose toNode returns nil (preserving the non-null edge.node schema contract)
-// and logs the caller-supplied label for each skip.
+// The schema requires a non-null edge.node.
 func TestBuildEdges_SkipsNilNodesWithLabel(t *testing.T) {
-	// Not parallel: this test swaps the slog default to capture the warning.
+	// Keep this test serial because it changes the global slog default.
 	var buf bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
@@ -157,8 +135,6 @@ func TestBuildEdges_SkipsNilNodesWithLabel(t *testing.T) {
 		"expected one warning per skipped nil node carrying the caller label, got: %s", logged)
 }
 
-// TestBuildEdges_EmptyInput verifies that buildEdges returns a non-nil empty
-// slice for empty input, never nil.
 func TestBuildEdges_EmptyInput(t *testing.T) {
 	t.Parallel()
 

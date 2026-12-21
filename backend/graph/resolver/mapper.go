@@ -12,9 +12,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// toInputValidationError maps a usecase input-validation carrier to the
-// generated outcome-union variant. Shared by every promoted mutation resolver
-// that surfaces a validation failure as data.
 func toInputValidationError(v *usecase.InputValidationInfo) model.InputValidationError {
 	return model.InputValidationError{Field: v.Field, Message: v.Message}
 }
@@ -43,10 +40,7 @@ func toCardgroupModel(cg *domain.Cardgroup) *model.Cardgroup {
 	}
 }
 
-// toMasterCardgroupModel maps a published-catalog item (a master cardgroup plus
-// its card count) to the generated GraphQL model. The status is mapped to the
-// uppercase wire enum; an unrecognised status surfaces as the empty enum value
-// so the field still serializes.
+// The status field must still serialize for unrecognized values.
 func toMasterCardgroupModel(item *usecase.MasterCatalogItem) *model.MasterCardgroup {
 	if item == nil || item.Cardgroup == nil {
 		return nil
@@ -54,9 +48,6 @@ func toMasterCardgroupModel(item *usecase.MasterCatalogItem) *model.MasterCardgr
 	return toMasterCardgroupModelFromParts(item.Cardgroup, int(item.CardCount))
 }
 
-// toMasterCardgroupModelFromParts maps a domain master cardgroup plus a known
-// card count to the generated model. Shared by the catalog list path and the
-// admin single-entity mutation responses.
 func toMasterCardgroupModelFromParts(m *domain.MasterCardgroup, cardCount int) *model.MasterCardgroup {
 	if m == nil {
 		return nil
@@ -75,8 +66,6 @@ func toMasterCardgroupModelFromParts(m *domain.MasterCardgroup, cardCount int) *
 	}
 }
 
-// toMasterCardgroupStatusModel maps the lowercase domain status to the
-// uppercase generated wire enum.
 func toMasterCardgroupStatusModel(s domain.MasterCardgroupStatus) model.MasterCardgroupStatus {
 	switch s {
 	case domain.MasterStatusPublished:
@@ -126,8 +115,6 @@ func toUserCardStateModel(ucs *domain.UserCardFSRS) *model.UserCardState {
 	}
 }
 
-// toCEFRLevelModel maps a domain CEFR level to the generated GraphQL enum. The
-// bool is false for domain.CEFRUnknown, signalling the resolver to return null.
 func toCEFRLevelModel(level domain.CEFRLevel) (model.CEFRLevel, bool) {
 	switch level {
 	case domain.CEFRA1:
@@ -154,10 +141,7 @@ func toLearnDisplayModeModel(m domain.LearnDisplayMode) model.LearnDisplayMode {
 	case domain.LearnDisplayFlipToReveal:
 		return model.LearnDisplayModeFlipToReveal
 	default:
-		// Unreachable in production: the DB CHECK constraint and ParseLearnDisplayMode
-		// both prevent unknown values from reaching this path. The flip fallback is a
-		// deliberate fail-safe to keep reads non-fatal during rolling deploys or
-		// unforeseen schema extensions.
+		// Keep reads working during rolling deployments or schema extensions.
 		return model.LearnDisplayModeFlipToReveal
 	}
 }
@@ -197,8 +181,6 @@ func toRoleModels(ctx context.Context, roles []*domain.Role) []*model.Role {
 	return out
 }
 
-// toPerformanceMetricsModel maps the domain-service performance value object to
-// the generated wire model. Used by the learning-stats diagnostic snapshot.
 func toPerformanceMetricsModel(m service.PerformanceMetrics) *model.PerformanceMetrics {
 	return &model.PerformanceMetrics{
 		SuccessRate:      m.SuccessRate,

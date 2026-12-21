@@ -3,7 +3,6 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-// Mock next/link so it renders a plain <a> in jsdom.
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -13,15 +12,12 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// usePathname is mocked per-test via mockUsePathname.mockReturnValue.
 const mockUsePathname = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(() => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() })),
   usePathname: () => mockUsePathname(),
 }));
 
-// The rail's footer Logout row calls useLogout() for its onClick. Mock the hook
-// so the click can be asserted without reaching into Supabase/router.
 const mockLogout = vi.fn();
 vi.mock("./use-logout", () => ({
   useLogout: () => mockLogout,
@@ -30,9 +26,6 @@ vi.mock("./use-logout", () => ({
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { GlobalRail } from "./global-rail";
 
-// jsdom does not implement matchMedia; useIsMobile (consumed by SidebarProvider)
-// calls window.matchMedia at mount. Provide a minimal stub that reports
-// non-mobile so the desktop rail layout is exercised.
 beforeEach(() => {
   Object.defineProperty(window, "matchMedia", {
     writable: true,
@@ -67,12 +60,6 @@ function renderRail(
   );
 }
 
-/**
- * Returns the SidebarFooter element ([data-sidebar='footer']) so that footer-
- * scoped queries can disambiguate the footer Profile link from any other Profile
- * link that might appear elsewhere in the tree (today there is none, but
- * scoping keeps the assertion robust against future additions).
- */
 function getFooter(container: HTMLElement): HTMLElement {
   const footer = container.querySelector<HTMLElement>("[data-sidebar='footer']");
   if (!footer) throw new Error("[data-sidebar='footer'] element not found");
@@ -114,13 +101,10 @@ describe("<GlobalRail>", () => {
       mockUsePathname.mockReturnValue("/");
       renderRail({ user: { email: "u@example.com" }, isAdmin: false });
 
-      // The admin links must be absent.
       expect(screen.queryByRole("link", { name: /users/i })).toBeNull();
       expect(screen.queryByRole("link", { name: /roles/i })).toBeNull();
 
-      // The non-admin items remain present.
       expect(screen.getByRole("link", { name: /cardgroups/i })).toBeInTheDocument();
-      // Profile (footer) is also independent of the admin gate.
       expect(screen.getByRole("link", { name: /profile/i })).toBeInTheDocument();
     });
   });
@@ -164,19 +148,15 @@ describe("<GlobalRail>", () => {
       mockUsePathname.mockReturnValue("/cardgroups");
       renderRail({ user: null, isAdmin: false });
 
-      // Positive: anonymous users see a Sign in CTA in the rail footer.
       expect(screen.getByRole("link", { name: /sign in/i })).toBeInTheDocument();
 
-      // Negative: none of the authenticated rail navigation items appear.
       expect(screen.queryByRole("link", { name: /cardgroups/i })).toBeNull();
       expect(screen.queryByRole("link", { name: /profile/i })).toBeNull();
       expect(screen.queryByRole("link", { name: /users/i })).toBeNull();
       expect(screen.queryByRole("link", { name: /roles/i })).toBeNull();
 
-      // Negative: anonymous users get neither the Logout row nor an email line.
       expect(screen.queryByRole("button", { name: /logout/i })).toBeNull();
 
-      // The logo link still renders so anonymous viewers can navigate home.
       expect(screen.getByRole("link", { name: /flamingo home/i })).toBeInTheDocument();
     });
 
@@ -184,8 +164,6 @@ describe("<GlobalRail>", () => {
       mockUsePathname.mockReturnValue("/login");
       renderRail({ user: null, isAdmin: false });
 
-      // The Sign in link must be absent — the parent guard suppresses the entire
-      // footer block on /login, so no empty wrapper container is mounted either.
       expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
     });
   });
@@ -209,9 +187,7 @@ describe("<GlobalRail>", () => {
         isAdmin: false,
       });
 
-      // Rendered as a native rail menu button (same markup as the Profile row
-      // above), not a bespoke ghost <Button> — this is what makes the left edge,
-      // gap, and height align with Profile.
+      // Using a SidebarMenuButton aligns the Logout row's left edge, gap, and height with Profile.
       const logoutBtn = within(getFooter(container)).getByRole("button", { name: /logout/i });
       expect(logoutBtn).toHaveAttribute("data-sidebar", "menu-button");
     });
@@ -238,10 +214,6 @@ describe("<GlobalRail>", () => {
         { defaultOpen: false },
       );
 
-      // Unlike the old bespoke button (which lived in a
-      // group-data-[collapsible=icon]:hidden wrapper), the SidebarMenuButton
-      // stays in the DOM when collapsed and shows the icon + tooltip like every
-      // other rail item.
       expect(
         within(getFooter(container)).getByRole("button", { name: /logout/i }),
       ).toBeInTheDocument();
@@ -256,14 +228,10 @@ describe("<GlobalRail>", () => {
         { defaultOpen: false },
       );
 
-      // The Sidebar wrapper carries data-state="expanded" | "collapsed". With
-      // the SidebarToggle gone from the rail header, the wrapper is the only
-      // observable surface for the open-state transition.
       const wrapper = container.querySelector<HTMLElement>("[data-side='left']");
       if (!wrapper) throw new Error("[data-side='left'] sidebar wrapper not found");
       expect(wrapper).toHaveAttribute("data-state", "collapsed");
 
-      // The Sidebar element receives the onPointerEnter handler.
       const sidebar = container.querySelector("[data-sidebar='sidebar']");
       if (!sidebar) throw new Error("[data-sidebar='sidebar'] element not found");
 
@@ -286,7 +254,6 @@ describe("<GlobalRail>", () => {
         const sidebar = container.querySelector("[data-sidebar='sidebar']");
         if (!sidebar) throw new Error("[data-sidebar='sidebar'] element not found");
 
-        // Trigger the hover-leave timer without letting it fire.
         act(() => {
           fireEvent.pointerLeave(sidebar);
         });

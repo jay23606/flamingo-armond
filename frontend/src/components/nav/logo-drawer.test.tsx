@@ -4,12 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-// usePathname is mocked per-test so anonymous Sign-in-link tests can set a
-// non-/login pathname (the link self-suppresses on /login).
 const mockUsePathname = vi.fn();
-// Stable router.push spy so the '+' button's fallback navigation is assertable.
-// useSheetSearchParam (called unconditionally for the role-create branch) reads
-// useSearchParams and writes via router.push; the role test asserts on the URL.
 const mockPush = vi.fn();
 const mockSearchParams = new URLSearchParams("");
 vi.mock("next/navigation", () => ({
@@ -18,7 +13,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => mockSearchParams,
 }));
 
-// Mock LogoutButton — it reaches into Supabase/router which are not needed here.
 vi.mock("./logout-button", () => ({
   LogoutButton: () => (
     <button type="button" data-testid="logout-button">
@@ -32,7 +26,6 @@ import { LogoDrawer } from "./logo-drawer";
 const SIGNED_IN_USER = { email: "user@example.com" };
 
 beforeEach(() => {
-  // Default to a non-/login path so HeaderSignInLink renders for anonymous tests.
   mockUsePathname.mockReturnValue("/cardgroups");
   mockPush.mockClear();
 });
@@ -227,7 +220,6 @@ describe("<LogoDrawer>", () => {
   });
 
   it("malformed edit path: '+' button is not rendered when the segment is a malformed percent-escape", () => {
-    // safeDecodePathSegment returns null for %ZZ -> resolver returns null -> no '+' rendered.
     mockUsePathname.mockReturnValue("/cardgroups/abc%ZZ/edit");
     renderWithIntl(<LogoDrawer user={SIGNED_IN_USER} isAdmin={false} />);
     expect(screen.queryByRole("button", { name: /add new/i })).toBeNull();
@@ -339,10 +331,6 @@ describe("<LogoDrawer>", () => {
   });
 
   it("shows the search trigger on the catalog deck-detail route /catalog/[id]", () => {
-    // The public catalog deck-detail screen renders its card list directly and
-    // wires the header-takeover filter, so the mobile magnifier must appear here
-    // (the desktop CardSearchInput is hidden on mobile, making this the only
-    // search affordance). Regression guard for the previously-unwired trigger.
     mockUsePathname.mockReturnValue("/catalog/abc");
     renderWithIntl(<LogoDrawer user={SIGNED_IN_USER} isAdmin={false} />);
 
@@ -435,8 +423,6 @@ describe("<LogoDrawer>", () => {
       await user.click(screen.getByRole("button", { name: "Add" }));
       expect(screen.getByRole("menuitem", { name: /merge from catalog/i })).toBeInTheDocument();
       await user.click(screen.getByRole("menuitem", { name: /add card/i }));
-      // No in-page listener is mounted in this unit, so the cancelable add-card
-      // event is uncancelled and the fallback navigation fires.
       expect(mockPush).toHaveBeenCalledWith("/cards/new?cardgroup=abc");
     });
 

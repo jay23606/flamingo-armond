@@ -8,10 +8,6 @@ import { MasterStatusBadge } from "./master-status-badge";
 
 type MasterStatus = "DRAFT" | "PUBLISHED";
 
-/**
- * Display shape for an admin master row. Nullable string fields are
- * `string | null` (required, nullable), not optional.
- */
 export type AdminMasterListItem = {
   id: string;
   version: number;
@@ -25,11 +21,7 @@ export type AdminMasterListItem = {
 
 type Props = { master: AdminMasterListItem };
 
-/**
- * List row for a master deck. The whole row is a single Link to the edit page;
- * the pencil + label are a non-interactive visual cue (no nested interactive
- * element). The status badge stays visible so publish state shows in the list.
- */
+// An interactive edit control would be nested inside the row link.
 export function AdminMasterRow({ master }: Props) {
   const t = useTranslations("AdminMasters");
   const tCommon = useTranslations("Common");

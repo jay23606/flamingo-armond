@@ -1,10 +1,6 @@
 import { ListSkeleton } from "@/components/layout/list-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for the master editor. Mirrors the detail header,
- * desktop card actions, search control, and card rows of the resolved page.
- */
 export function AdminMasterEditSkeleton() {
   return (
     <ListSkeleton

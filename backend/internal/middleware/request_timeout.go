@@ -7,7 +7,6 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// RequestTimeout cancels the request context after d. It does not write a response itself.
 func RequestTimeout(d time.Duration) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {

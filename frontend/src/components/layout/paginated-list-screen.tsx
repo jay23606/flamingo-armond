@@ -31,11 +31,9 @@ interface PaginatedListScreenProps {
     placeholder: string;
     ariaLabel: string;
   };
-  /** Desktop-only search box, rendered into the toolbar slot. */
   desktopSearch: ReactNode;
   title: ReactNode;
   primaryActions?: ReactNode;
-  /** The slice of useSearchableConnection's result the scaffold renders. */
   connection: ListConnectionState;
   copy: QueryErrorBannerCopy & { loadingMore: string };
   firstLoad: { mode: "page"; skeleton: ReactNode } | { mode: "inline"; label: ReactNode };
@@ -46,11 +44,7 @@ interface PaginatedListScreenProps {
   children: ReactNode;
 }
 
-/**
- * The scaffold handles mobile search, counts, loading, query errors, and pagination.
- * Screens provide desktop search, rows, sheets, custom banners, and empty states.
- * A mid-session refetch must skip the page skeleton to keep any open sheet mounted.
- */
+// A mid-session refetch must skip the page skeleton to keep any open sheet mounted.
 export function PaginatedListScreen({
   search,
   desktopSearch,

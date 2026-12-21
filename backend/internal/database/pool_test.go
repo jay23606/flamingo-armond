@@ -29,8 +29,7 @@ func runTests(m *testing.M) int {
 		tcpostgres.WithDatabase("flamingo_test"),
 		tcpostgres.WithUsername("test"),
 		tcpostgres.WithPassword("test"),
-		// Required on macOS/Windows; the default wait is racy against postgres's
-		// init-time restart and causes "connection reset by peer" on first connect.
+		// On macOS/Windows, the default wait races PostgreSQL's init-time restart and causes "connection reset by peer".
 		tcpostgres.BasicWaitStrategies(),
 	)
 	if err != nil {
@@ -147,7 +146,6 @@ func TestCloseIsIdempotent(t *testing.T) {
 	}
 	db.Close()
 
-	// Close on a nil receiver must not panic.
 	var nilDB *database.DB
 	nilDB.Close()
 }
@@ -171,7 +169,7 @@ func TestMigrateIdempotent(t *testing.T) {
 func TestOpen_RespectsCanceledContext(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // cancel before Open is called
+	cancel()
 	_, err := database.Open(ctx, database.Config{URL: testDSN})
 	if err == nil {
 		t.Fatal("expected error when ctx is canceled before Open, got nil")
@@ -185,10 +183,7 @@ func TestMigrations_AllPublicTablesHaveRLSEnabled(t *testing.T) {
 
 	sqlDB := sqlDBForTest(t, db)
 
-	// Every public table must have RLS enabled, including golang-migrate's
-	// schema_migrations bookkeeping table. schema_migrations carries a deny-all
-	// posture (RLS enabled, no policy) so PostgREST callers cannot read or write
-	// it; see migration 20260603090000_enable_rls_schema_migrations.
+	// Deny-all RLS on schema_migrations prevents PostgREST access (migration 20260603090000_enable_rls_schema_migrations).
 	rows, err := sqlDB.QueryContext(ctx, `
 		SELECT c.relname, c.relrowsecurity
 		FROM pg_class c

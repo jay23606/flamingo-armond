@@ -12,7 +12,6 @@ import (
 	"backend/internal/loader"
 )
 
-// loadAllUserPreferences concurrently loads all userIDs and returns aligned results/errors.
 func loadAllUserPreferences(ctx context.Context, l *loader.Loaders, userIDs []string) ([]*domain.UserPreference, []error) {
 	results := make([]*domain.UserPreference, len(userIDs))
 	errs := make([]error, len(userIDs))
@@ -29,8 +28,6 @@ func loadAllUserPreferences(ctx context.Context, l *loader.Loaders, userIDs []st
 	return results, errs
 }
 
-// TestUserPreferenceLoader_BatchesNCallsIntoOne asserts that N concurrent
-// Load calls collapse into a single FindByUserIDs invocation.
 func TestUserPreferenceLoader_BatchesNCallsIntoOne(t *testing.T) {
 	t.Parallel()
 
@@ -74,8 +71,6 @@ func TestUserPreferenceLoader_BatchesNCallsIntoOne(t *testing.T) {
 	})
 }
 
-// TestUserPreferenceLoader_MissingUserReturnsNilData asserts that an absent
-// user_id produces a nil result (not an error) so resolvers treat it as defaults.
 func TestUserPreferenceLoader_MissingUserReturnsNilData(t *testing.T) {
 	t.Parallel()
 
@@ -108,8 +103,6 @@ func TestUserPreferenceLoader_MissingUserReturnsNilData(t *testing.T) {
 	}
 }
 
-// TestUserPreferenceLoader_BatchFuncError propagates a repository error to all
-// keys in the batch.
 func TestUserPreferenceLoader_BatchFuncError(t *testing.T) {
 	t.Parallel()
 

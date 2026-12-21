@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-// next/navigation mock — `redirect` throws so the server component aborts the
-// same way Next.js's server runtime does.
+// Next.js aborts server rendering on redirect.
 const REDIRECT_PREFIX = "REDIRECT:";
 
 vi.mock("next/navigation", () => ({
@@ -27,7 +26,6 @@ let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // Default: authenticated
   vi.mocked(headers).mockResolvedValue(new Headers({ "x-auth-status": "authenticated" }));
   consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });

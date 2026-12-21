@@ -25,10 +25,8 @@ type ReviewState =
   | { phase: "ready"; addedCount: number; updatedCount: number }
   | { phase: "error"; message: string };
 
-/** Outcome shape shared by `previewMerge` and `mergeFromCatalog`'s non-success variants. */
 type MergeFailureOutcome = Exclude<MergeFromCatalogOutcome, { status: "success" }>;
 
-/** Maps a non-success merge outcome to its localized review-error message. */
 function mergeOutcomeMessage(
   outcome: MergeFailureOutcome,
   t: ReturnType<typeof useTranslations<"Cardgroups">>,
@@ -104,7 +102,6 @@ export function MergeFromCatalogSheet({
     searchQuery,
     fetchMoreErrorMessage: tCatalog("fetchMoreError"),
     logScope: "[merge-from-catalog]",
-    // Always mounted by its consumer; only query once opened (skip on a cold cache).
     skip: !open || selectedDeck !== null,
   });
 
@@ -226,8 +223,7 @@ export function MergeFromCatalogSheet({
                   <button
                     type="button"
                     onClick={() => void handleSelect(deck.id, deck.name)}
-                    // `px-3` matches the search field's own horizontal padding so the deck
-                    // name lines up with the placeholder text directly above it.
+                    // Align deck names with the search placeholder above.
                     className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left hover:bg-muted/40"
                     data-testid={`merge-from-catalog-row-${deck.id}`}
                   >

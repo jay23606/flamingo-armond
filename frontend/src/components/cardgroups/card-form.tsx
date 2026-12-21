@@ -1,7 +1,5 @@
 "use client";
 
-// cardgroupId injection happens in the parent's submit callback, not inside this component.
-
 import { useForm } from "@tanstack/react-form";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
@@ -19,21 +17,13 @@ type Mode = "create" | "edit";
 export type CardFormProps = {
   mode: Mode;
   defaultValues: { front: string; back: string };
-  /** Optional prefix for input element IDs; useful when multiple CardForms are on the page. */
   idPrefix?: string;
   submit: (values: { front: string; back: string }) => Promise<void>;
   submitLabel?: string;
   submitting?: boolean;
   error?: unknown;
-  /**
-   * Typed InputValidationError variant surfaced by outcome-union mutations.
-   * When present, takes precedence over `error` for the matched field so the
-   * inline field error shows the server message instead of the
-   * substring-matched `BAD_USER_INPUT` text.
-   */
   validationError?: ValidationError | null;
   onCancel?: () => void;
-  /** Notifies the parent sheet of the form's TanStack `isDirty` state (drives the discard guard). */
   onDirtyChange?: (dirty: boolean) => void;
 };
 

@@ -2,10 +2,7 @@ import { SkeletonRows } from "@/components/layout/list-skeleton";
 import { ListingPageShell } from "@/components/layout/listing-page-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for the /cardgroups listing route. Mirrors the resolved
- * page layout to prevent CLS while the GraphQL fetch streams in.
- */
+// Matching the page layout prevents layout shifts while data streams in.
 export function CardgroupsSkeleton() {
   return (
     <ListingPageShell

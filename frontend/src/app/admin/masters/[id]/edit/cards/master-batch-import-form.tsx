@@ -9,10 +9,6 @@ import {
 import { AdminMasterCardsConnectionDocument } from "@/generated/graphql";
 import { AdminImportMasterCards } from "./queries";
 
-/**
- * Master-flavored batch import: supplies the admin master-cards import mutation and
- * the admin master-cards refetch document to the shared two-step {@link BatchImportWizard}.
- */
 export function MasterBatchImportForm(props: {
   masterId: string;
   deckName: string;

@@ -9,19 +9,9 @@ import { useAddCardMutations } from "@/features/cards/use-add-card-mutations";
 import { useAddCardSheet } from "@/lib/cards/use-add-card-sheet";
 import { FLAMINGO_EVENT, subscribeFlamingo } from "@/lib/events/flamingo-events";
 
-/**
- * In-context "add card" drawer for the Learn screen. Mounted independently of
- * the swipe queue so the '+' works even when the queue is empty (AllCaughtUp).
- *
- * Opened by the `flamingo:add-card` event the LogoDrawer '+' button dispatches;
- * the listener calls preventDefault so the dispatcher skips its fallback
- * navigation. A created card is saved and the drawer closes — it surfaces in a
- * later session via FSRS scheduling, leaving the current swipe queue untouched.
- */
 export function LearnAddCardSheet({ cardgroupId }: { cardgroupId: string }) {
   const t = useTranslations("Cards");
-  // Learn has no cards-connection subscription of its own, so the create path
-  // seeds the cardgroup's default-vars connection (`search: null`).
+  // Learn has no cards connection subscription of its own.
   const { createCard, overwriteBack, creating, overwriting, createError, resetCreateCard } =
     useAddCardMutations();
   const sheet = useAddCardSheet({

@@ -4,9 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { type ComponentProps, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-// Render-count probe: wrap next-intl's `useTranslations` (calling through to the
-// real impl, so translations still resolve) and count invocations. A component
-// calls `useTranslations` exactly once per render, so this counts renders.
+// The render-count probe relies on one useTranslations call per ValidateResult render.
 const intlProbe = vi.hoisted(() => ({ calls: 0 }));
 vi.mock("next-intl", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next-intl")>();
@@ -45,12 +43,6 @@ function Harness({
 }
 
 describe("BatchImportWizard result-table memoization", () => {
-  // Behavioral proof via a render-count probe: `ValidateResult` calls
-  // `useTranslations` exactly once per its own render (see the module mock at
-  // the top of this file), so `intlProbe.calls` tracks its render count in this
-  // isolated tree. An unrelated parent state change leaves it unchanged (memo
-  // bail-out); a changed `result` reference bumps it (real re-render), proving
-  // the bail-out is a genuine memo hit rather than a probe that never advances.
   it("does not re-render the preview when unrelated parent state changes", async () => {
     const user = userEvent.setup();
     const resultA = {
@@ -75,11 +67,9 @@ describe("BatchImportWizard result-table memoization", () => {
     const baseline = intlProbe.calls;
     expect(baseline).toBeGreaterThan(0);
 
-    // Unrelated parent state change: memoized child bails out, no extra render.
     await user.click(screen.getByTestId("bump"));
     expect(intlProbe.calls).toBe(baseline);
 
-    // A changed `result` reference re-renders the memoized child.
     await user.click(screen.getByTestId("swap"));
     await waitFor(() => expect(intlProbe.calls).toBeGreaterThan(baseline));
   });

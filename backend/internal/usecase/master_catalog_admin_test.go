@@ -15,14 +15,10 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// newTestAdminGate builds an AdminGate backed by a mockAdminChecker (defined in
-// helpers_test.go). Tests that exercise admin-gated methods use this to control
-// whether the caller is treated as an admin.
 func newTestAdminGate(isAdmin bool) *AdminGate {
 	return NewAdminGate(&mockAdminChecker{isAdmin: isAdmin})
 }
 
-// masterCardgroup returns a minimal *domain.MasterCardgroup for test assertions.
 func masterCardgroup(id string) *domain.MasterCardgroup {
 	now := time.Now().UTC()
 	return &domain.MasterCardgroup{
@@ -34,10 +30,6 @@ func masterCardgroup(id string) *domain.MasterCardgroup {
 		UpdatedAt: now,
 	}
 }
-
-// ---------------------------------------------------------------------------
-// AdminMaster
-// ---------------------------------------------------------------------------
 
 func TestMasterCatalog_AdminMaster_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
@@ -135,10 +127,6 @@ func TestMasterCatalog_AdminMaster_CountCards_PropagatesCancelled(t *testing.T) 
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
 
-// ---------------------------------------------------------------------------
-// CreateMaster
-// ---------------------------------------------------------------------------
-
 func TestMasterCatalog_CreateMaster_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
 	uc := NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, newTestAdminGate(false))
@@ -152,7 +140,7 @@ func TestMasterCatalog_CreateMaster_InvalidNameValidation(t *testing.T) {
 	t.Parallel()
 	uc := NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 	ctx := authedCtx("admin1")
-	out, err := uc.CreateMaster(ctx, CreateMasterInput{Name: "   "}) // empty after trim
+	out, err := uc.CreateMaster(ctx, CreateMasterInput{Name: "   "})
 	require.NoError(t, err)
 	require.Nil(t, out.Master)
 	require.NotNil(t, out.Validation)
@@ -184,10 +172,6 @@ func TestMasterCatalog_CreateMaster_Success(t *testing.T) {
 	require.Equal(t, 1, out.Master.Version)
 	require.Len(t, repo.createCalls, 1)
 }
-
-// ---------------------------------------------------------------------------
-// UpdateMaster
-// ---------------------------------------------------------------------------
 
 func TestMasterCatalog_UpdateMaster_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
@@ -243,7 +227,6 @@ func TestMasterCatalog_UpdateMaster_Success(t *testing.T) {
 
 func TestMasterCatalog_UpdateMaster_NotFound(t *testing.T) {
 	t.Parallel()
-	// updateFn defaults to returning ErrNotFound when nil in mock.
 	uc := NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 	ctx := authedCtx("admin1")
 	out, err := uc.UpdateMaster(ctx, "missing", UpdateMasterInput{})
@@ -252,10 +235,6 @@ func TestMasterCatalog_UpdateMaster_NotFound(t *testing.T) {
 	require.NotNil(t, out.Validation)
 	require.Equal(t, "id", out.Validation.Field)
 }
-
-// ---------------------------------------------------------------------------
-// PublishMaster
-// ---------------------------------------------------------------------------
 
 func TestMasterCatalog_PublishLifecycle_RequiresAdmin(t *testing.T) {
 	t.Parallel()
@@ -419,10 +398,6 @@ func TestMasterCatalog_PublishMaster_CountsOnLockedTx(t *testing.T) {
 	require.Equal(t, []string{"find", "count", "save"}, calls)
 }
 
-// ---------------------------------------------------------------------------
-// UnpublishMaster
-// ---------------------------------------------------------------------------
-
 func TestMasterCatalog_UnpublishMaster_Success(t *testing.T) {
 	t.Parallel()
 	mcg := masterCardgroup("id-1")
@@ -447,15 +422,10 @@ func TestMasterCatalog_UnpublishMaster_NotFound(t *testing.T) {
 	uc := NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
 	ctx := authedCtx("admin1")
 	_, err := uc.UnpublishMaster(ctx, "missing")
-	// lowerValidationInfo converts the not-found info into a *ucerr.ValidationError.
 	var ve *ucerr.ValidationError
 	require.ErrorAs(t, err, &ve)
 	require.Equal(t, "id", ve.Field)
 }
-
-// ---------------------------------------------------------------------------
-// DeleteMaster
-// ---------------------------------------------------------------------------
 
 func TestMasterCatalog_DeleteMaster_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
@@ -486,10 +456,6 @@ func TestMasterCatalog_DeleteMaster_NotFound(t *testing.T) {
 	require.Equal(t, "id", ve.Field)
 }
 
-// ---------------------------------------------------------------------------
-// ListAdminConnection
-// ---------------------------------------------------------------------------
-
 func TestMasterCatalog_ListAdminConnection_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
 	uc := NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, newTestAdminGate(false))
@@ -519,10 +485,6 @@ func TestMasterCatalog_ListAdminConnection_ReturnsPage(t *testing.T) {
 	require.Len(t, out.Items, 2)
 }
 
-// ---------------------------------------------------------------------------
-// NilAdminGate constructor panic
-// ---------------------------------------------------------------------------
-
 func TestNewMasterCatalogUsecase_NilAdminGatePanics(t *testing.T) {
 	t.Parallel()
 	defer func() {
@@ -533,10 +495,6 @@ func TestNewMasterCatalogUsecase_NilAdminGatePanics(t *testing.T) {
 	NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, nil)
 }
 
-// ---------------------------------------------------------------------------
-// PublishMaster not-found
-// ---------------------------------------------------------------------------
-
 func TestMasterCatalog_PublishMaster_NotFound(t *testing.T) {
 	t.Parallel()
 	uc := NewMasterCatalogUsecase(nil, &mockMasterCatalogRepository{}, &mockCopyMasterToUserUC{}, newTestAdminGate(true))
@@ -546,10 +504,6 @@ func TestMasterCatalog_PublishMaster_NotFound(t *testing.T) {
 	require.Equal(t, "id", ve.Field)
 	require.Zero(t, out)
 }
-
-// ---------------------------------------------------------------------------
-// UpdateMaster CountCards error after successful Update
-// ---------------------------------------------------------------------------
 
 func TestMasterCatalog_UpdateMaster_CountCardsErrorAfterUpdate(t *testing.T) {
 	t.Parallel()
@@ -570,10 +524,6 @@ func TestMasterCatalog_UpdateMaster_CountCardsErrorAfterUpdate(t *testing.T) {
 	require.Zero(t, out.CardCount)
 	require.Nil(t, out.Master)
 }
-
-// ---------------------------------------------------------------------------
-// PublishMaster CountCards error (deck exists, count fails)
-// ---------------------------------------------------------------------------
 
 func TestMasterCatalog_PublishMaster_CountCardsError(t *testing.T) {
 	t.Parallel()

@@ -12,10 +12,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// ---------------------------------------------------------------------------
-// AdminCreateMasterCard
-// ---------------------------------------------------------------------------
-
 func TestAdminCreateMasterCard_Success(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCardUC{createOut: usecase.CreateMasterCardOutcome{
@@ -26,7 +22,6 @@ func TestAdminCreateMasterCard_Success(t *testing.T) {
 	got, err := mr.AdminCreateMasterCard(context.Background(), model.NewMasterCardInput{MasterCardgroupID: "m1", Front: "front", Back: "back"})
 	require.NoError(t, err)
 
-	// Input passes through to the usecase.
 	assert.Equal(t, "m1", stub.gotCreateInput.MasterCardgroupID)
 	assert.Equal(t, "front", stub.gotCreateInput.Front)
 	assert.Equal(t, "back", stub.gotCreateInput.Back)
@@ -54,10 +49,6 @@ func TestAdminCreateMasterCard_DuplicateAsData(t *testing.T) {
 	assert.Equal(t, "old-back", dup.ExistingBack)
 	assert.NotEmpty(t, dup.Message)
 }
-
-// ---------------------------------------------------------------------------
-// AdminUpdateMasterCard
-// ---------------------------------------------------------------------------
 
 func TestAdminUpdateMasterCard_Success(t *testing.T) {
 	t.Parallel()
@@ -96,10 +87,6 @@ func TestAdminUpdateMasterCard_ValidationAsData(t *testing.T) {
 	assert.Equal(t, "front is required", ve.Message)
 }
 
-// ---------------------------------------------------------------------------
-// AdminDeleteMasterCard / AdminDeleteMasterCards
-// ---------------------------------------------------------------------------
-
 func TestAdminDeleteMasterCard_Success(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCardUC{}
@@ -121,10 +108,6 @@ func TestAdminDeleteMasterCards_Success(t *testing.T) {
 	assert.Equal(t, 3, n)
 	assert.Equal(t, []string{"a", "b", "c"}, stub.gotBulkIDs)
 }
-
-// ---------------------------------------------------------------------------
-// AdminImportMasterCards
-// ---------------------------------------------------------------------------
 
 func TestAdminImportMasterCards_Success(t *testing.T) {
 	t.Parallel()

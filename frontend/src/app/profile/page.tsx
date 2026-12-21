@@ -8,9 +8,6 @@ import { ProfilePageClient } from "./profile-page-client";
 
 export const metadata: Metadata = { title: "Profile" };
 
-// Core profile every viewer needs. Deliberately excludes newCardRatio: that
-// field backs only the admin-only slider, so its availability must never gate
-// the core profile load. It is fetched separately in MeNewCardRatioQuery below.
 const MeQuery = graphql(`
   query Me {
     me {
@@ -23,11 +20,7 @@ const MeQuery = graphql(`
   }
 `);
 
-// newCardRatio backs the admin-only new-card-ratio slider. It is fetched
-// separately, and only for admins, so a backend that cannot yet serve the field
-// — e.g. during a rolling deploy where the frontend ships this query before the
-// backend serves it — leaves the ratio unavailable while the rest of the
-// profile remains usable.
+// During a rolling deploy, the backend may lack newCardRatio while the rest of the profile is available.
 const MeNewCardRatioQuery = graphql(`
   query MeNewCardRatio {
     me {
@@ -57,12 +50,7 @@ export default async function ProfilePage() {
     throw new Error("/profile: me returned null with no error");
   }
 
-  // The admin-only ratio is a secondary, optional fetch. A genuine
-  // UNAUTHENTICATED (session expired between the two fetches) still redirects to
-  // /login, keeping the repo-wide auth-gated-RSC invariant. Any OTHER failure —
-  // notably a backend that cannot serve the field yet (schema desync raises a
-  // validation error, not UNAUTHENTICATED) — leaves the ratio unavailable so
-  // the core profile stays up. The backend supplies the default for unset ratios.
+  // The session can expire between requests.
   let newCardRatio: { numerator: number; denominator: number } | null = null;
   if (auth.isAdmin) {
     try {

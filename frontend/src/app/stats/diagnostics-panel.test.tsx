@@ -75,8 +75,7 @@ describe("<DiagnosticsPanel>", () => {
     const user = userEvent.setup();
     renderPanel({
       ...performanceWindows,
-      // A dormant window carries no gated reviews either — the gated count is a
-      // subset of the total, so it can never exceed it.
+      // Gated reviews are a subset of all reviews in the window.
       days7: { ...performanceWindows.days7, reviewCount: 0, knownReviewCount: 0 },
     });
 
@@ -103,16 +102,13 @@ describe("<DiagnosticsPanel>", () => {
     expect(tile("Lapse").getByText("—")).toBeInTheDocument();
     expect(tile("Lapse").getByText("No reviews of learned cards yet")).toBeInTheDocument();
 
-    // Only the two gated tiles change; the whole-window tiles keep their values.
     expect(tile("Success").getByText("84%")).toBeInTheDocument();
     expect(tile("Streak").getByText("9 days")).toBeInTheDocument();
     expect(tile("Reviews").getByText("1,430")).toBeInTheDocument();
   });
 
   it("falls back to the empty state when knownReviewCount is absent from the result", () => {
-    // A query under-selection or an out-of-sync mock leaves this non-null-typed
-    // field undefined at runtime; the gate must land on the empty state, never on
-    // the misleading "0%" it exists to remove.
+    // An incomplete query or stale mock can leave this non-null field undefined.
     const { knownReviewCount: _absent, ...days365 } = performanceWindows.days365;
     renderPanel({
       ...performanceWindows,

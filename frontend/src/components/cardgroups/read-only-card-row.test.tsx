@@ -14,7 +14,6 @@ describe("<ReadOnlyCardRow>", () => {
 
   it("renders no edit chrome — no selection checkbox, no delete button, no row button", () => {
     render(<ReadOnlyCardRow card={CARD} />);
-    // The editable CardRow exposes these; the read-only row must not.
     expect(screen.queryByTestId("card-select-mc-1")).toBeNull();
     expect(screen.queryByTestId("card-delete-mc-1")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();

@@ -29,14 +29,7 @@ func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
 }
 
-// dockerFreeTests names the tests in this directory that are known to need no
-// database. Both `package repository` (white-box mapper and classifier tests)
-// and `package repository_test` files compile into one test binary with one
-// TestMain, so a Docker outage takes the whole directory down unless the run is
-// narrowed to this set. Narrowing rather than skipping is what the degradation
-// needs: every other test dereferences the package-level testDB, so leaving them
-// enabled would nil-panic instead of skipping. Add a new Docker-free test's name
-// here, or it will not run when Docker is unavailable.
+// Both test packages share TestMain. Without Docker, DB-backed tests would dereference a nil testDB.
 const dockerFreeTests = "^(TestBulkStatementChunk_|TestClassify|TestConstraintClassifiers_|TestCursorWhere_|" +
 	"TestClampPageSize_|TestSearchLikePattern_|TestEmptyIDs_|TestDomainRejectsOverCapEmoji|TestEscapeLikePattern|TestFindRolesByIDs_|TestIncompressibleFront_|" +
 	"TestMasterCardgroupToDomain_|TestOrderClause_|TestPgConstraintViolation|" +
@@ -51,8 +44,7 @@ func runTests(m *testing.M) int {
 		tcpostgres.WithDatabase("flamingo_test"),
 		tcpostgres.WithUsername("test"),
 		tcpostgres.WithPassword("test"),
-		// Required on macOS/Windows; the default wait is racy against postgres's
-		// init-time restart and causes "connection reset by peer" on first connect.
+		// On macOS and Windows, the default wait can race with the Postgres restart during initialization.
 		tcpostgres.BasicWaitStrategies(),
 	)
 	if err != nil {
@@ -82,10 +74,8 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 
-	// This pool is shared by every test in the package. Tests holding connections while waiting
-	// for another, such as lock-race tests polling pg_locks or pg_blocking_pids, must not run
-	// in parallel and must need at most MaxConns connections in total; otherwise parallel peers
-	// can exhaust the pool and deadlock.
+	// Tests that hold connections while waiting for another can deadlock if they exhaust the shared pool.
+	// Run them serially and keep their total connection use within MaxConns.
 	db, err := database.Open(ctx, database.Config{URL: dsn, MaxConns: 4})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open db: %v\n", err)
@@ -98,25 +88,13 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
-// runDockerFreeOnly degrades a local run whose container runtime is unreachable:
-// the DB-backed suite is dropped and only dockerFreeTests execute, so a
-// contributor without Docker still sees per-test results for the pure mappers
-// and classifiers instead of one opaque bootstrap failure. The exit code stays
-// non-zero regardless, because a container that will not start is never a pass:
-// an image-pull failure, a port conflict or a dead daemon would otherwise print
-// `ok` while the other ~280 tests never ran, and the banner below is the only
-// contrary signal — one that any summarizing test wrapper strips. CI keeps the
-// hard failure above so it never spends time on a degraded run at all.
+// Test wrappers can hide the warning that the database suite never ran and report a false pass.
 func runDockerFreeOnly(m *testing.M, cause error) int {
 	fmt.Fprintf(os.Stderr,
 		"repository: test container unavailable (%v)\nrepository: skipping the DB-backed suite; running only the Docker-free tests %s\n",
 		cause, dockerFreeTests)
-	// testing registers its flags before TestMain runs but parses them inside
-	// m.Run, so the value has to be parsed here for the override to stick.
-	// The override is unconditional: honouring an explicit -run that names a
-	// DB-backed test would nil-dereference testDB rather than skip. Announce the
-	// replacement so a developer whose -run was dropped cannot read the surviving
-	// results as an answer about the test they actually asked for.
+	// M.Run parses flags late enough to overwrite the filter unless we parse them first.
+	// An explicit -run could select a test that dereferences a nil testDB.
 	flag.Parse()
 	if f := flag.Lookup("test.run"); f != nil && f.Value.String() != "" {
 		fmt.Fprintf(os.Stderr,
@@ -136,8 +114,6 @@ func runDockerFreeOnly(m *testing.M, cause error) int {
 	return code
 }
 
-// insertAuthUser inserts a fresh row in auth.users so the trigger creates a
-// user. Returns the new user id (string uuid).
 func insertAuthUser(t *testing.T, ctx context.Context) string {
 	t.Helper()
 	id := uuid.NewString()
@@ -160,8 +136,6 @@ func sqlDBHandle(t *testing.T) *sql.DB {
 	return sqlDB
 }
 
-// userTimestamps reads users.created_at and users.updated_at, which the
-// domain type does not carry.
 func userTimestamps(t *testing.T, ctx context.Context, id string) (created, updated time.Time) {
 	t.Helper()
 	if err := sqlDBHandle(t).QueryRowContext(ctx,
@@ -269,7 +243,7 @@ func TestUpdate_Success_DisplayNameOnly(t *testing.T) {
 	repo := repository.NewUserRepository(testDB.GORM)
 
 	beforeCreated, beforeUpdated := userTimestamps(t, ctx, id)
-	// Ensure now() advances past the created_at default when the trigger fires.
+	// The trigger needs a later now() than the created_at default.
 	time.Sleep(5 * time.Millisecond)
 
 	name := "Alice"
@@ -348,8 +322,6 @@ func TestUpdate_EmptyStringClearsField(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update (clear): %v", err)
 	}
-	// Cleared field persists as empty string, not NULL — the pointer stays
-	// non-nil and dereferences to "".
 	if got.DisplayName == nil {
 		t.Fatalf("DisplayName should be non-nil empty string, got nil")
 	}
@@ -378,10 +350,6 @@ func TestUser_OnDeleteCascade(t *testing.T) {
 	}
 }
 
-// deleteAuthUserInTx runs DeleteAuthUserTx inside a real transaction, mirroring
-// the usecase-layer call shape (guard + delete under one advisory lock). The
-// sentinel returned by the repository must survive the transaction boundary, so
-// the closure's error is returned verbatim.
 func deleteAuthUserInTx(ctx context.Context, repo repository.UserRepository, id string) error {
 	return testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return repo.DeleteAuthUserTx(ctx, repository.NewTxForTest(tx), id)
@@ -405,8 +373,6 @@ func TestDeleteAuthUserTx_Success(t *testing.T) {
 	}
 }
 
-// TestAuthUserExists covers both arms of the existence probe Me uses to tell a
-// deleted account apart from an unprovisioned public.users row.
 func TestAuthUserExists(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -444,9 +410,6 @@ func TestDeleteAuthUserTx_NotFound(t *testing.T) {
 	}
 }
 
-// TestDeleteAuthUserTx_CascadesOwnedCardgroup proves DeleteAuthUserTx (not a raw
-// SQL statement) drives the ON DELETE CASCADE chain down to a user-owned
-// cardgroup row.
 func TestDeleteAuthUserTx_CascadesOwnedCardgroup(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -481,14 +444,12 @@ func TestUpdate_EmptyPatchReturnsCurrentRow(t *testing.T) {
 
 	repo := repository.NewUserRepository(testDB.GORM)
 
-	// 1) Fetch the row and record the baseline.
 	before, err := repo.FindByID(ctx, id)
 	if err != nil {
 		t.Fatalf("FindByID: %v", err)
 	}
 	_, beforeUpdated := userTimestamps(t, ctx, id)
 
-	// 2) Empty patch must not touch the DB, so updated_at stays the same.
 	after, err := repo.Update(ctx, id, repository.UserUpdate{})
 	if err != nil {
 		t.Fatalf("Update with empty patch: %v", err)
@@ -643,9 +604,6 @@ func TestUserRepository_Update_EmptyPatch_KeepsVersion(t *testing.T) {
 	}
 }
 
-// TestUserRepository_SelfUpdateInvalidatesStaleAdminVersion pins that a
-// self-service Update between an admin's read and save makes the admin's
-// stale expectedVersion fail instead of overwriting the user's change.
 func TestUserRepository_SelfUpdateInvalidatesStaleAdminVersion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -722,7 +680,6 @@ func TestUserRepo_LastSignInByUserIDs(t *testing.T) {
 	repo := repository.NewUserRepository(testDB.GORM)
 	sqlDB := sqlDBHandle(t)
 
-	// A user with a recorded last sign-in.
 	withTS := uuid.NewString()
 	ts := time.Date(2026, 6, 15, 10, 30, 0, 0, time.UTC)
 	if _, err := sqlDB.ExecContext(ctx,
@@ -731,9 +688,7 @@ func TestUserRepo_LastSignInByUserIDs(t *testing.T) {
 		t.Fatalf("insert withTS: %v", err)
 	}
 
-	// A user that has never signed in (last_sign_in_at NULL).
 	noTS := insertAuthUser(t, ctx)
-	// An id with no auth.users row at all.
 	unknown := uuid.NewString()
 
 	got, err := repo.LastSignInByUserIDs(ctx, []string{withTS, noTS, unknown})

@@ -16,16 +16,12 @@ import (
 	"backend/internal/repository"
 )
 
-// countingRepo is a function-table test double for repository.UserRepository.
-// Unconfigured methods panic so an unexpected call fails loudly.
 type countingRepo struct {
 	findByID            func(ctx context.Context, id string) (*domain.User, error)
 	update              func(ctx context.Context, id string, patch repository.UserUpdate) (*domain.User, error)
 	lastSignInByUserIDs func(ctx context.Context, ids []string) (map[string]*time.Time, error)
 }
 
-// emptyUserRoleRepoStub is a UserRoleRepository stub where only ListByUserIDs
-// is configured (returns empty map). All other methods panic if called.
 type emptyUserRoleRepoStub struct{}
 
 func (emptyUserRoleRepoStub) HasRole(_ context.Context, _ string, _ domain.RoleName) (bool, error) {
@@ -54,7 +50,6 @@ func emptyUserRoleRepo() repository.UserRoleRepository {
 	return emptyUserRoleRepoStub{}
 }
 
-// countingCardgroupRepo is a minimal test double for repository.CardgroupRepository.
 type countingCardgroupRepo struct {
 	findByIDs func(ctx context.Context, ids []string) (map[string]*domain.Cardgroup, error)
 }
@@ -183,9 +178,6 @@ func (r *countingRepo) UpdateTxVersioned(_ context.Context, _ repository.Tx, _ s
 	panic("countingRepo.UpdateTxVersioned not configured")
 }
 
-// ListPage satisfies repository.UserRepository. The loader-layer tests never
-// hit cursor pagination, so this fixture panics if called — surfacing any
-// accidental coupling instead of silently returning a fabricated empty page.
 func (r *countingRepo) ListPage(
 	_ context.Context,
 	_ *string,
@@ -199,22 +191,14 @@ func (r *countingRepo) CountMatching(ctx context.Context, search *string) (int64
 	panic("unexpected count")
 }
 
-// DeleteAuthUserTx satisfies repository.UserRepository. Loader-layer tests never
-// invoke account deletion; panic if called so accidental coupling is surfaced.
 func (r *countingRepo) DeleteAuthUserTx(_ context.Context, _ repository.Tx, _ string) error {
 	panic("countingRepo.DeleteAuthUserTx not configured")
 }
 
-// AuthUserExists satisfies repository.UserRepository. Loader-layer tests never
-// probe auth-row existence; panic if called so accidental coupling is surfaced.
 func (r *countingRepo) AuthUserExists(_ context.Context, _ string) (bool, error) {
 	panic("countingRepo.AuthUserExists not configured")
 }
 
-// LastSignInByUserIDs satisfies repository.UserRepository. Configure the
-// lastSignInByUserIDs func to exercise the LastSignInByUserID loader; the
-// card/cardgroup loader tests leave it nil and panic if it is unexpectedly
-// invoked.
 func (r *countingRepo) LastSignInByUserIDs(ctx context.Context, ids []string) (map[string]*time.Time, error) {
 	if r.lastSignInByUserIDs == nil {
 		panic("countingRepo.LastSignInByUserIDs not configured")
@@ -222,16 +206,10 @@ func (r *countingRepo) LastSignInByUserIDs(ctx context.Context, ids []string) (m
 	return r.lastSignInByUserIDs(ctx, ids)
 }
 
-// SetLastViewedCardgroup satisfies repository.UserRepository. Loader-layer
-// tests never invoke this path; panic if called so accidental coupling is
-// surfaced rather than silently no-oped.
 func (r *countingRepo) SetLastViewedCardgroup(_ context.Context, _, _ string) error {
 	panic("countingRepo.SetLastViewedCardgroup not configured")
 }
 
-// countingUserPreferenceRepo is a minimal test double for
-// userPreferenceReader. Tests that do not exercise the UserPreference loader
-// use emptyUserPreferenceRepo() so the stub is always a no-op.
 type countingUserPreferenceRepo struct {
 	findByUserIDs func(ctx context.Context, userIDs []string) ([]*domain.UserPreference, error)
 }
@@ -243,17 +221,14 @@ func (r *countingUserPreferenceRepo) FindByUserIDs(ctx context.Context, userIDs 
 	return r.findByUserIDs(ctx, userIDs)
 }
 
-// UpsertLastViewedCardgroup is needed to satisfy repository.UserPreferenceRepository.
 func (r *countingUserPreferenceRepo) UpsertLastViewedCardgroup(_ context.Context, _ domain.UserID, _ domain.CardgroupID) error {
 	panic("countingUserPreferenceRepo.UpsertLastViewedCardgroup not configured")
 }
 
-// UpsertLearnDisplayMode is needed to satisfy repository.UserPreferenceRepository.
 func (r *countingUserPreferenceRepo) UpsertLearnDisplayMode(_ context.Context, _, _ string) error {
 	panic("countingUserPreferenceRepo.UpsertLearnDisplayMode not configured")
 }
 
-// UpsertNewCardRatio is needed to satisfy repository.UserPreferenceRepository.
 func (r *countingUserPreferenceRepo) UpsertNewCardRatio(_ context.Context, _ string, _, _ int) error {
 	panic("countingUserPreferenceRepo.UpsertNewCardRatio not configured")
 }

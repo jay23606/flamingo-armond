@@ -23,12 +23,6 @@ func TestFSRSSchedulerApplyIsPure(t *testing.T) {
 	require.Equal(t, now, got.LastReview)
 }
 
-// TestFSRSScheduler_Apply_InvalidPhasePanics pins the guard in front of the
-// fsrs.State cast. The library dispatches on that value with no default arm, so
-// an unrecognised phase would return a zero-valued scheduling result and
-// silently wipe the card's state instead of failing. No caller can construct an
-// invalid phase today — this is a programmer-error guard, so it panics rather
-// than widening the domain.FSRSScheduler signature to return an error.
 func TestFSRSScheduler_Apply_InvalidPhasePanics(t *testing.T) {
 	t.Parallel()
 
@@ -44,7 +38,6 @@ func TestFSRSScheduler_Apply_InvalidPhasePanics(t *testing.T) {
 		}, "an unrecognised FSRSPhase must fail loudly, not schedule from a zero-valued result")
 	}
 
-	// Every recognised phase still schedules normally.
 	for _, phase := range []domain.FSRSPhase{
 		domain.FSRSPhaseNew,
 		domain.FSRSPhaseLearning,
@@ -60,12 +53,7 @@ func TestFSRSScheduler_Apply_InvalidPhasePanics(t *testing.T) {
 	}
 }
 
-// TestFSRSScheduler_Apply_InvalidRatingPanics pins the grade guard at the
-// scheduler boundary. v4's validateRating rejects an out-of-range grade, which
-// Apply also turns into a panic, so the guard is what keeps the failure
-// attributable: it names the caller's grade instead of surfacing a library
-// validation string. That is the same programmer-error guard as the
-// invalid-phase one above.
+// The explicit grade guard keeps failures attributable to the caller's grade because v4 also rejects invalid ratings.
 func TestFSRSScheduler_Apply_InvalidRatingPanics(t *testing.T) {
 	t.Parallel()
 
@@ -80,7 +68,6 @@ func TestFSRSScheduler_Apply_InvalidRatingPanics(t *testing.T) {
 		}, "an out-of-range Rating must fail loudly before reaching the scheduler library")
 	}
 
-	// Every recognised rating still schedules normally.
 	for _, rating := range []domain.Rating{
 		domain.RatingAgain,
 		domain.RatingHard,
@@ -95,12 +82,7 @@ func TestFSRSScheduler_Apply_InvalidRatingPanics(t *testing.T) {
 	}
 }
 
-// TestFSRSScheduler_Apply_StabilityBelowLibraryMinimumPanics pins Apply's
-// independent behaviour for a sub-minimum stability. The repository guard now
-// rejects this value at load time, so the panic is unreachable through the
-// application. Apply is also reachable from in-process callers that never went
-// through the repository, and swallowing the error would persist a zero-valued
-// SchedulingInfo with stability 0, difficulty 0 and a zero-time due.
+// In-process callers can bypass repository validation, and swallowing the library error would persist a zero-valued SchedulingInfo.
 func TestFSRSScheduler_Apply_StabilityBelowLibraryMinimumPanics(t *testing.T) {
 	t.Parallel()
 
@@ -121,8 +103,7 @@ func TestFSRSScheduler_Apply_StabilityBelowLibraryMinimumPanics(t *testing.T) {
 		scheduler.Apply(state, domain.RatingGood, now)
 	}, "a stability the library rejects must fail loudly, not schedule from a zero-valued result")
 
-	// The library's floor is 0.001, and the boundary itself is accepted — so the
-	// panic above is the rejection of that specific value, not of the fixture.
+	// The library's stability floor is 0.001.
 	state.Stability = 0.001
 	require.NotPanics(t, func() {
 		scheduler.Apply(state, domain.RatingGood, now)
@@ -155,10 +136,7 @@ func TestFSRSSchedulerApplyGoldenTransitions(t *testing.T) {
 		lapses        int
 		outState      domain.FSRSPhase
 	}{
-		// Long-term scheduling mode (EnableShortTerm=false): every rating schedules a
-		// whole-day interval and lands in the Review phase — the sub-day Learning /
-		// Relearning steps are skipped, so the learning/review/relearning rows for a
-		// given rating collapse onto identical values.
+		// Long-term scheduling skips sub-day learning steps, making learning/review/relearning rows identical for each rating.
 		{"new_again", domain.FSRSPhaseNew, domain.RatingAgain, 24, 0.212000000000, 6.413300000000, 1, 2, 0, domain.FSRSPhaseReview},
 		{"new_hard", domain.FSRSPhaseNew, domain.RatingHard, 48, 1.293100000000, 5.112170705601, 2, 2, 0, domain.FSRSPhaseReview},
 		{"new_good", domain.FSRSPhaseNew, domain.RatingGood, 72, 2.306500000000, 2.118103970459, 3, 2, 0, domain.FSRSPhaseReview},
@@ -204,8 +182,7 @@ func TestNewFSRSScheduler_KeepsLongTermMode(t *testing.T) {
 
 	algo := NewFSRSScheduler().algo
 
-	// These assertions defend against the measured silent fallback caused by
-	// RequestRetention = 0, MaximumInterval = 0 or 73000, and a NaN weight.
+	// RequestRetention = 0, MaximumInterval = 0 or 73000, and NaN weights trigger silent fallback.
 	require.False(t, algo.EnableShortTerm)
 	require.Equal(t, 0.9, algo.RequestRetention)
 	require.Equal(t, 36500.0, algo.MaximumInterval)

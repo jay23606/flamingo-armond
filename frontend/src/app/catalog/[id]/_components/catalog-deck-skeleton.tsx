@@ -3,17 +3,9 @@
 import { useTranslations } from "next-intl";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for the `/catalog/[id]` deck-detail route. Mirrors the
- * resolved layout — the DetailPageHeader app bar (back / count / import) with a
- * centered title and badge row, then a single-column read-only card list — to
- * prevent CLS while `CatalogDeckContent` awaits the two parallel GraphQL fetches.
- *
- * Client component on purpose: this is a `<Suspense>` fallback, and next-intl's
- * server-side `useTranslations` resolves its config through `use(...)`, which
- * would suspend the fallback itself and escalate rendering to the parent
- * boundary. Reading the messages from `NextIntlClientProvider` is synchronous.
- */
+// Match the resolved layout to prevent layout shifts.
+// Server-side useTranslations can suspend the fallback itself and defer rendering
+// to the parent boundary. NextIntlClientProvider supplies messages synchronously.
 export function CatalogDeckSkeleton() {
   const t = useTranslations("Catalog");
 

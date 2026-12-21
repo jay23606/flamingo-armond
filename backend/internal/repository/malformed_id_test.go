@@ -230,7 +230,6 @@ func TestClassifyMalformedClientIDAtRepositoryLookups(t *testing.T) {
 	}
 }
 
-// The fake driver fails every query, so a nil error proves no query was issued.
 func TestFindRolesByIDs_DropsMalformedIDsWithoutQuerying(t *testing.T) {
 	t.Parallel()
 
@@ -246,7 +245,6 @@ func TestFindRolesByIDs_DropsMalformedIDsWithoutQuerying(t *testing.T) {
 	}
 }
 
-// The fake driver fails every query and execution, including deletes.
 func TestEmptyIDs_IssueNoQuery(t *testing.T) {
 	t.Parallel()
 

@@ -12,26 +12,11 @@ import { UpdateLearnDisplayModeMutation } from "./mutations";
 
 const MODES: readonly LearnDisplayMode[] = ["FLIP_TO_REVEAL", "ALWAYS_VISIBLE"];
 
-/**
- * Learn display-mode toggle on `/profile`: lets the signed-in user choose
- * whether the back of a flashcard is hidden until tapped ("Flip to reveal",
- * the default) or shown alongside the front from the start ("Always visible").
- *
- * Each option writes immediately via `updateLearnDisplayMode`; the chosen value
- * is reflected optimistically in local state so the segmented control updates
- * without waiting for the round-trip. No Apollo `optimisticResponse` is used:
- * the mutation can return UNAUTHENTICATED and Apollo v3 does not reliably roll
- * back optimistic writes on typed GraphQL errors. Apollo normalizes the
- * returned `User` by `id`, so no manual cache update is needed.
- */
+// Apollo v3 can fail to roll back optimistic writes on UNAUTHENTICATED errors.
 export function DisplayModeSection({ initialMode }: { initialMode: LearnDisplayMode }) {
   const t = useTranslations("Profile");
   const tCommon = useTranslations("Common");
   const [mode, setMode] = useState<LearnDisplayMode>(initialMode);
-  // Surfaced when a save fails, mirroring ProfileForm's banner approach on this
-  // page: UNAUTHENTICATED maps to the session-expired copy, FORBIDDEN to the
-  // permission-denied copy, anything else to the generic "something went wrong"
-  // message. Cleared at the start of each new selection.
   const [saveError, setSaveError] = useState<string | null>(null);
   const [updateMode, { loading }] = useMutation(UpdateLearnDisplayModeMutation);
 
@@ -48,8 +33,6 @@ export function DisplayModeSection({ initialMode }: { initialMode: LearnDisplayM
     try {
       await updateMode({ variables: { mode: next } });
     } catch (err) {
-      // Roll the segmented control back to the previously committed mode so the
-      // UI never shows a value the server rejected.
       setMode(previous);
       setSaveError(
         mutationAuthBanner(err, {

@@ -48,8 +48,6 @@ describe("DetailPageHeader", () => {
       />,
     );
     expect(screen.getByTestId("status-slot")).toBeInTheDocument();
-    // querySelectorAll returns matches in document order: the title precedes the
-    // status indicator, so the status renders one tier below the title.
     const ordered = Array.from(container.querySelectorAll('h1, [data-testid="status-slot"]'));
     expect(ordered[0]?.tagName.toLowerCase()).toBe("h1");
     expect(ordered[1]?.getAttribute("data-testid")).toBe("status-slot");

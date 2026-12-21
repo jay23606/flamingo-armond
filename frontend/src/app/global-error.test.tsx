@@ -5,10 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import GlobalError from "./global-error";
 
 describe("<GlobalError>", () => {
-  // React emits a console.error about invalid HTML nesting when a component
-  // returns <html>/<body> into jsdom's existing document.body. Suppress the
-  // known React DOM nesting validation warning narrowly so the suite does not
-  // fail on infrastructure noise, but still surfaces unexpected errors.
+  // React warns when the test renders <html> inside the existing document body.
   const domNestingPattern =
     /Warning: validateDOMNesting|Warning:.*<html>|Warning:.*<body>|Cannot update a component|An update to.*inside a test/;
 
@@ -18,8 +15,6 @@ describe("<GlobalError>", () => {
     consoleErrorSpy = vi.spyOn(console, "error").mockImplementation((...args) => {
       const msg = typeof args[0] === "string" ? args[0] : "";
       if (domNestingPattern.test(msg)) return;
-      // Let any other console.error through to the actual implementation so
-      // unexpected errors are still visible.
     });
   });
 
@@ -68,12 +63,10 @@ describe("<GlobalError>", () => {
   });
 
   it("logs error to console.error with [global-error] scope prefix", () => {
-    // Use a fresh spy that captures calls instead of suppressing them.
     consoleErrorSpy.mockRestore();
     const logSpy = vi.spyOn(console, "error").mockImplementation((...args) => {
       const msg = typeof args[0] === "string" ? args[0] : "";
       if (domNestingPattern.test(msg)) return;
-      // pass through non-nesting calls so we can capture [global-error]
     });
 
     render(
@@ -92,7 +85,7 @@ describe("<GlobalError>", () => {
     );
 
     logSpy.mockRestore();
-    // Re-install the nesting suppressor so afterEach.mockRestore() is a no-op.
+    // Keep afterEach's mockRestore harmless.
     consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
   });
 });

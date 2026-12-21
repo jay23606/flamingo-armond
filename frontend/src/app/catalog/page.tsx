@@ -11,9 +11,7 @@ import CatalogClient from "./catalog-client";
 export const metadata: Metadata = { title: "Catalog" };
 
 export default async function CatalogPage() {
-  // Auth check runs OUTSIDE the Suspense boundary so an unauthenticated request
-  // redirects to /login before any streaming starts. If the redirect ran from
-  // within the suspended subtree, the skeleton would flash before the navigation.
+  // Redirecting inside Suspense would briefly show the skeleton before login.
   await requireAuthenticated("/login");
 
   return (
@@ -23,14 +21,7 @@ export default async function CatalogPage() {
   );
 }
 
-/**
- * Inner async server component that performs the GraphQL fetch. Extracted from
- * `CatalogPage` so the route shell can stream while this query resolves.
- *
- * Exported as a named export (not the default) so the RSC test can invoke it
- * directly without going through React's Suspense renderer; the outer page test
- * verifies the Suspense boundary and skeleton fallback separately.
- */
+// A named export lets the RSC test bypass React's Suspense renderer.
 export async function CatalogContent() {
   let data: MasterCatalogQueryType;
   try {
@@ -39,7 +30,6 @@ export async function CatalogContent() {
       revalidate: 0,
     });
   } catch (err) {
-    // Structural parse per .claude/rules/frontend-rsc-error-handling.md.
     redirectIfAuthError(err, "/login");
     console.error("[catalog] gqlFetch failed:", {
       name: err instanceof Error ? err.name : "unknown",

@@ -42,8 +42,6 @@ func newNewCardRatioSrv(
 	return srv
 }
 
-// mustNewCardRatio builds a validated ratio for fixtures; a bad literal is a
-// test bug, so fail hard rather than thread the error through.
 func mustNewCardRatio(t *testing.T, num, den int) domain.NewCardRatio {
 	t.Helper()
 	r, err := domain.ParseNewCardRatio(num, den)
@@ -107,7 +105,6 @@ func TestUpdateNewCardRatio_ReturnsUpdatedRatio(t *testing.T) {
 	mock := &mockUpdateNewCardRatioUsecase{
 		user: &domain.User{ID: "u-1"},
 		onSet: func(num, den int) {
-			// 3/10 is already reduced, so ParseNewCardRatio round-trips it.
 			ratio := mustNewCardRatio(t, num, den)
 			prefs["u-1"] = &domain.UserPreference{UserID: "u-1", NewCardRatio: ratio}
 		},
@@ -144,8 +141,6 @@ func TestUpdateNewCardRatio_ReturnsUpdatedRatio(t *testing.T) {
 	}
 }
 
-// meNewCardRatio extracts data.me.newCardRatio from a GraphQL response, failing
-// the test if the path is absent.
 func meNewCardRatio(t *testing.T, resp map[string]any) map[string]any {
 	t.Helper()
 	data, _ := resp["data"].(map[string]any)

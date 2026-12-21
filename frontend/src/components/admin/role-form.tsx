@@ -11,20 +11,11 @@ import { roleSchema } from "@/schemas/role";
 type RoleFormProps = {
   defaultValues: { name: string };
   submit: (values: { name: string }) => Promise<void>;
-  /** Label rendered on the submit button (e.g. "Create", "Save"). */
   submitLabel: string;
-  /** Parent passes Apollo mutation `loading` state. */
   submitting?: boolean;
-  /** When true, the input + submit button are disabled with no path back to enabled. */
   readOnly?: boolean;
-  /** Optional cancel action rendered next to the submit button. */
   onCancel?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
-  /**
-   * Fires on each field value change (the create sheet uses it to clear a stale
-   * validation banner as the user edits — the explicit replacement for the
-   * former `<div onInput>` wrapper).
-   */
   onEdit?: () => void;
 };
 

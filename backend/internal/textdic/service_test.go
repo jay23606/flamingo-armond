@@ -1,5 +1,3 @@
-// Package textdic_test exercises the public Process entrypoint exposed
-// by service.go.
 package textdic_test
 
 import (
@@ -11,32 +9,26 @@ import (
 	"backend/internal/textdic"
 )
 
-// jp builds a Japanese-script string from raw rune code points so committed
-// source stays ASCII-only (per the repository language policy) while the
-// lexer sees real Hiragana/Katakana/Han runes at runtime.
+// Use rune code points to comply with the repository's ASCII-only source policy.
 func jp(runes ...rune) string { return string(runes) }
 
-// Japanese fragments shared across tests. Built from raw code points so all
-// CJK literals stay auditable in one place.
 var (
-	defRingo = jp(0x308A, 0x3093, 0x3054) // hiragana "ringo" (apple)
-	defDog   = jp(0x72AC)                 // han "dog"
-	defCat   = jp(0x732B)                 // han "cat"
-	defBird  = jp(0x9CE5)                 // han "bird"
-	defFish  = jp(0x9B5A)                 // han "fish"
-	defBook  = jp(0x672C)                 // han "book"
+	defRingo = jp(0x308A, 0x3093, 0x3054)
+	defDog   = jp(0x72AC)
+	defCat   = jp(0x732B)
+	defBird  = jp(0x9CE5)
+	defFish  = jp(0x9B5A)
+	defBook  = jp(0x672C)
 
-	// Snippet fragments that appear in notion_dict_repro.txt skip rows.
-	snipInyou   = jp(0x300C, 0x5F15, 0x7528, 0x300D)         // quotation wrapped in corner brackets
-	snipChushak = jp(0xFF08, 0x6CE8, 0x91C8, 0xFF09)         // annotation in parentheses
-	snipHosoku  = jp(0x300E, 0x88DC, 0x8DB3, 0x300F)         // supplement in double-corner brackets
-	snipLabel   = jp(0x3010, 0x30E9, 0x30D9, 0x30EB, 0x3011) // label in square brackets
-	snipChu     = jp(0x3014, 0x6CE8, 0x3015)                 // note in tortoise-shell brackets
-	snipMemo    = jp(0x3008, 0x30E1, 0x30E2, 0x3009)         // memo in angle brackets
-	snipBiko    = jp(0xFF08, 0x5099, 0x8003, 0xFF09)         // remarks in parentheses
+	snipInyou   = jp(0x300C, 0x5F15, 0x7528, 0x300D)
+	snipChushak = jp(0xFF08, 0x6CE8, 0x91C8, 0xFF09)
+	snipHosoku  = jp(0x300E, 0x88DC, 0x8DB3, 0x300F)
+	snipLabel   = jp(0x3010, 0x30E9, 0x30D9, 0x30EB, 0x3011)
+	snipChu     = jp(0x3014, 0x6CE8, 0x3015)
+	snipMemo    = jp(0x3008, 0x30E1, 0x30E2, 0x3009)
+	snipBiko    = jp(0xFF08, 0x5099, 0x8003, 0xFF09)
 
-	// hiragana is used as back-only test input in TestProcess_SnippetExtraction.
-	hiragana = jp(0x3072, 0x3089, 0x304C, 0x306A) // hiragana script
+	hiragana = jp(0x3072, 0x3089, 0x304C, 0x306A)
 )
 
 //go:embed testdata/notion_dict_repro.txt
@@ -61,7 +53,6 @@ func TestProcess_EmptyPayload(t *testing.T) {
 	if errs[0].Message != "empty payload" {
 		t.Errorf("Message: got %q want %q", errs[0].Message, "empty payload")
 	}
-	// Payload-level errors are hard errors with an empty snippet.
 	if errs[0].Kind != textdic.SkipKindHard {
 		t.Errorf("Kind: got %v want SkipKindHard", errs[0].Kind)
 	}
@@ -164,9 +155,6 @@ func TestProcess_LineWithOnlyParenBackIsSkipped(t *testing.T) {
 func TestProcess_LineWithOnlyBracketBackIsSkipped(t *testing.T) {
 	t.Parallel()
 
-	// Symmetric counterpart to TestProcess_LineWithOnlyParenBackIsSkipped:
-	// `[` and `(` both go through canStartDefinition, so a line that starts
-	// with `[` also lacks a WORD token and must be skipped.
 	input := "[bracket] only\n" +
 		"fine " + defCat + "\n"
 
@@ -188,10 +176,6 @@ func TestProcess_LineWithOnlyBracketBackIsSkipped(t *testing.T) {
 func TestProcess_IdeographicSpaceBeforeBracketSplits(t *testing.T) {
 	t.Parallel()
 
-	// U+3000 (ideographic space) is classified as Japanese via isJapanese(r),
-	// so lexWord stops when it encounters U+3000. skipWhiteSpace consumes the
-	// U+3000 as whitespace, then canStartDefinition('(') recognizes the start
-	// of the definition. Front/back split is preserved across ideographic-space.
 	wantBack := "(" + jp(0x5BB6, 0x5EAD) + ")"
 	input := "breadwinner" + jp(0x3000) + wantBack + "\n"
 
@@ -253,10 +237,6 @@ func TestProcess_NotionDictRepro(t *testing.T) {
 		}
 	}
 
-	// Assert Line, Message, Kind, and Snippet for every skip row in the repro
-	// fixture. Snippet values are derived from rune code points so the source
-	// stays ASCII (per the language policy); see the snip* vars at the top of
-	// this file for the mapping.
 	type wantErr struct {
 		line    int
 		message string
@@ -292,9 +272,6 @@ func TestProcess_NotionDictRepro(t *testing.T) {
 	}
 }
 
-// Process applies no payload-size limit of its own (the import caps live in the
-// usecase layer), so a multi-megabyte payload must parse end to end rather than
-// short-circuit. "apple " + defRingo + "\n" repeats produce well-formed entries.
 func TestProcess_LargePayloadParsesEveryEntry(t *testing.T) {
 	t.Parallel()
 
@@ -318,9 +295,6 @@ func TestProcess_LargePayloadParsesEveryEntry(t *testing.T) {
 func TestProcess_LoneFrontAtEOFWithoutTrailingNewline(t *testing.T) {
 	t.Parallel()
 
-	// Input "orphan" — a lone WORD at EOF without a trailing newline. The
-	// grammar's `entry: WORD` skip production records exactly one validation
-	// error with Kind == SkipKindFrontOnly on line 1.
 	_, errs, err := textdic.Process("orphan")
 	if err != nil {
 		t.Fatalf("unexpected fatal error: %v", err)
@@ -339,8 +313,6 @@ func TestProcess_LoneFrontAtEOFWithoutTrailingNewline(t *testing.T) {
 func TestProcess_Concurrent(t *testing.T) {
 	t.Parallel()
 
-	// Process serialises internally via processMu, but the test still
-	// exercises the locking under -race to catch any regressions.
 	input := "apple " + defRingo + "\n" + "dog " + defDog + "\n"
 
 	const goroutines = 10
@@ -374,9 +346,6 @@ func TestProcess_Concurrent(t *testing.T) {
 	}
 }
 
-// TestProcess_SnippetExtraction verifies that the Snippet field of a
-// ValidationError carries the exact raw text of the token or line that
-// triggered the skip, across all four SkipKind values.
 func TestProcess_SnippetExtraction(t *testing.T) {
 	t.Parallel()
 
@@ -387,21 +356,9 @@ func TestProcess_SnippetExtraction(t *testing.T) {
 		wantLine int
 		wantSnip string
 	}{
-		// A lone ASCII WORD with no following DEFINITION is a front-only skip.
-		// Snippet is the trimmed WORD token value.
 		{"front-only", "orphan\n", textdic.SkipKindFrontOnly, 1, "orphan"},
-		// A lone DEFINITION token (hiragana) with no preceding WORD is a
-		// back-only skip. Snippet is the full DEFINITION text including
-		// multibyte runes, confirming UTF-8 pass-through.
 		{"back-only", hiragana + "\n", textdic.SkipKindBackOnly, 1, hiragana},
-		// A line starting with an unrecognized character is tagged Unrecognized.
-		// Snippet holds the full malformed line text (up to the newline).
 		{"unrecognized", "@broken line\n", textdic.SkipKindUnrecognized, 1, "@broken line"},
-		// Same as above but without a trailing newline — the lexer returns
-		// NEWLINE at EOF, which the grammar's blank-line production
-		// `entry: NEWLINE` shifts, so the parser never enters error recovery.
-		// Exactly 1 UNRECOGNIZED error is produced; the old spurious "syntax
-		// error: unexpected $end" HARD error must no longer appear.
 		{"unrecognized-eof", "@broken no nl", textdic.SkipKindUnrecognized, 1, "@broken no nl"},
 	}
 
@@ -416,8 +373,6 @@ func TestProcess_SnippetExtraction(t *testing.T) {
 			if len(errs) == 0 {
 				t.Fatalf("expected at least one validation error, got none")
 			}
-			// The unrecognized-eof case must produce exactly 1 error (no
-			// spurious second "syntax error: unexpected $end" entry).
 			if tc.name == "unrecognized-eof" && len(errs) != 1 {
 				t.Fatalf("unrecognized-eof: expected exactly 1 validation error, got %d: %+v", len(errs), errs)
 			}
@@ -451,7 +406,6 @@ func TestSkipKindString(t *testing.T) {
 			t.Errorf("SkipKind(%d).String() = %q, want %q", c.kind, got, c.want)
 		}
 	}
-	// Defensive: any future SkipKind value not in the switch falls through to UNKNOWN.
 	if got := textdic.SkipKind(99).String(); got != "UNKNOWN" {
 		t.Errorf("SkipKind(99).String() = %q, want fallback %q", got, "UNKNOWN")
 	}
@@ -466,9 +420,6 @@ func hasValidationError(errs []textdic.ValidationError, line int, contains strin
 	return false
 }
 
-// TestProcess_BlankCRLFLineCountsOnce pins the fix for a blank "\r\n" line: the
-// lexer consumes the "\n" of the pair, so the line counts once and every later
-// word and diagnostic keeps its source line.
 func TestProcess_BlankCRLFLineCountsOnce(t *testing.T) {
 	t.Parallel()
 

@@ -50,8 +50,6 @@ describe("<ChangeEmailClient>", () => {
 
   it("S3 maps a Supabase rate-limit error to user-facing copy", async () => {
     const user = userEvent.setup();
-    // Suppress the deliberate console.warn from the client's failure branch
-    // so the test output stays clean. The warn does not contain PII (no email).
     const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     mockUpdateUser.mockResolvedValue({
       data: null,
@@ -69,7 +67,6 @@ describe("<ChangeEmailClient>", () => {
         screen.getByText("Too many requests. Please wait a moment and try again."),
       ).toBeInTheDocument();
     });
-    // Structural exact-call assertion: only the error name is logged, never the email (PII).
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       "[change-email] updateUser failed:",
       "AuthApiError",
@@ -118,7 +115,6 @@ describe("<ChangeEmailClient>", () => {
         screen.getByText("Could not send confirmation link. Please try again."),
       ).toBeInTheDocument();
     });
-    // Structural exact 3-arg assertion: name + raw message logged on unmapped path only.
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       "[change-email] updateUser failed (unmapped):",
       "AuthApiError",
@@ -143,14 +139,12 @@ describe("<ChangeEmailClient>", () => {
         screen.getByText("Network error. Please check your connection and try again."),
       ).toBeInTheDocument();
     });
-    // Structural exact-call assertion: only err.name ("FetchError") is logged,
-    // never err.message ("network down" — potential PII carrier).
+    // Exception messages may contain PII.
     expect(consoleWarnSpy).toHaveBeenCalledWith("[change-email] updateUser threw:", "FetchError");
   });
 
   it("S8 disables the submit button and shows 'Sending...' while the request is in-flight", async () => {
     const user = userEvent.setup();
-    // Never-resolving promise keeps loading=true for the duration of the assertion.
     mockUpdateUser.mockReturnValue(new Promise<never>(() => {}));
 
     renderWithIntl(<ChangeEmailClient currentEmail="alice@example.com" />);
@@ -179,9 +173,7 @@ describe("<ChangeEmailClient>", () => {
 
     renderWithIntl(<ChangeEmailClient currentEmail="alice@example.com" />);
 
-    // jsdom sanitizes type="email" inputs and strips whitespace from .value, so
-    // we cannot inject a padded value via normal DOM assignment. Override the
-    // value property to bypass the sanitizer and prove the component trims.
+    // Normal assignment to an email input strips surrounding whitespace.
     const input = screen.getByLabelText(/new email/i);
     let stored = "";
     Object.defineProperty(input, "value", {
@@ -192,11 +184,9 @@ describe("<ChangeEmailClient>", () => {
       configurable: true,
     });
 
-    // Inject the padded value and fire the React synthetic onChange.
     stored = "  bob@example.com  ";
     fireEvent.change(input, { target: input });
-    // Use fireEvent.submit to bypass native constraint validation (which would
-    // reject a padded email and block the submit handler).
+    // Native validation would reject the padded address before submission.
     const form = input.closest("form");
     if (!form) throw new Error("expected the new-email input to be inside a form");
     fireEvent.submit(form);
@@ -204,7 +194,6 @@ describe("<ChangeEmailClient>", () => {
     await waitFor(() => {
       expect(mockUpdateUser).toHaveBeenCalledWith({ email: "bob@example.com" });
     });
-    // Success screen shows the trimmed address.
     expect(screen.getByText("bob@example.com")).toBeInTheDocument();
   });
 });

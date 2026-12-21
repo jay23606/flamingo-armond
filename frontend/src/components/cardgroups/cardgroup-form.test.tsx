@@ -6,8 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { CardgroupForm } from "./cardgroup-form";
 
-// Wrap with MockedProvider to mirror the profile-form.test.tsx recipe.
-// The form itself does not run a mutation, but the parent's submit might.
 function renderForm(props: Partial<Parameters<typeof CardgroupForm>[0]> = {}) {
   const submit = vi.fn().mockResolvedValue(undefined);
   renderWithIntl(
@@ -127,7 +125,6 @@ describe("<CardgroupForm>", () => {
     const onDirtyChange = vi.fn();
     renderForm({ defaultValues: { name: "" }, onDirtyChange });
 
-    // Mounts clean.
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
 
     await user.type(screen.getByLabelText(/name/i), "New group");

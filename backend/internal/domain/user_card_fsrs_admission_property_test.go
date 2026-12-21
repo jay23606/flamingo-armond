@@ -35,7 +35,6 @@ func TestUserCardFSRS_AdmitReview_Property_MatchesLearnWindow(t *testing.T) {
 		repeat := ReviewedWithinLearnDay(lastReview, now) || !EarnsSchedulingCredit(lastReview, now)
 		require.Equal(t, repeat, admission == ReviewIgnoredRepeat)
 
-		// All generated last-review instants are nonzero.
 		servable := lastReview.Before(start) && lastReview.Before(creditCutoff) && due.Before(end)
 		require.Equal(t, servable, admission == ReviewAccepted)
 	})

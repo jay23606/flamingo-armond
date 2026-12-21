@@ -16,12 +16,9 @@ type mockSwipeRecordRepoForSwipe struct {
 	schedule *domain.UserCardFSRS
 	saveErr  error
 	created  *domain.SwipeRecord
-	// phaseBeforeAtCreate is a value snapshot of created.PhaseBefore taken at
-	// SaveReviewTx call time, so an "X before Y" ordering assertion sees the
-	// pre-rating phase rather than a post-hoc read of a possibly-mutated state.
+	// Snapshot both values at save time so later mutations cannot affect the assertions.
 	phaseBeforeAtCreate domain.FSRSPhase
-	// stabilityBeforeAtCreate is the same kind of value snapshot for
-	// created.StabilityBefore.
+
 	stabilityBeforeAtCreate float64
 }
 
@@ -97,14 +94,6 @@ func TestSwipeUsecase_HandleSwipeCreatesUserFSRSStateForFirstSwipe(t *testing.T)
 	}
 }
 
-// TestSwipeUsecase_HandleSwipe_RecordsPreRatingPhase proves the swipe record
-// handed to SaveReviewTx carries the phase the card was in BEFORE ApplyRating
-// mutated it, not the post-rating phase. For a brand-new card the pre-swipe
-// phase is FSRSPhaseNew; a RatingEasy graduation advances the upserted state's
-// Phase past New, so asserting PhaseBefore == New AND the upserted Phase != New
-// pins that the snapshot was captured before the mutation. The same argument pins
-// StabilityBefore against the new-card starting stability. The mock snapshots
-// both at SaveReviewTx call time.
 func TestSwipeUsecase_HandleSwipe_RecordsPreRatingPhase(t *testing.T) {
 	t.Parallel()
 
@@ -150,8 +139,6 @@ func TestSwipeUsecase_HandleSwipe_RecordsPreRatingPhase(t *testing.T) {
 	if !swipeRepo.created.DueBefore.Equal(swipeRepo.created.ReviewedAt) {
 		t.Fatalf("DueBefore=%v, want the new card's review instant %v", swipeRepo.created.DueBefore, swipeRepo.created.ReviewedAt)
 	}
-	// A brand-new card starts at the NewFSRSStateForNewCard stability, so the
-	// snapshot must read that value and not the post-rating stability.
 	wantStability := domain.NewFSRSStateForNewCard(time.Now().UTC()).Stability
 	if swipeRepo.stabilityBeforeAtCreate != wantStability {
 		t.Fatalf("StabilityBefore=%v, want %v", swipeRepo.stabilityBeforeAtCreate, wantStability)
@@ -161,11 +148,6 @@ func TestSwipeUsecase_HandleSwipe_RecordsPreRatingPhase(t *testing.T) {
 	}
 }
 
-// TestSwipeUsecase_HandleSwipe_NonOwner_Unauthenticated verifies that
-// HandleSwipe rejects a caller whose user ID does not match the cardgroup
-// OwnerID.  authorizeCardgroupOrBadInput returns ucerr.ErrUnauthenticated for a
-// non-owner, which the resolver layer translates into UNAUTHENTICATED on
-// the wire.
 func TestSwipeUsecase_HandleSwipe_NonOwner_Unauthenticated(t *testing.T) {
 	t.Parallel()
 
@@ -216,10 +198,6 @@ func TestSwipeUsecase_HandleSwipe_AnonymousRejectedBeforeRead(t *testing.T) {
 	}
 }
 
-// TestSwipeUsecase_HandleSwipe_InvalidRating_ValidationVariant verifies that an
-// invalid swipe rating surfaces as the outcome's Validation variant (not an
-// error channel error) so the resolver maps it to the InputValidationError
-// union member.
 func TestSwipeUsecase_HandleSwipe_InvalidRating_ValidationVariant(t *testing.T) {
 	t.Parallel()
 
@@ -240,7 +218,7 @@ func TestSwipeUsecase_HandleSwipe_InvalidRating_ValidationVariant(t *testing.T) 
 	outcome, err := uc.HandleSwipe(authedCtx("user-1"), HandleSwipeInput{
 		CardID:      "card-1",
 		CardgroupID: "cg-1",
-		Rating:      9999, // invalid
+		Rating:      9999,
 	})
 
 	if err != nil {
@@ -257,9 +235,6 @@ func TestSwipeUsecase_HandleSwipe_InvalidRating_ValidationVariant(t *testing.T) 
 	}
 }
 
-// TestSwipeUsecase_HandleSwipe_CardNotFound_ValidationVariant verifies that a
-// card that cannot be found during the transaction surfaces as the outcome's
-// Validation variant with field "cardId".
 func TestSwipeUsecase_HandleSwipe_CardNotFound_ValidationVariant(t *testing.T) {
 	t.Parallel()
 
@@ -301,15 +276,9 @@ func TestSwipeUsecase_HandleSwipe_CardNotFound_ValidationVariant(t *testing.T) {
 	}
 }
 
-// TestSwipeUsecase_HandleSwipe_CardgroupNotFound_ValidationVariant verifies that
-// when authorizeCardgroupOrBadInput cannot find the cardgroup, HandleSwipe returns the
-// Validation variant with field "cardgroupId" rather than an error channel error.
 func TestSwipeUsecase_HandleSwipe_CardgroupNotFound_ValidationVariant(t *testing.T) {
 	t.Parallel()
 
-	// FindByID returns ErrNotFound → authorizeCardgroupOrBadInput returns
-	// ucerr.NewValidationError("cardgroupId", "cardgroup not found") → liftValidationErr
-	// promotes it to outcome.Validation.
 	cardgroupRepo := &mockCardgroupRepoForCard{
 		findErr: repository.ErrNotFound,
 	}
@@ -347,9 +316,6 @@ func TestSwipeUsecase_HandleSwipe_CardgroupNotFound_ValidationVariant(t *testing
 	}
 }
 
-// TestSwipeUsecase_HandleSwipe_CardCrossCardgroup_ValidationVariant verifies that
-// when the card's CardgroupID does not match the input CardgroupID, HandleSwipe
-// returns the Validation variant with field "cardId" and message "card not found".
 func TestSwipeUsecase_HandleSwipe_CardCrossCardgroup_ValidationVariant(t *testing.T) {
 	t.Parallel()
 

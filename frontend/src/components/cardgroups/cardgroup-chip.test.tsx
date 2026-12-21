@@ -17,8 +17,6 @@ describe("<CardgroupChip>", () => {
   });
 
   it("renders placeholder for empty-string name (treated as no name)", () => {
-    // `name || t("pickerTitle")` uses truthy coalescing, so "" is treated
-    // the same as null and renders the placeholder. Muted style is applied via isMuted = !name.
     renderWithIntl(<CardgroupChip name="" onChangeRequested={vi.fn()} />);
     const span = screen.getByText("Select cardgroup");
     expect(span).toBeInTheDocument();
@@ -37,7 +35,6 @@ describe("<CardgroupChip>", () => {
 
   it("renders the ChevronDown icon inside the button", () => {
     renderWithIntl(<CardgroupChip name="My Group" onChangeRequested={vi.fn()} />);
-    // lucide-react renders an <svg> inside the button; assert its presence
     const button = screen.getByRole("button");
     expect(button.querySelector("svg")).not.toBeNull();
   });

@@ -13,9 +13,6 @@ type Props = {
 export function MasterManagementClient({ master, initialConnection }: Props) {
   return (
     <main className="p-8">
-      {/* The header is rendered inside the cards section via the render-prop so
-          its card count tracks the live Apollo-cache totalCount; no count state
-          is lifted into this component. */}
       <MasterCardsSection
         masterId={master.id}
         deckName={master.name}

@@ -17,9 +17,7 @@ vi.mock("@/lib/apollo/server", () => ({
   gqlFetch: vi.fn(),
 }));
 
-// Stub CardgroupsClient — it is a "use client" component that requires an
-// ApolloProvider. The RSC page test only needs to verify props are forwarded
-// correctly; the client component has its own dedicated test file.
+// Rendering CardgroupsClient would require an ApolloProvider.
 vi.mock("./cardgroups-client", () => ({
   default: ({
     initialConnection,
@@ -89,9 +87,6 @@ describe("CardgroupsPage — outer auth + Suspense shell", () => {
   });
 
   it("returns a <Suspense> boundary with <CardgroupsSkeleton /> as fallback when authenticated", async () => {
-    // The route shell must stream: outer page returns a Suspense element whose
-    // fallback is the cardgroups skeleton, so navigations show the skeleton
-    // immediately while the GraphQL fetch resolves inside CardgroupsContent.
     const jsx = await CardgroupsPage();
 
     expect(jsx.type).toBe(Suspense);
@@ -100,12 +95,7 @@ describe("CardgroupsPage — outer auth + Suspense shell", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// CardgroupsContent — inner async server component that performs the gqlFetch.
-// Tested directly (not through Suspense) because vitest's renderer cannot
-// resolve the suspended subtree synchronously and React Server Components
-// expose this seam by design.
-// ---------------------------------------------------------------------------
+// Vitest cannot resolve the suspended subtree synchronously.
 
 describe("CardgroupsContent", () => {
   it("renders CardgroupsClient with empty connection when myCardgroupsConnection is empty", async () => {
@@ -151,12 +141,11 @@ describe("CardgroupsContent", () => {
 
       await expect(CardgroupsContent()).rejects.toBe(networkErr);
 
-      // PII-redacted payload: only `name` is logged, never `message`.
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         "[cardgroups] gqlFetch failed:",
         expect.objectContaining({ name: expect.any(String) }),
       );
-      // Assert that `message` (which may carry user-supplied content) is absent.
+      // Error messages may contain user input.
       expect(consoleErrorSpy).not.toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ message: expect.anything() }),
@@ -167,7 +156,6 @@ describe("CardgroupsContent", () => {
   });
 
   it("throws when myCardgroupsConnection is null in the cardgroups response", async () => {
-    // Simulate a partial GraphQL response where myCardgroupsConnection is null.
     vi.mocked(gqlFetch).mockResolvedValue({ myCardgroupsConnection: null } as never);
 
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -176,7 +164,6 @@ describe("CardgroupsContent", () => {
         /myCardgroupsConnection missing from cardgroups data/,
       );
 
-      // The null-guard emits a single-argument console.error with the [cardgroups] prefix.
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         "[cardgroups] myCardgroupsConnection is null — partial response from backend",
       );

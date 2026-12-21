@@ -1,14 +1,5 @@
 package repository_test
 
-// Real-DB concurrency test for the master-deck unpublish window. The catalog
-// gate and the write that follows it are two separate reads; this file pins that
-// an unpublish landing between them can no longer produce an import. It needs a
-// real Postgres because the guarantee is a row lock, not a code path: the merge's
-// in-transaction FOR SHARE read is what makes the unpublish wait, and no fake can
-// model that. TestMain, testDB, insertAuthUser, sqlDBHandle, seedMasterDeck,
-// seedOwnedCardgroupWithCards and newMasterCatalogUsecaseForParityTest are
-// defined in sibling files and shared across this package.
-
 import (
 	"context"
 	"testing"
@@ -23,23 +14,8 @@ import (
 	"backend/internal/usecase"
 )
 
-// TestMergeMaster_Integration_UnpublishCommitsBeforeTxBody_NoCardsImported
-// sequences an unpublish into the exact instant the race used to live in: after
-// the catalog gate has read the deck as published, and before the merge
-// transaction body writes anything.
-//
-// The unpublish is staged inside an open transaction, so it holds an exclusive
-// lock on the master row while remaining invisible to every other connection.
-// The catalog gate therefore still sees a published deck, and the merge's
-// in-transaction FOR SHARE probe blocks on the staged lock — proof the probe runs
-// on the transaction connection, since a pooled read would sail past and import
-// the cards. Committing the unpublish releases the probe, which re-checks the new
-// row version under READ COMMITTED, fails the published filter, and collapses the
-// merge into the non-disclosure not-found outcome with nothing written.
-//
-// The mirror interleaving is also correct and deliberately not asserted here: an
-// unpublish arriving after the probe blocks until the merge commits, so the deck
-// was published for the whole import.
+// A fake cannot exercise the FOR SHARE row lock that serializes merges and unpublishes.
+// If the merge locks first, unpublishing must wait until the merge commits.
 func TestMergeMaster_Integration_UnpublishCommitsBeforeTxBody_NoCardsImported(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -55,8 +31,7 @@ func TestMergeMaster_Integration_UnpublishCommitsBeforeTxBody_NoCardsImported(t 
 	})
 	destID := seedOwnedCardgroupWithCards(t, ctx, ownerID, "Race Dest "+uuid.NewString(), nil)
 
-	// Stage the unpublish: the row now carries an exclusive lock, but no other
-	// connection can see the new status until this transaction commits.
+	// The uncommitted update blocks FOR SHARE while the catalog still sees a published deck.
 	unpublishTx, err := sqlDBHandle(t).BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = unpublishTx.Rollback() }()
@@ -80,9 +55,7 @@ func TestMergeMaster_Integration_UnpublishCommitsBeforeTxBody_NoCardsImported(t 
 	case r := <-done:
 		t.Fatalf("merge completed while an uncommitted unpublish held the master row: out=%+v err=%v", r.out, r.err)
 	case <-time.After(500 * time.Millisecond):
-		// Still blocked on the row lock, which is the expected state. A slower
-		// machine that has not reached the probe yet is equally fine: the
-		// unpublish commits below either way, and the probe then reads it.
+		// On a slow machine the probe may start after commit and still see the draft.
 	}
 
 	require.NoError(t, unpublishTx.Commit())
