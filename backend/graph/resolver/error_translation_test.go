@@ -39,7 +39,7 @@ func TestRootFields_TranslateUsecaseErrors(t *testing.T) {
 				continue
 			}
 			name := fields.Type().Method(i).Name
-			if name == "Health" { // Health does not call a usecase.
+			if name == "Health" {
 				continue
 			}
 			t.Run(root.name+"/"+name, func(t *testing.T) {
@@ -79,7 +79,6 @@ func requireTranslation(t *testing.T, results []reflect.Value, code gqlerr.Code)
 
 func TestLoaderFields_TranslateLoaderErrors(t *testing.T) {
 	r := &Resolver{}
-	// Resolve the caller's own fields so visibility checks allow the load.
 	ctx := auth.ContextWithUser(t.Context(), &auth.AuthUser{Sub: "user"})
 	for _, parent := range []struct {
 		name        string
@@ -96,7 +95,7 @@ func TestLoaderFields_TranslateLoaderErrors(t *testing.T) {
 				continue
 			}
 			name := fields.Type().Method(i).Name
-			if name == "CefrLevel" { // CefrLevel uses the classifier without a loader.
+			if name == "CefrLevel" {
 				continue
 			}
 			for _, tc := range []struct {

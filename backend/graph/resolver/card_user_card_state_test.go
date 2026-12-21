@@ -13,17 +13,12 @@ import (
 	"backend/internal/loader"
 )
 
-// emptyUserCardFSRSReader satisfies the loader's narrow userCardFSRSReader by
-// returning an empty map, so the batched Load resolves to nil for every key —
-// the DataLoader's documented "card the user has never seen" contract.
 type emptyUserCardFSRSReader struct{}
 
 func (emptyUserCardFSRSReader) FindByUserAndCardIDs(context.Context, string, []string) (map[string]*domain.UserCardFSRS, error) {
 	return map[string]*domain.UserCardFSRS{}, nil
 }
 
-// TestCardResolver_UserCardState_UnseenCard verifies that a missing loader row
-// renders the aggregate's default new-card state.
 func TestCardResolver_UserCardState_UnseenCard(t *testing.T) {
 	t.Parallel()
 
@@ -46,8 +41,6 @@ func TestCardResolver_UserCardState_UnseenCard(t *testing.T) {
 	require.Equal(t, &model.UserCardState{Due: createdAt, State: 0}, out)
 }
 
-// TestCardResolver_UserCardState_PassThroughExistingState verifies the resolver
-// renders the existing scheduling record returned by the loader.
 func TestCardResolver_UserCardState_PassThroughExistingState(t *testing.T) {
 	t.Parallel()
 
@@ -72,7 +65,6 @@ func TestCardResolver_UserCardState_PassThroughExistingState(t *testing.T) {
 	require.Equal(t, &model.UserCardState{Due: createdAt.Add(-time.Hour), State: 2}, out)
 }
 
-// seededUserCardFSRSReader returns a single stored record keyed by card id.
 type seededUserCardFSRSReader struct{ state *domain.UserCardFSRS }
 
 func (s seededUserCardFSRSReader) FindByUserAndCardIDs(_ context.Context, _ string, cardIDs []string) (map[string]*domain.UserCardFSRS, error) {

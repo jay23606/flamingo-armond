@@ -12,14 +12,10 @@ import (
 	"backend/internal/usecase"
 )
 
-// stubMasterCatalogUC records inputs and returns canned results for mapping tests.
 type stubMasterCatalogUC struct {
 	gotInput usecase.MasterCatalogConnectionInput
 	out      *usecase.Connection[*usecase.MasterCatalogItem]
 
-	// Settable canned returns for the admin-management methods, exercised by
-	// master_catalog_admin_resolver_test.go. Each defaults to its zero value so
-	// the existing query tests (which never touch these) keep working.
 	adminOut     *usecase.Connection[*usecase.MasterCatalogItem]
 	adminMaster  *usecase.MasterWithCount
 	createOut    usecase.CreateMasterOutcome
@@ -95,9 +91,6 @@ func (s *stubMasterCatalogUC) PreviewMergeMaster(_ context.Context, _ string, _ 
 	return s.previewOut, nil
 }
 
-// TestQueryResolver_MasterCatalog_Success verifies the resolver maps the model
-// enums to usecase enums on the way in and the usecase output to the wire
-// connection on the way out.
 func TestQueryResolver_MasterCatalog_Success(t *testing.T) {
 	t.Parallel()
 
@@ -121,22 +114,10 @@ func TestQueryResolver_MasterCatalog_Success(t *testing.T) {
 	assert.Equal(t, 5, conn.Edges[0].Node.CardCount)
 	assert.Equal(t, 1, mustResolveTotal(t, conn.CountTotal))
 
-	// The resolver passes the arguments through to the usecase input.
 	require.NotNil(t, stub.gotInput.First)
 	assert.Equal(t, 10, *stub.gotInput.First)
 }
 
-// ---------------------------------------------------------------------------
-// MasterCardgroup (public, catalog-visible single deck)
-//
-// The masterCardgroup resolver lives in master_card.resolvers.go but reads
-// through MasterCatalogUC.FindPublishedMaster, so its tests live here alongside
-// stubMasterCatalogUC.
-// ---------------------------------------------------------------------------
-
-// TestQueryResolver_MasterCardgroup_Success verifies the resolver maps the
-// published deck to *model.MasterCardgroup, including the live cardCount the
-// usecase hydrates.
 func TestQueryResolver_MasterCardgroup_Success(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCatalogUC{findPublishedRes: &usecase.MasterWithCount{
@@ -146,7 +127,6 @@ func TestQueryResolver_MasterCardgroup_Success(t *testing.T) {
 			Status:  domain.MasterStatusPublished,
 			Version: 1,
 		},
-		// Non-zero so a resolver that drops the hydrated count fails the assertion.
 		CardCount: 7,
 	}}
 	qr := &queryResolver{&Resolver{MasterCatalogUC: stub}}
@@ -160,12 +140,10 @@ func TestQueryResolver_MasterCardgroup_Success(t *testing.T) {
 	assert.Equal(t, "m1", stub.gotFindPublishedID)
 }
 
-// TestQueryResolver_MasterCardgroup_NotFoundReturnsNil verifies an unknown or
-// DRAFT id (usecase returns nil, nil) surfaces as GraphQL null with no error —
-// the non-disclosure gate must not leak draft existence as an error.
+// Errors must not reveal whether a draft exists.
 func TestQueryResolver_MasterCardgroup_NotFoundReturnsNil(t *testing.T) {
 	t.Parallel()
-	stub := &stubMasterCatalogUC{} // findPublishedRes nil
+	stub := &stubMasterCatalogUC{}
 	qr := &queryResolver{&Resolver{MasterCatalogUC: stub}}
 
 	got, err := qr.MasterCardgroup(context.Background(), "missing")

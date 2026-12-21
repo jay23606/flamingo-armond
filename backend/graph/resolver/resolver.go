@@ -20,8 +20,6 @@ type Resolver struct {
 	StatsUC                  usecase.StatsUsecase
 }
 
-// NewResolver wires every Resolver dependency. Tests may pass nil for unused
-// dependencies; do not pass nil from production wiring.
 func NewResolver(
 	user usecase.UserUsecase,
 	cardgroupUC usecase.CardgroupUsecase,

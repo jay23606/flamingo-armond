@@ -21,11 +21,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// --- mock repositories used only by the card resolver tests ---
-
-// cardMockRepo satisfies usecase.CardRepository and usecase.CardRepoForLearn.
-// FindByID, Update, and FindDueCardsForUser are configurable via struct fields;
-// the remaining methods are no-op stubs.
 type cardMockRepo struct {
 	deleteByIDsResult int64
 	findDueRows       []domain.DueCard
@@ -35,7 +30,6 @@ type cardMockRepo struct {
 	findPracticeErr   error
 	findPracticeLimit int
 
-	// Fields used by UpdateCard tests.
 	findByIDResult *domain.Card
 	updateResult   *domain.Card
 }
@@ -78,7 +72,6 @@ func (m *cardMockRepo) DeleteByIDs(
 	return m.deleteByIDsResult, nil
 }
 
-// cardMockCGRepo satisfies usecase.CardgroupRepositoryForCard.
 type cardMockCGRepo struct {
 	findResult *domain.Cardgroup
 }
@@ -87,18 +80,12 @@ func (m *cardMockCGRepo) FindByID(_ context.Context, _ string) (*domain.Cardgrou
 	return m.findResult, nil
 }
 
-// learnUserPrefsStub satisfies usecase.UserPrefsForLearn. Returning no preference
-// keeps NextDueCards on the default new-card ratio, so the learn resolver tests
-// exercise the default 1:4 ordering.
 type learnUserPrefsStub struct{}
 
 func (learnUserPrefsStub) Load(_ context.Context, _ string) (*domain.UserPreference, error) {
 	return nil, nil
 }
 
-// duplicateCardMockRepo embeds cardMockRepo and overrides the two methods
-// exercised by the duplicate-front branch: Create returns ErrCardDuplicateFront
-// and FindByCardgroupAndFront returns the configured existing card.
 type duplicateCardMockRepo struct {
 	cardMockRepo
 	existingCard *domain.Card
@@ -112,10 +99,6 @@ func (m *duplicateCardMockRepo) FindByCardgroupAndFront(_ context.Context, _, _ 
 	return m.existingCard, nil
 }
 
-// --- construction helpers ---
-
-// newCardSrv builds a gqlgen handler backed by a resolver wired with the
-// supplied mocks.
 func newCardSrv(
 	cardRepo usecase.CardRepository,
 	cgRepo usecase.CardgroupRepositoryForCard,
@@ -143,7 +126,6 @@ func newLearnSrv(cardRepo *cardMockRepo, cgRepo *cardMockCGRepo) *handler.Server
 	return srv
 }
 
-// errExtensions extracts response.errors[0].extensions as a map.
 func errExtensions(t *testing.T, resp map[string]any) map[string]any {
 	t.Helper()
 	errs, ok := resp["errors"].([]any)
@@ -154,10 +136,6 @@ func errExtensions(t *testing.T, resp map[string]any) map[string]any {
 	return ext
 }
 
-// --- test cases ---
-
-// TestResolver_DeleteCards_HappyPath verifies that deleteCards returns the
-// number of rows deleted when the caller is authenticated.
 func TestResolver_DeleteCards_HappyPath(t *testing.T) {
 	t.Parallel()
 
@@ -166,8 +144,7 @@ func TestResolver_DeleteCards_HappyPath(t *testing.T) {
 		&cardMockCGRepo{},
 	)
 
-	// Valid UUIDs: the usecase drops malformed ids before the SQL runs, so a
-	// non-UUID fixture would short-circuit to 0 without reaching the repo.
+	// Malformed IDs would be filtered out before the repository call.
 	body := `{"query":"mutation { deleteCards(ids: [\"018f0000-0000-7000-8000-000000000001\",\"018f0000-0000-7000-8000-000000000002\"]) }"}`
 	resp := gqlRequest(t, srv, authedCtx("u1"), body)
 
@@ -175,7 +152,6 @@ func TestResolver_DeleteCards_HappyPath(t *testing.T) {
 		t.Fatalf("unexpected errors: %v", resp["errors"])
 	}
 	data, _ := resp["data"].(map[string]any)
-	// json.Unmarshal decodes GraphQL Int! as float64.
 	got, ok := data["deleteCards"].(float64)
 	if !ok {
 		t.Fatalf("expected data.deleteCards to be numeric, got %T %v",
@@ -271,18 +247,12 @@ func TestResolver_LearnNextDueCards_ReturnsDueCards(t *testing.T) {
 	}
 }
 
-// TestResolver_CreateCard_DuplicateFront_ReturnsCardDuplicateFrontError verifies
-// that when the usecase returns a duplicate-front outcome, the resolver maps it
-// to the CardDuplicateFrontError union variant with the correct fields populated.
 func TestResolver_CreateCard_DuplicateFront_ReturnsCardDuplicateFrontError(t *testing.T) {
 	t.Parallel()
 
-	// cardgroup is owned by the authenticated user so authorization passes.
 	cgRepo := &cardMockCGRepo{
 		findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg1"), OwnerID: "u1"},
 	}
-	// The mock repo causes Create to return ErrCardDuplicateFront and then
-	// FindByCardgroupAndFront to return the existing card identified by "ex-1".
 	cardRepo := &duplicateCardMockRepo{
 		existingCard: &domain.Card{
 			ID:          "ex-1",
@@ -344,12 +314,6 @@ func TestResolver_CreateCard_DuplicateFront_ReturnsCardDuplicateFrontError(t *te
 	}
 }
 
-// ---------------------------------------------------------------------------
-// UpdateCard union mutation tests
-// ---------------------------------------------------------------------------
-
-// newUpdateCardSrv builds a gqlgen Server backed by a CardUsecase wired with
-// the supplied card repo and cardgroup repo for authorization.
 func newUpdateCardSrv(cardRepo usecase.CardRepository, cgRepo usecase.CardgroupRepositoryForCard) *handler.Server {
 	cardUC := usecase.NewCardUsecase(cardRepo, cgRepo, newDiscardLogger())
 	r := resolver.NewResolver(nil, nil, cardUC, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
@@ -358,8 +322,6 @@ func newUpdateCardSrv(cardRepo usecase.CardRepository, cgRepo usecase.CardgroupR
 	return srv
 }
 
-// updateCardMutation returns a JSON-encoded GraphQL mutation body for
-// updateCard, selecting across both union variants.
 func updateCardMutation(id, front, back string) string {
 	b, _ := json.Marshal(map[string]any{
 		"query": `mutation($id: ID!, $input: UpdateCardInput!) {
@@ -380,8 +342,6 @@ func updateCardMutation(id, front, back string) string {
 	return string(b)
 }
 
-// TestResolver_UpdateCard_HappyPath verifies that a successful update returns
-// the UpdateCardSuccess union variant with the updated card.
 func TestResolver_UpdateCard_HappyPath(t *testing.T) {
 	t.Parallel()
 
@@ -420,9 +380,6 @@ func TestResolver_UpdateCard_HappyPath(t *testing.T) {
 	}
 }
 
-// TestResolver_UpdateCard_InputValidation verifies that patching front with an
-// empty string is surfaced as the InputValidationError union variant
-// (errors as data), not as a GraphQL protocol error.
 func TestResolver_UpdateCard_InputValidation(t *testing.T) {
 	t.Parallel()
 
@@ -434,7 +391,6 @@ func TestResolver_UpdateCard_InputValidation(t *testing.T) {
 	}
 	srv := newUpdateCardSrv(cardRepo, cgRepo)
 
-	// An empty front fails card.Validate() → InputValidationError.
 	resp := gqlRequest(t, srv, authedCtx("u-1"), updateCardMutation("c-1", "", "SomeBack"))
 
 	if _, hasErrs := resp["errors"]; hasErrs {
@@ -453,16 +409,6 @@ func TestResolver_UpdateCard_InputValidation(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// PracticeTodaysCards resolver tests
-// ---------------------------------------------------------------------------
-
-// TestResolver_PracticeTodaysCards_ReturnsCards verifies that an authenticated
-// owner receives the practice cards returned by the mock and that the limit
-// captured by the mock equals 100 when the caller omits the limit argument.
-// The schema declares `limit: Int = 100` so gqlgen injects the default before
-// the resolver runs; the path is clampPracticeLimit(100) → 100 (in-range
-// pass-through), not nil → cap. The nil→cap branch is tested in learn_test.go.
 func TestResolver_PracticeTodaysCards_ReturnsCards(t *testing.T) {
 	t.Parallel()
 
@@ -479,7 +425,6 @@ func TestResolver_PracticeTodaysCards_ReturnsCards(t *testing.T) {
 		&cardMockCGRepo{findResult: &domain.Cardgroup{ID: domain.CardgroupID("cg1"), OwnerID: "u1"}},
 	)
 
-	// Omit limit to exercise the nil→100 clamp path.
 	body := `{"query":"query($cardgroupId: ID!) { practiceTodaysCards(cardgroupId: $cardgroupId) { id front back cardgroupId } }","variables":{"cardgroupId":"cg1"}}`
 	resp := gqlRequest(t, srv, authedCtx("u1"), body)
 
@@ -499,7 +444,6 @@ func TestResolver_PracticeTodaysCards_ReturnsCards(t *testing.T) {
 	if card1["id"] != "p2" {
 		t.Fatalf("unexpected second card id: %v", card1["id"])
 	}
-	// Schema default 100 injected by gqlgen → clampPracticeLimit(100) = 100.
 	if cardRepo.findPracticeLimit != 100 {
 		t.Fatalf("expected captured repo limit 100 (schema default), got %d", cardRepo.findPracticeLimit)
 	}
