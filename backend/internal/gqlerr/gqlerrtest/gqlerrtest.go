@@ -1,8 +1,5 @@
-// Package gqlerrtest holds assertion helpers for inspecting GraphQL error
-// codes from tests. It lives outside the gqlerr package on purpose: gqlerr's
-// exported surface is the set of constructors production code returns, and a
-// classifier that only tests ever call does not belong there. Import this
-// package from _test.go files only.
+// Isolate test-only classifiers here to limit the production gqlerr API to constructors.
+// Import this package from _test.go files only.
 package gqlerrtest
 
 import (
@@ -13,8 +10,6 @@ import (
 	"backend/internal/gqlerr"
 )
 
-// IsCode reports whether err is a *gqlerror.Error whose extensions.code equals
-// code. An empty code never matches.
 func IsCode(err error, code gqlerr.Code) bool {
 	if code == "" {
 		return false

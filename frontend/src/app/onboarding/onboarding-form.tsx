@@ -17,20 +17,10 @@ export function OnboardingForm() {
   const t = useTranslations("Onboarding");
   const tCommon = useTranslations("Common");
 
-  // Held true from a successful save until this component unmounts on the
-  // `router.push("/onboarding/start")` navigation. Apollo's `loading` flips back
-  // to false the instant the mutation resolves — before the App Router
-  // navigation (RSC fetch + transition) completes — so gating the button on
-  // `loading` alone makes it flicker from "Saving…" back to an enabled
-  // "Continue" while the form is still mounted. Mirrors how OnboardingStartClient
-  // holds `importingId` through its unmounting navigation. Set only on the
-  // success path; every failure branch leaves it false so the user can resubmit.
+  // Apollo clears loading before navigation unmounts the form, so loading alone can re-enable the button.
   const [navigating, setNavigating] = useState(false);
 
   const onSuccess = useCallback(() => {
-    // Keep the button in its "Saving…"/disabled state through the navigation that
-    // unmounts this component, so it does not flicker back to "Continue" once
-    // Apollo's `loading` clears.
     setNavigating(true);
     router.push("/onboarding/start");
   }, [router]);
@@ -58,8 +48,6 @@ export function OnboardingForm() {
     <OnboardingShell heading={t("welcome")} subline={t("subtitle")}>
       <form
         onSubmit={submitFormHandler(form)}
-        // Centered card inside the shell's centered column. Internals stay
-        // text-left so the label / input / hint read as a normal form.
         className="mx-auto mt-8 w-full max-w-[420px] space-y-4 rounded-2xl border border-border/70 bg-card p-6 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_-12px_rgba(0,0,0,0.12)] sm:p-8"
       >
         {bannerMessage ? <ErrorBanner>{bannerMessage}</ErrorBanner> : null}

@@ -14,7 +14,6 @@ import { submitFormHandler } from "@/lib/forms/submit-handler";
 import { updateProfileSchema } from "@/schemas/profile";
 
 type Props = {
-  /** The user's email address. Required — callers must pass the value or explicit null; never collapse to "". */
   email: string | null;
   initial: { displayName: string; bio: string };
   onChangeEmail?: () => void;

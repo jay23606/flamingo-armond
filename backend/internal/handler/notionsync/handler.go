@@ -27,14 +27,7 @@ type Config struct {
 	MasterCardgroupName string
 }
 
-// defaultSyncTimeout bounds the whole sync (fetch + parse + persist) so the
-// handler writes a deliverable error response before the server's 35s
-// WriteTimeout expires. Without this cap, a sync slower than the write deadline
-// still commits on the backend, but the deferred response write fails against
-// the expired connection deadline: the caller sees a connection reset for work
-// that actually succeeded, and a retry re-runs the entire sync. Kept below the
-// WriteTimeout so context cancellation, not the write deadline, terminates the
-// request.
+// Keep below the server's WriteTimeout to avoid connection resets and retries after successful syncs.
 const defaultSyncTimeout = 25 * time.Second
 
 type Handler struct {
@@ -62,10 +55,6 @@ func (h *Handler) Handle(c *echo.Context) error {
 		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 	}
 
-	// Cap the whole sync below the server's WriteTimeout so the deadline is hit
-	// via context cancellation (yielding a deliverable 504 via handleError)
-	// rather than by the connection write deadline (which resets the connection
-	// on work that already completed).
 	ctx, cancel := context.WithTimeout(c.Request().Context(), h.syncTimeout)
 	defer cancel()
 

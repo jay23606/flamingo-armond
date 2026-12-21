@@ -12,9 +12,6 @@ import (
 func TestUsecaseWalk(t *testing.T) {
 	t.Parallel()
 
-	// File-level sub-tests: parse a single-file directory equivalent by
-	// pointing UsecaseWalk at the testdata/usecasewalk directory and
-	// filtering results by filename.
 	dir := filepath.Join("testdata", "usecasewalk")
 	all, err := UsecaseWalk(dir)
 	if err != nil {
@@ -98,11 +95,6 @@ func TestUsecaseWalk(t *testing.T) {
 		}
 	})
 
-	// Test 4 (negative cases): false-positive avoidance
-
-	// no-emit-unrelated-ucerr-call.go: method references ucerr.Classify (an
-	// exported ucerr symbol that is NOT one of the three matched names). The
-	// matcher must not over-fire on any ucerr.X reference.
 	t.Run("no-emit-unrelated-ucerr-call.go", func(t *testing.T) {
 		t.Parallel()
 		got := byFile["no-emit-unrelated-ucerr-call.go"]
@@ -116,9 +108,6 @@ func TestUsecaseWalk(t *testing.T) {
 		}
 	})
 
-	// no-emit-foreign-package-newvalidation.go: method body calls
-	// foreign.NewValidationError where the package alias is NOT ucerr. The
-	// matcher must pin on the "ucerr" package qualifier specifically.
 	t.Run("no-emit-foreign-package-newvalidation.go", func(t *testing.T) {
 		t.Parallel()
 		got := byFile["no-emit-foreign-package-newvalidation.go"]
@@ -162,7 +151,6 @@ func TestUsecaseWalkNonExistentDir(t *testing.T) {
 func TestUsecaseWalkEmptyDir(t *testing.T) {
 	t.Parallel()
 
-	// A directory that exists but has no .go files should also error.
 	emptyDir := t.TempDir()
 	_, err := UsecaseWalk(emptyDir)
 	if err == nil {

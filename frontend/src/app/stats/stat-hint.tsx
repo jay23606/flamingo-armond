@@ -3,13 +3,6 @@
 import { CircleHelp } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-/**
- * Icon-only help affordance for a `/stats` diagnostic tile. `CircleHelp` is the
- * tap/click trigger (labelled by `ariaLabel`, since the glyph is decorative);
- * the popover explains the metric in plain language. Copy-agnostic — the caller
- * resolves catalog strings and passes ready `title` / `body` / `ariaLabel`, so
- * this component never touches `useTranslations`.
- */
 export function StatHint({
   title,
   body,

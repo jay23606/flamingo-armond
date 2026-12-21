@@ -11,10 +11,6 @@ import (
 	"backend/internal/domain"
 )
 
-// genFSRSInput draws a validated FSRSState and a review instant. Stability is
-// log-uniform over the domain range with its bounds and the new-card
-// placeholder mixed in; now is usually after LastReview (within 3 hours, days
-// or years later) and occasionally up to an hour before it (backward clock step).
 func genFSRSInput() *rapid.Generator[fsrsInput] {
 	base := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	return rapid.Custom(func(t *rapid.T) fsrsInput {
@@ -53,10 +49,6 @@ type fsrsInput struct {
 	now   time.Time
 }
 
-// TestFSRSScheduler_Apply_Property_Laws: for every validated input and rating the
-// output is in range, Review phase, Reps+1, LastReview = max(now, input
-// LastReview), Due >= LastReview+24h; and for one input, Hard <= Good <= Easy on
-// stability and due, and Again <= Hard on stability unless the card is New.
 func TestFSRSScheduler_Apply_Property_Laws(t *testing.T) {
 	t.Parallel()
 	s := NewFSRSScheduler()

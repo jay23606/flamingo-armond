@@ -68,7 +68,7 @@ func TestInternal_message(t *testing.T) {
 }
 
 func TestInternal_logsError(t *testing.T) {
-	// Not parallel: mutates the global slog default.
+	// Run serially because this test mutates the global slog default.
 	var buf bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelError})))
@@ -125,7 +125,7 @@ func TestNewForbidden(t *testing.T) {
 }
 
 func TestInternal_VariadicAttrs(t *testing.T) {
-	// Not parallel: mutates the global slog default.
+	// Run serially because this test mutates the global slog default.
 	var buf bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelError})))
@@ -173,7 +173,6 @@ func TestInternal_VariadicAttrs(t *testing.T) {
 func TestCancelled(t *testing.T) {
 	t.Parallel()
 
-	// nil err path: must not log, must return the typed gqlerror shape.
 	got := gqlerr.Cancelled(context.Background(), nil)
 
 	if got.Message != "request cancelled" {
@@ -186,7 +185,6 @@ func TestCancelled(t *testing.T) {
 		t.Error("IsCode should return true for CANCELLED code")
 	}
 
-	// Non-nil err path: returned shape must match regardless of logging.
 	gotWithErr := gqlerr.Cancelled(context.Background(), context.Canceled)
 	if gotWithErr.Message != "request cancelled" {
 		t.Errorf("Message = %q, want %q", gotWithErr.Message, "request cancelled")
@@ -197,7 +195,7 @@ func TestCancelled(t *testing.T) {
 }
 
 func TestRecoverFunc(t *testing.T) {
-	// Not parallel: mutates the global slog default.
+	// Run serially because this test mutates the global slog default.
 	var buf bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))

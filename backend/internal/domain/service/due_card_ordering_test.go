@@ -10,8 +10,6 @@ import (
 	"backend/internal/domain"
 )
 
-// dueCard builds a DueCard fixture with a Card carrying the given ID.
-// The Card's Position defaults to 0.
 func dueCard(id string, state domain.FSRSPhase, due time.Time) domain.DueCard {
 	return domain.DueCard{
 		Card:     &domain.Card{ID: id},
@@ -40,8 +38,6 @@ func TestOrderingPolicy_Apply_Empty(t *testing.T) {
 func TestOrderingPolicy_Apply_MixedCompositionSlots(t *testing.T) {
 	t.Parallel()
 
-	// 20 review + 5 new. Largest-remainder distribution at 1/5 puts new cards
-	// in one-based slots 3, 8, 13, 18, and 23.
 	base := time.Date(2026, 5, 20, 9, 0, 0, 0, time.UTC)
 	in := make([]domain.DueCard, 0, 25)
 	for i := 0; i < 20; i++ {

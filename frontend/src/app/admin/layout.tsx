@@ -7,24 +7,8 @@ import { gqlFetch } from "@/lib/apollo/server";
 import { ADMIN_ROLE_NAME } from "@/lib/auth/roles";
 import { requireAuthenticated } from "@/lib/supabase/auth-status";
 
-/**
- * Single source of truth admin gate. Runs entirely on the server before any
- * client component bootstraps, preventing a flash of admin content (FOAC).
- *
- * Order of checks:
- *   1. Middleware-forwarded `x-auth-status` header — `redirect("/")` when the
- *      status is not "authenticated" (anonymous, stale, or error).
- *   2. GraphQL `me` — `redirect("/")` when the resolver returns
- *      UNAUTHENTICATED / FORBIDDEN, or when the returned roles do not include
- *      ADMIN_ROLE_NAME.
- *
- * Both unauthenticated and non-admin paths redirect to `/` (not `/login`):
- * sending a logged-in non-admin to `/login` is awkward UX, and the home page
- * already routes anonymous visitors to a sign-in CTA.
- *
- * Per-page `x-auth-status` checks under `admin/users/page.tsx` are
- * intentionally retained as defense in depth.
- */
+// Server-side checks prevent a flash of admin content.
+// Per-page session checks provide defense in depth.
 const AdminLayoutMeQuery = graphql(`
   query AdminLayoutMe {
     me {
@@ -38,13 +22,10 @@ const AdminLayoutMeQuery = graphql(`
 `);
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
-  // Step 1: session check via middleware-forwarded status.
+  // Home offers sign-in without sending signed-in non-admins back to login.
   await requireAuthenticated("/");
 
-  // Step 2: admin-role check via GraphQL. The middleware forwarded
-  // "authenticated", but the access token can expire between the middleware
-  // check and the GraphQL call; UNAUTHENTICATED / FORBIDDEN from the resolver
-  // folds into the same redirect path.
+  // The access token can expire between middleware and the GraphQL request.
   let meData: AdminLayoutMeQueryType;
   try {
     meData = await gqlFetch(AdminLayoutMeQuery, { revalidate: 0 });
@@ -59,6 +40,5 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   const isAdmin = meData.me?.roles.some((r) => r.name === ADMIN_ROLE_NAME) ?? false;
   if (!isAdmin) redirect("/");
 
-  // Sub-pages own their <main>; this layout stays a pass-through.
   return <>{children}</>;
 }

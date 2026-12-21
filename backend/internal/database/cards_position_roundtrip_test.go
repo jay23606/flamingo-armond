@@ -11,12 +11,7 @@ import (
 	"backend/internal/database"
 )
 
-// TestCardsPositionDownUpRoundtrip proves that the down migration for
-// 20260529090000_add_position_to_cards correctly drops the column and that the
-// up migration re-adds it, while leaving existing card data intact.
-//
-// t.Parallel() is intentionally absent: the test runs a global migration
-// down/up that would race other tests in the package.
+// Running global migrations in parallel would race other tests in the package.
 func TestCardsPositionDownUpRoundtrip(t *testing.T) {
 	const (
 		beforePosition uint = 20260521090000
@@ -65,9 +60,6 @@ func TestCardsPositionDownUpRoundtrip(t *testing.T) {
 	assertCardPosition(t, ctx, sqlDB, cardID, 0)
 }
 
-// insertRoundtripCard inserts the auth.users, public.cardgroups, and
-// public.cards rows required to satisfy foreign-key constraints, then returns
-// the new card's ID.
 func insertRoundtripCard(t *testing.T, ctx context.Context, sqlDB *sql.DB) string {
 	t.Helper()
 

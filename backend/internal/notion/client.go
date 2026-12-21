@@ -17,12 +17,7 @@ var (
 	ErrRetryAttempts = errors.New("notion: retry attempts exceeded")
 )
 
-// defaultMaxElapsed bounds the cumulative Notion retry wait per request. It is
-// deliberately kept below the server's 35s WriteTimeout so a slow sync surfaces
-// a deliverable error response instead of a write-deadline connection reset.
-// Operators may raise it via NOTION_MAX_ELAPSED, but the notion-sync handler
-// independently caps the whole sync with a request-context deadline below the
-// write timeout.
+// Keep the default below the server's WriteTimeout so a slow sync can return an error before the connection resets.
 const defaultMaxElapsed = 20 * time.Second
 
 type RetryConfig struct {
@@ -82,14 +77,11 @@ func (rt *retryAfterRoundTripper) RoundTrip(req *http.Request) (*http.Response, 
 		}
 		discardAndClose(res.Body)
 
-		// Rewind the request body so the next RoundTrip re-sends the full
-		// payload. http.NewRequest sets GetBody for bytes.Buffer / bytes.Reader
-		// / strings.Reader bodies, which covers every notionapi-built request.
-		// Without this, a write request's body is consumed on attempt 1 and the
-		// retry sends content-length: N with 0 bytes, which Notion rejects.
+		// Notion rejects retries with a consumed body and a nonzero Content-Length.
+		// http.NewRequest supplies GetBody for the bytes.Buffer, bytes.Reader and strings.Reader bodies used by notionapi.
 		if req.Body != nil {
 			if req.GetBody == nil {
-				return res, nil // non-rewindable body: do not retry, surface the response
+				return res, nil
 			}
 			body, err := req.GetBody()
 			if err != nil {
@@ -111,25 +103,16 @@ func shouldRetryStatus(status int) bool {
 	return status == http.StatusTooManyRequests || status >= 500
 }
 
-// maxRetryDelay caps any single retry wait, including a server-supplied
-// Retry-After. It sits far above any request deadline (the sync handler caps
-// the whole sync at 25s), so a capped wait still trips MaxElapsed, and far
-// below the int64 nanosecond range, so time.Since(start)+wait cannot overflow.
+// The cap is high enough to exhaust the sync retry budget and low enough to avoid overflow in time.Since(start)+wait.
 const maxRetryDelay = 24 * time.Hour
 
-// backoffBase, maxBackoffDelay and maxBackoffShift define the fallback
-// exponential backoff 2^(attempt-1) * backoffBase capped at maxBackoffDelay.
-// maxBackoffShift is the smallest k with backoffBase<<k >= maxBackoffDelay, so
-// clamping the shift before shifting never changes a capped result.
+// maxBackoffShift is the smallest shift that reaches the delay cap, so clamping the shift preserves the capped result.
 const (
 	backoffBase     = time.Second
 	maxBackoffDelay = 5 * time.Second
 	maxBackoffShift = 3
 )
 
-// retryDelay honours a usable Retry-After header (seconds or HTTP-date).
-// Without one, it returns one second for 429 or capped exponential backoff
-// otherwise. The returned delay d satisfies 0 <= d <= maxRetryDelay.
 func retryDelay(res *http.Response, attempt int) time.Duration {
 	if res != nil {
 		if h := res.Header.Get("Retry-After"); h != "" {

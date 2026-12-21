@@ -7,16 +7,11 @@ import { UpdateProfileDocument } from "@/generated/graphql";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { OnboardingForm } from "./onboarding-form";
 
-// Stub next/navigation so OnboardingForm can render outside Next.js.
 const mockPush = vi.fn();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function makeUpdateProfileMock(
   variables: { input: { displayName: string; bio?: string | null } },
@@ -46,10 +41,6 @@ function makeUpdateProfileMock(
     },
   };
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 describe("<OnboardingForm>", () => {
   beforeEach(() => {
@@ -135,16 +126,11 @@ describe("<OnboardingForm>", () => {
     await user.type(displayNameInput, "Alice");
     await user.click(screen.getByRole("button", { name: /continue/i }));
 
-    // The success navigation has been initiated.
     await waitFor(() => {
       expect(mockPush).toHaveBeenCalledWith("/onboarding/start");
     });
 
-    // The mutation has resolved (Apollo `loading` is back to false), but the
-    // App Router navigation to /onboarding/start is still settling and the form
-    // stays mounted until it completes. The button MUST remain "Saving..." and
-    // disabled — it must NOT flicker back to an enabled "Continue" (regression:
-    // loading-only gating reverted the button mid-navigation).
+    // Apollo clears loading before navigation unmounts the form, which can re-enable the button.
     await waitFor(() => {
       expect(screen.getByTestId("onboarding-submit")).toBeDisabled();
     });

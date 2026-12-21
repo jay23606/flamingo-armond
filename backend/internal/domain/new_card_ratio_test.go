@@ -7,11 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestParseNewCardRatio_RegressionPins keeps the named inputs behind past
-// fixes: 73/100 once reached learn and served zero new cards in a 20-card
-// session; 33/100 is the off-grid example the frontend documented; 3/7 was
-// accepted before the divisibility rule; 5/17 is the formal model's
-// counterexample.
 func TestParseNewCardRatio_RegressionPins(t *testing.T) {
 	t.Parallel()
 
@@ -34,10 +29,6 @@ func TestParseNewCardRatio_RegressionPins(t *testing.T) {
 	}
 }
 
-// TestParseNewCardRatio_AcceptsEveryFrontendSelectableShare pins backend/UI parity:
-// the profile control emits percent/100 in 5-point steps over [5, 80], and every
-// one of those 16 values must still parse. A future UI step change breaks this test
-// rather than production.
 func TestParseNewCardRatio_AcceptsEveryFrontendSelectableShare(t *testing.T) {
 	t.Parallel()
 

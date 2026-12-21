@@ -9,23 +9,14 @@ import { type FragmentType, useFragment } from "@/generated/fragment-masking";
 import { cn } from "@/lib/utils";
 
 export type OnboardingDeckTileProps = {
-  /** A masked `CatalogDeckFields` ref — unmasked once via `useFragment` below. */
   node: FragmentType<typeof CatalogDeckFieldsFragment>;
-  /** True while this cardgroup's import mutation is in flight. */
   importing: boolean;
   onImport: (id: string) => void;
-  /** Optional class passthrough on the root `<li>` (e.g. fixed width, entrance animation). */
   className?: string;
-  /** Optional inline style passthrough on the root `<li>` (e.g. staggered animation-delay). */
   style?: CSSProperties;
 };
 
-/**
- * Preset-deck tile for the /onboarding/start chooser. Unmasks `CatalogDeckFields` (the same
- * fragment the /catalog list spreads) and renders the name, description, card count and a
- * full-width Start CTA. The CTA carries a locale-independent `data-testid`
- * (`onboarding-deck-{id}`) so tests select it without depending on translated copy.
- */
+// The test ID keeps selectors independent of translated copy.
 export function OnboardingDeckTile({
   node,
   importing,

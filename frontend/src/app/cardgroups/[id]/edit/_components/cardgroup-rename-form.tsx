@@ -21,11 +21,8 @@ export function CardgroupRenameForm({ cardgroup, onSaved, onSubmittingChange }: 
   const t = useTranslations("Cardgroups");
   const tCommon = useTranslations("Common");
 
-  // Typed InputValidationError variant — field-level validation failure
-  // surfaced by the server via the outcome union. Cleared on each new submission.
   const [validationError, setValidationError] = useState<ValidationError | null>(null);
 
-  // Network / auth / unexpected-payload banner. Cleared on each new submission.
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
 
   const [updateCardgroup, { loading: updating }] = useMutation(UpdateCardgroupMutation);
@@ -72,13 +69,12 @@ export function CardgroupRenameForm({ cardgroup, onSaved, onSubmittingChange }: 
 
     if (payload?.__typename === "UpdateCardgroupSuccess") {
       onSaved();
-      // Refresh the RSC tree so the h1 and Badge reflect the new name immediately.
+      // The server-rendered header needs to show the new name immediately.
       router.refresh();
       return;
     }
 
-    // Unknown variant: null payload or a future union variant the client was not
-    // regenerated against.
+    // The server may return a union variant missing from the generated client.
     const unknownPayload = payload as unknown as { __typename?: string } | null | undefined;
     console.warn("[CardgroupRenameForm] unexpected updateCardgroup payload", {
       typename: unknownPayload?.__typename ?? null,

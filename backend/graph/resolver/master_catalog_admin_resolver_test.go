@@ -12,8 +12,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// TestAdminCreateMasterCardgroup_SuccessVariant verifies a created master is
-// mapped to the CreateMasterCardgroupSuccess union variant with cardCount 0.
 func TestAdminCreateMasterCardgroup_SuccessVariant(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCatalogUC{createOut: usecase.CreateMasterOutcome{
@@ -36,8 +34,6 @@ func TestAdminCreateMasterCardgroup_SuccessVariant(t *testing.T) {
 	assert.Equal(t, model.MasterCardgroupStatusDraft, success.Master.Status)
 }
 
-// TestAdminCreateMasterCardgroup_ValidationVariant verifies a usecase validation
-// outcome is mapped to the InputValidationError union variant as data (nil error).
 func TestAdminCreateMasterCardgroup_ValidationVariant(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCatalogUC{createOut: usecase.CreateMasterOutcome{
@@ -53,8 +49,6 @@ func TestAdminCreateMasterCardgroup_ValidationVariant(t *testing.T) {
 	assert.Equal(t, "name is required", ve.Message)
 }
 
-// TestAdminUpdateMasterCardgroup_SuccessVariant verifies an updated master is
-// mapped to the UpdateMasterCardgroupSuccess union variant with the correct card count.
 func TestAdminUpdateMasterCardgroup_SuccessVariant(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCatalogUC{updateOut: usecase.UpdateMasterOutcome{
@@ -78,8 +72,6 @@ func TestAdminUpdateMasterCardgroup_SuccessVariant(t *testing.T) {
 	assert.Equal(t, 7, success.Master.CardCount)
 }
 
-// TestAdminUpdateMasterCardgroup_ValidationVariant verifies a usecase validation
-// outcome is mapped to the InputValidationError union variant as data (nil error).
 func TestAdminUpdateMasterCardgroup_ValidationVariant(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCatalogUC{updateOut: usecase.UpdateMasterOutcome{
@@ -95,8 +87,6 @@ func TestAdminUpdateMasterCardgroup_ValidationVariant(t *testing.T) {
 	assert.Equal(t, "name is required", ve.Message)
 }
 
-// TestAdminPublishMasterCardgroup_EmptyVariant verifies a zero-card publish
-// outcome is mapped to the MasterCardgroupEmptyError union variant.
 func TestAdminPublishMasterCardgroup_EmptyVariant(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCatalogUC{publishOut: usecase.PublishMasterOutcome{EmptyMaster: true}}
@@ -108,8 +98,6 @@ func TestAdminPublishMasterCardgroup_EmptyVariant(t *testing.T) {
 	require.True(t, ok, "want MasterCardgroupEmptyError, got %T", got)
 }
 
-// TestAdminPublishMasterCardgroup_SuccessVariant verifies a published master is
-// mapped to the PublishMasterCardgroupSuccess union variant with its card count.
 func TestAdminPublishMasterCardgroup_SuccessVariant(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCatalogUC{publishOut: usecase.PublishMasterOutcome{
@@ -132,8 +120,6 @@ func TestAdminPublishMasterCardgroup_SuccessVariant(t *testing.T) {
 	assert.Equal(t, 3, success.Master.CardCount)
 }
 
-// TestAdminUnpublishMasterCardgroup_Success verifies the bare-object resolver
-// maps the MasterWithCount carrier to *model.MasterCardgroup.
 func TestAdminUnpublishMasterCardgroup_Success(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCatalogUC{unpublishRes: &usecase.MasterWithCount{
@@ -155,8 +141,6 @@ func TestAdminUnpublishMasterCardgroup_Success(t *testing.T) {
 	assert.Equal(t, 4, got.CardCount)
 }
 
-// TestAdminDeleteMasterCardgroup_Success verifies the scalar Boolean! resolver
-// returns true on a nil usecase error.
 func TestAdminDeleteMasterCardgroup_Success(t *testing.T) {
 	t.Parallel()
 	mr := &mutationResolver{&Resolver{MasterCatalogUC: &stubMasterCatalogUC{}}}
@@ -166,8 +150,6 @@ func TestAdminDeleteMasterCardgroup_Success(t *testing.T) {
 	assert.True(t, ok)
 }
 
-// TestAdminMasters_Success verifies the admin list resolver maps the usecase
-// output to the wire connection.
 func TestAdminMasters_Success(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCatalogUC{adminOut: &usecase.Connection[*usecase.MasterCatalogItem]{

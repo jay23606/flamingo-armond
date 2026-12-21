@@ -44,7 +44,6 @@ func TestCardUsecase_BulkDelete_Anonymous(t *testing.T) {
 }
 
 func TestCardUsecase_BulkDelete_AnonymousWithEmptyIDs(t *testing.T) {
-	// Auth check fires before the empty-ids short-circuit.
 	t.Parallel()
 	uc := &cardUsecase{cardRepo: &mockCardRepository{}, cardgroupRepo: &mockCardgroupRepoForCard{}, logger: newTestLogger()}
 	_, err := uc.BulkDelete(anonCtx(), nil)
@@ -77,13 +76,6 @@ func TestCardUsecase_BulkDelete_AllOwn(t *testing.T) {
 	}
 }
 
-// TestCardUsecase_BulkDelete_DropsMalformedIDs verifies malformed (non-UUID)
-// ids are dropped before the SQL runs: the repo receives only the parseable ids
-// in order, and the partial-match log still compares against the ORIGINAL
-// request count so dropped malformed ids surface in the log exactly like
-// foreign-owned skips. The id column is uuid-typed, so a malformed id cannot
-// match any row; aborting the whole batch with SQLSTATE 22P02 would contradict
-// the documented silent-skip semantics.
 func TestCardUsecase_BulkDelete_DropsMalformedIDs(t *testing.T) {
 	t.Parallel()
 	cardRepo := &mockCardRepository{deleteByIDsResult: 2}
@@ -108,16 +100,13 @@ func TestCardUsecase_BulkDelete_DropsMalformedIDs(t *testing.T) {
 		cardRepo.capturedDeleteIDs[0] != valid1 || cardRepo.capturedDeleteIDs[1] != valid2 {
 		t.Fatalf("expected repo to receive only the valid ids in order, got %v", cardRepo.capturedDeleteIDs)
 	}
-	// deleted (2) < requested (3): the partial-match log fires against the
-	// original count, so the dropped malformed id is observable.
+	// Counting the original IDs keeps malformed skips visible in the partial-match log.
 	logged := buf.String()
 	if !strings.Contains(logged, "bulk delete: partial match") || !strings.Contains(logged, `"requested":3`) {
 		t.Fatalf("expected partial-match log against the original count of 3, got %q", logged)
 	}
 }
 
-// TestCardUsecase_BulkDelete_AllMalformedIDs verifies an all-malformed batch
-// short-circuits to (0, nil) without touching the repository.
 func TestCardUsecase_BulkDelete_AllMalformedIDs(t *testing.T) {
 	t.Parallel()
 	cardRepo := &mockCardRepository{}
@@ -136,8 +125,6 @@ func TestCardUsecase_BulkDelete_AllMalformedIDs(t *testing.T) {
 	}
 }
 
-// TestCardUsecase_BulkDelete_RepoError_IsInternal pins that a DeleteByIDs
-// failure surfaces as an internal-class error instead of a silent (0, nil).
 func TestCardUsecase_BulkDelete_RepoError_IsInternal(t *testing.T) {
 	t.Parallel()
 	cardRepo := &mockCardRepository{deleteByIDsErr: errors.New("db: connection reset")}
@@ -153,8 +140,6 @@ func TestCardUsecase_BulkDelete_RepoError_IsInternal(t *testing.T) {
 	}
 }
 
-// TestCardUsecase_BulkDelete_RepoCancelled_PassesThroughUnwrapped pins that a
-// cancelled DeleteByIDs returns context.Canceled by identity, not re-wrapped.
 func TestCardUsecase_BulkDelete_RepoCancelled_PassesThroughUnwrapped(t *testing.T) {
 	t.Parallel()
 	cardRepo := &mockCardRepository{deleteByIDsErr: context.Canceled}
@@ -173,8 +158,6 @@ func TestCardUsecase_BulkDelete_RepoCancelled_PassesThroughUnwrapped(t *testing.
 	}
 }
 
-// TestCardUsecase_BulkDelete_RejectsTooManyIDs verifies that supplying more
-// than maxBulkDelete ids returns BAD_USER_INPUT on the "ids" field.
 func TestCardUsecase_BulkDelete_RejectsTooManyIDs(t *testing.T) {
 	t.Parallel()
 	ids := make([]string, maxBulkDelete+1)

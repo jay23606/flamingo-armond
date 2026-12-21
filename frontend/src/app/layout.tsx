@@ -13,17 +13,11 @@ import { readAuthContext } from "@/lib/supabase/auth-status";
 import { Providers } from "./providers";
 import "./globals.css";
 
-// Inter is the Latin UI typeface (geometric humanist sans, close to Apple's
-// SF Pro). next/font self-hosts the woff2 under /_next at build time, so no CSP
-// font-src change is needed. Japanese glyphs fall back to the Hiragino / Noto
-// Sans JP stack declared in globals.css (`--font-sans`). Exposed as the
-// `--font-inter` CSS variable so Tailwind's `--font-sans` can reference it.
+// Next.js self-hosts Inter, so the CSP needs no additional font source.
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
 const siteTitle = "Flamingo Armond";
 
-// Apple PWA splash screens, keyed by device dimensions. Lifted to a module const
-// so generateMetadata stays readable.
 const APPLE_STARTUP_IMAGES = [
   {
     url: "/splash/splash-1320x2868.png",
@@ -91,7 +85,7 @@ export async function generateMetadata(): Promise<Metadata> {
     metadataBase: new URL(env.NEXT_PUBLIC_SITE_URL),
     title: { default: siteTitle, template: `%s | ${siteTitle}` },
     description: siteDescription,
-    // The app is auth-gated; only the public landing surface is canonical.
+    // Authentication limits canonical URLs to the public landing page.
     alternates: { canonical: "/" },
     openGraph: {
       type: "website",
@@ -119,9 +113,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export const viewport: Viewport = {
   themeColor: "#FF6F79",
-  // The app ships a single light theme. Without this, an iOS standalone PWA on a
-  // device in dark mode paints the UA canvas dark, producing a black flash before
-  // the first paint. Pinning the scheme to light keeps the canvas light.
+  // In dark mode, iOS can flash a black canvas before the standalone PWA's first paint.
   colorScheme: "light",
 };
 
@@ -129,37 +121,20 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const headersList = await headers();
   const nonce = headersList.get("x-nonce") ?? undefined;
 
-  // Active locale resolved by next-intl (src/i18n/request.ts): cookie →
-  // Accept-Language → "en". Drives <html lang> and the message catalog the
-  // NextIntlClientProvider inherits from the server config.
   const locale = await getLocale();
 
-  // Identity is resolved once by middleware and forwarded via request headers.
-  // The shell reads it synchronously here, so there is no auth I/O at render
-  // time and no async boundary, avoiding the double-load flash.
+  // Reusing the middleware identity avoids a second loading flash during authentication.
   const auth = readAuthContext(headersList);
   const shellUser = auth.status === "authenticated" ? { email: auth.email } : null;
   const isAdmin = auth.status === "authenticated" && auth.isAdmin;
 
   return (
     <html lang={locale} className={inter.variable}>
-      {/*
-        Browser extensions (ColorZilla, Grammarly, etc.) inject attributes onto
-        <body> before React hydrates, which causes a benign hydration mismatch.
-        suppressHydrationWarning is shallow (this element only) so real hydration
-        bugs in children still surface.
-      */}
+      {/* Browser extensions can inject attributes into <body> before hydration. */}
       <body suppressHydrationWarning className="font-sans antialiased">
         <NextIntlClientProvider>
           <Providers nonce={nonce}>
-            {/*
-              ConditionalShell is a client component that re-renders on every
-              client navigation via usePathname(). This hides the navigation shell
-              on /login and /onboarding even when a soft navigation arrives from a
-              page that SSR'd with the full shell — the root layout is a server
-              component that is not re-rendered on client-side navigations, but
-              ConditionalShell is. See its docblock for the full repro.
-            */}
+            {/* The root layout does not rerender on client-side navigation. */}
             <ConditionalShell user={shellUser} isAdmin={isAdmin}>
               {children}
             </ConditionalShell>

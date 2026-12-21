@@ -1,8 +1,7 @@
 import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-// next/navigation mock — redirect throws so the RSC aborts the same way
-// Next.js's server runtime does.
+// Next.js aborts server rendering by throwing on redirect.
 const REDIRECT_PREFIX = "REDIRECT:";
 
 vi.mock("next/navigation", () => ({
@@ -19,7 +18,6 @@ vi.mock("@/lib/apollo/server", () => ({
   gqlFetch: vi.fn(),
 }));
 
-// next-intl/server — the page resolves the Cards namespace via getTranslations.
 vi.mock("next-intl/server", async () => {
   const enMessages = (await import("../../../../messages/en.json")).default;
   return {
@@ -30,9 +28,6 @@ vi.mock("next-intl/server", async () => {
   };
 });
 
-// Stub CardsNewClient — it is a "use client" component that requires an
-// ApolloProvider. The RSC page test only needs to verify props are forwarded
-// correctly; the client component has its own dedicated test file.
 vi.mock("./cards-new-client", () => ({
   default: ({
     initialCardgroupId,
@@ -60,10 +55,6 @@ import { gqlFetch } from "@/lib/apollo/server";
 import { PICKER_PAGE_SIZE } from "@/lib/pagination/page-size";
 import { CardsNewBootstrapQuery } from "./queries";
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 type Cardgroup = { id: string; name: string };
 
 function makeBootstrapData(opts: { myCardgroups: Cardgroup[]; lastViewedId?: string | null }) {
@@ -90,15 +81,10 @@ function makeBootstrapData(opts: { myCardgroups: Cardgroup[]; lastViewedId?: str
   };
 }
 
-// ---------------------------------------------------------------------------
-// Setup / teardown
-// ---------------------------------------------------------------------------
-
 let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // Default: authenticated
   vi.mocked(headers).mockResolvedValue(new Headers({ "x-auth-status": "authenticated" }));
   consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -106,10 +92,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-// ---------------------------------------------------------------------------
-// Auth branches
-// ---------------------------------------------------------------------------
 
 describe("CardsNewPage — auth branches", () => {
   test("redirects when unauthenticated (anonymous) → redirect /login, gqlFetch not called", async () => {
@@ -124,17 +106,10 @@ describe("CardsNewPage — auth branches", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Suspense boundary
-// ---------------------------------------------------------------------------
-
 describe("CardsNewPage — Suspense boundary", () => {
   test("wraps the data-dependent subtree in <Suspense fallback={<CardsNewSkeleton />}>", async () => {
-    // gqlFetch is unused here because we only inspect the synchronous JSX tree
-    // returned by the page (we do not invoke CardsNewContent).
     const result = await CardsNewPage({ searchParams: Promise.resolve({}) });
 
-    // Find the Suspense element in the tree.
     const findSuspense = (node: unknown): Record<string, unknown> | null => {
       if (node == null || typeof node !== "object") return null;
       const el = node as Record<string, unknown>;
@@ -161,10 +136,6 @@ describe("CardsNewPage — Suspense boundary", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// gqlFetch error branches
-// ---------------------------------------------------------------------------
-
 describe("CardsNewPage — gqlFetch error branches", () => {
   test("UNAUTHENTICATED from gqlFetch → redirect /login", async () => {
     vi.mocked(gqlFetch).mockRejectedValueOnce(
@@ -186,12 +157,11 @@ describe("CardsNewPage — gqlFetch error branches", () => {
 
     expect(redirect).not.toHaveBeenCalled();
 
-    // PII-redacted payload: only `name` is logged, never `message`.
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       "[cards-new] gqlFetch failed:",
       expect.objectContaining({ name: expect.any(String) }),
     );
-    // Assert that `message` (which may carry user-supplied content) is absent.
+    // Error messages may contain user input.
     expect(consoleErrorSpy).not.toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ message: expect.anything() }),
@@ -210,10 +180,6 @@ describe("CardsNewPage — gqlFetch error branches", () => {
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("[cards-new]"));
   });
 });
-
-// ---------------------------------------------------------------------------
-// Cardgroup resolution branches
-// ---------------------------------------------------------------------------
 
 describe("CardsNewPage — cardgroup resolution", () => {
   test("branch 1: ?cardgroup owned by user → initialCardgroupId=that id, forcePickerOpen=false", async () => {
@@ -255,7 +221,6 @@ describe("CardsNewPage — cardgroup resolution", () => {
       }) as never,
     );
 
-    // "evil-id" is not in myCardgroups → ownership check fails → branch 2 kicks in
     const jsx = await CardsNewContent({ cardgroupParam: "evil-id" });
     const props = (
       jsx as { props: { initialCardgroupId: string | null; forcePickerOpen: boolean } }
@@ -295,7 +260,6 @@ describe("CardsNewPage — cardgroup resolution", () => {
       jsx as { props: { initialCardgroupId: string | null; forcePickerOpen: boolean } }
     ).props;
 
-    // lastViewed "cg-other" is not in myCardgroups → falls to branch 3
     expect(props.initialCardgroupId).toBeNull();
     expect(props.forcePickerOpen).toBe(true);
   });

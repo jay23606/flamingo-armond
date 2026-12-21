@@ -39,12 +39,7 @@ export const AdminMasterCardsConnectionQuery = graphql(`
   }
 `);
 
-/**
- * Default variables for {@link AdminMasterCardsConnectionDocument}, scoped by
- * the route's master deck id. Every read site — RSC seed, client `useQuery`,
- * mutation `update` callbacks — MUST use this factory (or spread its result) so
- * Apollo's cache key is identical across all three.
- */
+// Use this factory to keep Apollo cache keys identical across reads and writes.
 export function masterCardsDefaultVars(
   masterCardgroupId: string,
 ): AdminMasterCardsConnectionQueryVariables {

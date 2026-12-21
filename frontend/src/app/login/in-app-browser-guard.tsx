@@ -13,13 +13,8 @@ import { Button } from "@/components/ui/button";
 import { isAppSpecificInAppBrowser } from "@/lib/in-app-browser";
 import { type InAppBrowserEscape, useInAppBrowserEscape } from "./use-in-app-browser-escape";
 
-/**
- * Steers visitors out of an embedded in-app browser (where Google blocks OAuth
- * with `403 disallowed_useragent`) and into the system browser. App-specific
- * detections (LINE, Instagram, …) get an unmissable blocking modal; the generic
- * Android WebView token — the highest false-positive vector — keeps a low-key
- * inline banner so a misdetection never hard-locks a legitimate visitor.
- */
+// Google blocks OAuth in embedded browsers with 403 disallowed_useragent.
+// False positives for generic Android WebViews could lock legitimate users out.
 export function InAppBrowserGuard() {
   const ctx = useInAppBrowserEscape();
 
@@ -33,10 +28,7 @@ function InAppBrowserModal({ ctx }: { ctx: InAppBrowserEscape }) {
   const { browser, copied, openInExternalBrowser, copyPageLink } = ctx;
 
   return (
-    // `open` is pinned true and there is no cancel/close affordance: inside an
-    // in-app browser OAuth fails regardless, so the external browser is the only
-    // path forward. Escape is disabled; Radix AlertDialog already ignores
-    // outside-click and renders no close button.
+    // The external browser is the only way to complete OAuth here.
     <AlertDialog open>
       <AlertDialogContent onEscapeKeyDown={(e) => e.preventDefault()}>
         <AlertDialogHeader>

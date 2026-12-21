@@ -2,8 +2,7 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-// next/navigation mock — redirect throws so the RSC aborts the same way
-// Next.js's server runtime does.
+// Next.js throws on redirect to abort server rendering.
 const REDIRECT_PREFIX = "REDIRECT:";
 
 vi.mock("next/navigation", () => ({
@@ -25,11 +24,6 @@ import { redirect } from "next/navigation";
 import { gqlFetch } from "@/lib/apollo/server";
 import AdminLayout from "./layout";
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Build a minimal AdminLayoutMe response with the given role names. */
 function makeAdminLayoutData(roleNames: string[]) {
   return {
     me: {
@@ -39,15 +33,10 @@ function makeAdminLayoutData(roleNames: string[]) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Setup / teardown
-// ---------------------------------------------------------------------------
-
 let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // Default: authenticated.
   vi.mocked(headers).mockResolvedValue(new Headers({ "x-auth-status": "authenticated" }));
   consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -55,10 +44,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-// ---------------------------------------------------------------------------
-// Step 1: middleware-forwarded auth-status gate
-// ---------------------------------------------------------------------------
 
 describe("AdminLayout — Step 1: x-auth-status gate", () => {
   test("anonymous (x-auth-status: anonymous) → redirect /, gqlFetch not called", async () => {
@@ -98,10 +83,6 @@ describe("AdminLayout — Step 1: x-auth-status gate", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Step 2: GraphQL admin-role gate (kept intact)
-// ---------------------------------------------------------------------------
-
 describe("AdminLayout — Step 2: GraphQL role check", () => {
   test("UNAUTHENTICATED from gqlFetch → redirect /", async () => {
     vi.mocked(gqlFetch).mockRejectedValueOnce(
@@ -132,7 +113,7 @@ describe("AdminLayout — Step 2: GraphQL role check", () => {
     await expect(AdminLayout({ children: null })).rejects.toBe(networkErr);
 
     expect(redirect).not.toHaveBeenCalled();
-    // PII-redacted payload: only `name` is logged, never `message`.
+    // Error messages may contain PII.
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       "[admin-layout] gqlFetch failed:",
       expect.objectContaining({ name: expect.any(String) }),

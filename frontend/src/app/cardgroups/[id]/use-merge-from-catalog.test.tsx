@@ -182,8 +182,7 @@ describe("useMergeFromCatalog", () => {
     const { result } = renderMergeFromCatalog(successMocks());
     const outcome = await runMerge(result);
 
-    // The merge succeeded on the server; a post-success refetch failure must
-    // NOT be downgraded to "rejected" (which would invite a duplicate re-merge).
+    // Reporting a failed refresh as a rejection could prompt a duplicate merge.
     expect(outcome).toEqual({ status: "success", addedCount: 3, updatedCount: 1 });
     expect(refetchQueriesSpy).toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledWith(
@@ -213,11 +212,8 @@ describe("useMergeFromCatalog", () => {
       options: { variables: { cardgroupId, first: 20, search: "active filter" } },
     });
 
-    // Matching cardgroupId → refetch with the query's own current variables.
     expect(onQueryUpdated?.(observableQueryFor(TARGET_CARDGROUP_ID))).toBe(true);
-    // A different cardgroup's cards query is left untouched.
     expect(onQueryUpdated?.(observableQueryFor("cg-other"))).toBe(false);
-    // A query with no variables is skipped, not refetched.
     expect(onQueryUpdated?.({ options: {} })).toBe(false);
   });
 });

@@ -8,7 +8,6 @@ import (
 	"github.com/rotisserie/eris"
 )
 
-// Config holds connection-pool configuration for the Supabase Postgres instance.
 type Config struct {
 	URL             string
 	MaxConns        int32
@@ -17,8 +16,6 @@ type Config struct {
 	MaxConnIdleTime time.Duration
 }
 
-// Validate returns a non-nil error if any required or range-constrained Config
-// field is invalid.
 func (c Config) Validate() error {
 	if c.URL == "" {
 		return eris.New("database: SUPABASE_DB_URL is required")
@@ -41,9 +38,6 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// ConfigFromEnv reads SUPABASE_DB_URL and optional pool-tuning env vars.
-// An unset env var applies the default; an invalid value returns an error
-// immediately (fail-fast), matching the auth.Config fail-fast pattern.
 func ConfigFromEnv() (Config, error) {
 	cfg := Config{
 		URL:             os.Getenv("SUPABASE_DB_URL"),
@@ -72,8 +66,6 @@ func ConfigFromEnv() (Config, error) {
 	return cfg, nil
 }
 
-// parseInt32Env overwrites *out with the env value if set. min is the minimum
-// permitted value (inclusive); values below it are rejected.
 func parseInt32Env(key string, out *int32, min int32) error {
 	v := os.Getenv(key)
 	if v == "" {
@@ -90,8 +82,6 @@ func parseInt32Env(key string, out *int32, min int32) error {
 	return nil
 }
 
-// parseDurationEnv overwrites *out with the env value if set. Only positive
-// durations are accepted.
 func parseDurationEnv(key string, out *time.Duration) error {
 	v := os.Getenv(key)
 	if v == "" {

@@ -25,12 +25,7 @@ var updatedAtTriggers = []struct {
 	{"master_cards", "trg_master_cards_set_updated_at", "set_master_cards_updated_at"},
 }
 
-// requireUpdatedAtTriggerEvents asserts, for every updated_at trigger, that it
-// fires BEFORE ROW on the expected events and still executes its own table's
-// trigger function. The tgfoid join is what makes the check meaningful: a
-// CREATE OR REPLACE TRIGGER that names the right trigger but binds the wrong
-// function would satisfy the event bitmask alone, and only the cardgroups path
-// below is proven behaviorally.
+// Event bitmasks alone cannot detect a trigger bound to the wrong function.
 func requireUpdatedAtTriggerEvents(t *testing.T, ctx context.Context, sqlDB *sql.DB, wantInsert bool) {
 	t.Helper()
 	for _, trigger := range updatedAtTriggers {
@@ -90,12 +85,7 @@ func requireWithinDatabaseWindow(t *testing.T, got, before, after time.Time) {
 	require.False(t, got.After(after), "updated_at %v is after database ceiling %v", got, after)
 }
 
-// TestUpdatedAtTriggersDownUpRoundtrip proves the target migration adds INSERT
-// to all six updated_at triggers, preserves their UPDATE behavior, restores the
-// old insert behavior on down, and reapplies the new behavior on up.
-//
-// t.Parallel() is intentionally absent: the test runs a global migration
-// down/up that would race other tests in the package.
+// Global migrations would race other tests if run in parallel.
 func TestUpdatedAtTriggersDownUpRoundtrip(t *testing.T) {
 	const (
 		beforeUpdatedAtTriggers uint = 20260722000000

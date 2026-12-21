@@ -12,10 +12,6 @@ type MasterCardsSectionProps = {
   masterId: string;
   deckName: string;
   initialConnection: AdminMasterCardsConnectionQuery["adminMasterCardsConnection"] | null;
-  /**
-   * Renders the deck-level page header (title / status badge / overflow menu)
-   * with the live `totalCount`.
-   */
   renderPageHeader: (args: { totalCount: number }) => ReactNode;
 };
 
@@ -28,9 +24,7 @@ export function MasterCardsSection({
   const tCards = useTranslations("Cards");
   const tCardgroups = useTranslations("Cardgroups");
 
-  // MasterCardsClient passes its live totalCount (read from the Apollo cache,
-  // kept in sync with create / delete / fetchMore) into this render fn, so the
-  // page header and the desktop toolbar stay current without a second useQuery.
+  // Reuse the live Apollo count to avoid a second query for the header.
   const renderHeader = ({
     totalCount,
     onAddCard,
@@ -42,9 +36,6 @@ export function MasterCardsSection({
   }) => (
     <div>
       {renderPageHeader({ totalCount })}
-      {/* Mobile (<md): both Add card and Batch import live in the global header
-          "+" Add menu; the page-header overflow is lifecycle-only. */}
-      {/* Desktop (md+): Add card + a dropdown that folds in Batch import. */}
       <div className="mb-3 hidden justify-end md:flex">
         <div className="inline-flex">
           <Button

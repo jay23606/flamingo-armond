@@ -9,12 +9,7 @@ import { UpdateNewCardRatioDocument } from "@/generated/graphql";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { NewCardRatioSection } from "./new-card-ratio-section";
 
-// The section is unit-tested against a lightweight Slider double so the
-// label-update path (onValueChange) can be exercised independently of the save
-// path (onValueCommit). Radix fires BOTH callbacks on every keyboard/pointer
-// interaction, which would make "onValueChange fires no mutation" unobservable
-// through the real primitive. The real wrapper's aria/keyboard wiring is
-// covered separately in src/components/ui/slider.test.tsx.
+// Radix fires both callbacks together, so the real slider cannot isolate onValueChange.
 vi.mock("@/components/ui/slider", () => ({
   Slider: ({
     value,
@@ -31,8 +26,6 @@ vi.mock("@/components/ui/slider", () => ({
     "aria-valuetext"?: string;
     "aria-describedby"?: string;
   }) => (
-    // The real wrapper forwards both aria props onto the role=slider thumb, so
-    // the double carries them on one element the assertions can read.
     <div data-testid="slider-root" aria-describedby={ariaDescribedBy}>
       <div data-testid="slider-value">{value[0]}</div>
       <div data-testid="slider-max">{max}</div>
@@ -89,10 +82,7 @@ function makeUpdateRatioMock(
   };
 }
 
-/**
- * Reads a rendered percentage. The anchored patterns keep the aria-valuetext
- * line ("New 35%, review 65%") out of the match.
- */
+// Anchor the patterns to exclude aria-valuetext.
 function readRenderedLabel(pattern: RegExp): number {
   return Number((screen.getByText(pattern).textContent ?? "").replace(/[^\d.]/g, ""));
 }
@@ -109,7 +99,6 @@ describe("<NewCardRatioSection>", () => {
     expect(screen.getByText("New 80%")).toBeInTheDocument();
     expect(screen.getByText("Review 20%")).toBeInTheDocument();
     expect(screen.getByTestId("slider-valuetext")).toHaveTextContent("New 80%, review 20%");
-    // On-grid stored value: nothing to disclose, so nothing to describe either.
     expect(screen.queryByTestId("new-card-ratio-custom-notice")).not.toBeInTheDocument();
     expect(screen.getByTestId("slider-root")).not.toHaveAttribute("aria-describedby");
   });
@@ -121,9 +110,6 @@ describe("<NewCardRatioSection>", () => {
       </MockedProvider>,
     );
 
-    // The section renders <span>{MIN}%</span> and <span>{MAX}%</span> as the range
-    // end labels; MAX is now 80. The 55% value labels ("New 55%"/"Review 45%") keep
-    // these exact-text matches unambiguous.
     expect(screen.getByText("5%")).toBeInTheDocument();
     expect(screen.getByText("80%")).toBeInTheDocument();
     expect(screen.getByTestId("slider-max")).toHaveTextContent("80");
@@ -170,9 +156,7 @@ describe("<NewCardRatioSection>", () => {
   });
 
   it("shows an off-grid stored ratio ({33,100}) exactly and discloses the overwrite", () => {
-    // `updateNewCardRatio` accepts any reduced fraction, so 33/100 is a
-    // legitimate stored value the 5%-step slider cannot represent: the labels
-    // must read 33/67 even though the control sits at the 35 grid position.
+    // The API accepts reduced fractions that fall between slider steps.
     renderWithIntl(
       <MockedProvider mocks={[]}>
         <NewCardRatioSection initialRatio={{ numerator: 33, denominator: 100 }} />
@@ -186,18 +170,12 @@ describe("<NewCardRatioSection>", () => {
     const notice = screen.getByTestId("new-card-ratio-custom-notice");
     expect(notice).toHaveTextContent("A custom ratio (33%) is set via the API.");
 
-    // aria-valuetext stays faithful to where the control sits; the exact stored
-    // value reaches assistive tech through the notice instead.
     expect(screen.getByTestId("slider-valuetext")).toHaveTextContent("New 35%, review 65%");
     expect(notice.id).not.toBe("");
     expect(screen.getByTestId("slider-root")).toHaveAttribute("aria-describedby", notice.id);
   });
 
   it("shows the custom notice for an on-grid share above the 80% cap ({17,20} = 85%)", () => {
-    // 85% is on the 5% grid but above MAX = 80, so the control clamps to 80 while the
-    // labels report the stored 85%. The notice must bridge that mismatch. The former
-    // grid-alignment-only check missed this once MAX dropped below 95, because on-grid
-    // no longer implies in-range.
     renderWithIntl(
       <MockedProvider mocks={[]}>
         <NewCardRatioSection initialRatio={{ numerator: 17, denominator: 20 }} />
@@ -206,7 +184,6 @@ describe("<NewCardRatioSection>", () => {
 
     expect(screen.getByText("New 85%")).toBeInTheDocument();
     expect(screen.getByText("Review 15%")).toBeInTheDocument();
-    // Exact text, not toHaveTextContent: the control clamps to the 80 max.
     expect(screen.getByTestId("slider-value").textContent).toBe("80");
 
     const notice = screen.getByTestId("new-card-ratio-custom-notice");
@@ -227,7 +204,6 @@ describe("<NewCardRatioSection>", () => {
 
     expect(screen.getByText("New 70%")).toBeInTheDocument();
     expect(screen.getByText("Review 30%")).toBeInTheDocument();
-    // The stored value is still the off-grid one until a commit succeeds.
     expect(screen.getByTestId("new-card-ratio-custom-notice")).toBeInTheDocument();
   });
 
@@ -267,7 +243,6 @@ describe("<NewCardRatioSection>", () => {
 
     await user.click(screen.getByTestId("change-70"));
 
-    // The label reflects the dragged value immediately.
     expect(screen.getByText("New 70%")).toBeInTheDocument();
     expect(screen.getByText("Review 30%")).toBeInTheDocument();
     expect(screen.getByTestId("slider-valuetext")).toHaveTextContent("New 70%, review 30%");
@@ -282,15 +257,8 @@ describe("<NewCardRatioSection>", () => {
     const called55 = vi.fn();
     const called40 = vi.fn();
 
-    // 11/20 is the reduced form of the slider's own 55% write, so re-committing
-    // 55 asks for the value already stored and must stay local. A 55/100 mock
-    // is supplied so a redundant save would match and show up as a called spy.
-    //
-    // The follow-up commit to 40 is the synchronization point that makes the
-    // negative assertion deterministic rather than a timing window: it does
-    // fire, so by the time its spy has been called any earlier 55/100 request
-    // would already have resolved. (A redundant 55 save would also hold
-    // `loading` and swallow the 40 click, failing on the same waitFor.)
+    // The 55/100 mock makes a redundant save observable.
+    // Waiting for the 40% save avoids checking for a redundant 55% save too early.
     renderWithIntl(
       <MockedProvider
         mocks={[
@@ -316,9 +284,6 @@ describe("<NewCardRatioSection>", () => {
     const user = userEvent.setup();
     const onCalled = vi.fn();
 
-    // 80% is the new maximum new-card share; the mock only matches the exact
-    // { numerator: 80, denominator: 100 } variables, so a matched call proves the
-    // wire format at the cap.
     renderWithIntl(
       <MockedProvider mocks={[makeUpdateRatioMock(80, { onCalled })]}>
         <NewCardRatioSection initialRatio={{ numerator: 3, denominator: 4 }} />
@@ -334,9 +299,6 @@ describe("<NewCardRatioSection>", () => {
     const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const user = userEvent.setup();
     const okCalled = vi.fn();
-    // Two MockedResponse entries: a successful commit that advances the
-    // committed value to 75, then a failing commit at 80 that must roll the
-    // slider back to 75 (not the original 55) and surface the banner.
     const mocks = [
       makeUpdateRatioMock(75, { onCalled: okCalled }),
       makeUpdateRatioMock(80, { error: true }),
@@ -350,7 +312,6 @@ describe("<NewCardRatioSection>", () => {
 
     await user.click(screen.getByTestId("commit-75"));
     await waitFor(() => expect(okCalled).toHaveBeenCalledTimes(1));
-    // Let the in-flight `loading` flag settle back to false before the next commit.
     await new Promise((resolve) => setTimeout(resolve, 0));
     await waitFor(() => expect(screen.getByTestId("slider-value")).toHaveTextContent("75"));
 
@@ -360,7 +321,6 @@ describe("<NewCardRatioSection>", () => {
     expect(alert).toBe(screen.getByTestId("new-card-ratio-error"));
     expect(alert).toHaveTextContent(/.+/);
 
-    // Rolled back to the last server-confirmed value, not the original 55.
     await waitFor(() => expect(screen.getByTestId("slider-value")).toHaveTextContent("75"));
 
     expect(consoleWarnSpy).toHaveBeenCalledWith(

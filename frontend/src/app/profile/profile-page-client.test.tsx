@@ -98,7 +98,6 @@ describe("<ProfilePageClient>", () => {
     );
 
     const editButton = screen.getByRole("button", { name: /edit profile/i });
-    // Icon-only: the visible label was removed; the accessible name comes from aria-label.
     expect(editButton).not.toHaveTextContent(/edit profile/i);
 
     await user.click(editButton);
@@ -140,8 +139,6 @@ describe("<ProfilePageClient>", () => {
       </MockedProvider>,
     );
 
-    // The section (and its slider) are wired into the settings section only for
-    // admins — proving the render-gating prop is threaded from the consumer.
     expect(screen.getByRole("slider", { name: /new card ratio/i })).toBeInTheDocument();
     expect(screen.getByTestId("new-card-ratio-slider")).toBeInTheDocument();
     expect(screen.queryByTestId("new-card-ratio-unavailable")).not.toBeInTheDocument();
@@ -279,11 +276,7 @@ describe("<ProfilePageClient>", () => {
           query: UpdateProfileDocument,
           variables: { input: { displayName: "Alice", bio: "hello" } },
         },
-        // Long delay keeps the mutation pending throughout the test assertions
-        // so `submitting` stays `true` while we click Change email. A short
-        // delay races the user-event click chain on slow CI and lets
-        // `handleSaved` fire mid-click, calling `mockReplace` before the
-        // assertion runs.
+        // On slow CI, a short delay can let handleSaved fire mid-click.
         delay: 30_000,
         result: {
           data: {
@@ -343,7 +336,6 @@ describe("<ProfilePageClient>", () => {
       </MockedProvider>,
     );
 
-    // FLIP_TO_REVEAL is the active mode on mount.
     const flipOption = screen.getByTestId("display-mode-flip-to-reveal");
     expect(flipOption).toHaveAttribute("aria-pressed", "true");
 
@@ -388,24 +380,20 @@ describe("<DisplayModeSection> error handling and no-op guard", () => {
     const flipOption = screen.getByTestId("display-mode-flip-to-reveal");
     const alwaysVisibleOption = screen.getByTestId("display-mode-always-visible");
 
-    // FLIP_TO_REVEAL is active on mount.
     expect(flipOption).toHaveAttribute("aria-pressed", "true");
     expect(alwaysVisibleOption).toHaveAttribute("aria-pressed", "false");
 
     await user.click(alwaysVisibleOption);
 
-    // After the rejection the optimistic selection rolls back to FLIP_TO_REVEAL.
     await waitFor(() => {
       expect(flipOption).toHaveAttribute("aria-pressed", "true");
       expect(alwaysVisibleOption).toHaveAttribute("aria-pressed", "false");
     });
 
-    // An inline error is surfaced to the user.
     const alert = await screen.findByRole("alert");
     expect(alert).toBe(screen.getByTestId("display-mode-error"));
     expect(alert).toHaveTextContent(/.+/);
 
-    // The rejection is logged for operator triage with the lifted codes only.
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       "[profile] updateLearnDisplayMode rejected",
       expect.objectContaining({ codes: expect.arrayContaining(["UNAUTHENTICATED"]) }),
@@ -437,14 +425,11 @@ describe("<DisplayModeSection> error handling and no-op guard", () => {
 
     await user.click(alwaysVisibleOption);
 
-    // After the FORBIDDEN rejection the optimistic selection rolls back.
     await waitFor(() => {
       expect(flipOption).toHaveAttribute("aria-pressed", "true");
       expect(alwaysVisibleOption).toHaveAttribute("aria-pressed", "false");
     });
 
-    // The FORBIDDEN branch surfaces the permission-denied copy, distinct from the
-    // session-expired copy used for UNAUTHENTICATED.
     const alert = await screen.findByRole("alert");
     expect(alert).toBe(screen.getByTestId("display-mode-error"));
     expect(alert).toHaveTextContent(/permission/i);

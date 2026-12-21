@@ -2,13 +2,6 @@ import { graphql } from "@/generated";
 import type { CatalogMasterCardsConnectionQueryVariables } from "@/generated/graphql";
 import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 
-// Public catalog deck-detail queries (read-only). These mirror the two GraphQL
-// fetches behind the cardgroup edit screen — the cards connection
-// (`cardsByCardgroupConnection`, in features/cards/documents.ts) and
-// the deck metadata (`cardgroup`, in app/cardgroups/queries.ts) — but read the
-// public, master-deck counterparts: `masterCardsConnection` (paginated cards in
-// a PUBLISHED master deck) and `masterCardgroup` (a single published deck).
-
 export const CatalogMasterCardsConnectionQuery = graphql(`
   query CatalogMasterCardsConnection(
     $masterCardgroupId: ID!
@@ -52,20 +45,7 @@ export const CatalogMasterDeckQuery = graphql(`
   }
 `);
 
-/**
- * Default variables for {@link CatalogMasterCardsConnectionDocument}, scoped by
- * the route's `masterCardgroupId`. Both call sites — the RSC seed and the client
- * `useQuery` — MUST use this factory (or spread its result) so Apollo's cache key
- * is identical across both. (The deck-detail screen is read-only, so there are no
- * cache-write callbacks on this document.) Hard-coding
- * `{ masterCardgroupId, first: 20 }` in one place and
- * `{ masterCardgroupId, first: 20, search: null }` in another silently splits
- * the cache and makes the SSR seed dead code.
- *
- * `masterCardgroupId` is dynamic per-route, so the export is a factory rather
- * than a static object (mirrors `cardsDefaultVars` in
- * `features/cards/documents.ts`).
- */
+// Omitting search on one side and passing null on the other splits Apollo's cache and wastes the SSR seed.
 export function catalogCardsDefaultVars(
   masterCardgroupId: string,
 ): CatalogMasterCardsConnectionQueryVariables {

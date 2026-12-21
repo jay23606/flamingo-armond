@@ -8,9 +8,6 @@ import (
 	"backend/internal/database"
 )
 
-// TestNewCardRatioDefaultDownUpRoundtrip checks freshly inserted defaults:
-// 1/5 at head, 4/5 after rollback, and 1/5 after reapplying the target.
-// Pre-existing row survival is not asserted.
 func TestNewCardRatioDefaultDownUpRoundtrip(t *testing.T) {
 	const (
 		beforeLowerDefault uint = 20260802000000

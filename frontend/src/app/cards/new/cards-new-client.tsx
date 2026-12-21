@@ -20,11 +20,8 @@ type Cardgroup = {
 };
 
 type Props = {
-  /** Server-resolved cardgroup id (may be null when no cardgroup is pre-selected). */
   initialCardgroupId: string | null;
-  /** When true the picker opens immediately on mount (no pre-selected cardgroup). */
   forcePickerOpen: boolean;
-  /** Cardgroups owned by the current user, seeded server-side. */
   myCardgroups: Cardgroup[];
 };
 
@@ -38,15 +35,10 @@ export default function CardsNewClient({
   const searchParams = useSearchParams();
   const [pickerOpen, setPickerOpen] = useState(forcePickerOpen);
 
-  // URL is the single source of truth; fall back to server-resolved id.
   const urlCardgroupId = searchParams.get("cardgroup");
   const currentId = urlCardgroupId ?? initialCardgroupId;
 
-  // Sanitize the returnTo param so an open-redirect cannot be introduced via
-  // user-supplied input. sanitizeReturnTo rejects external URLs (protocol-
-  // relative or scheme-bearing) and returns null for anything that is not a
-  // safe internal path. The type is string | null (required, not optional) so
-  // downstream branches must acknowledge the absence explicitly.
+  // An untrusted returnTo could allow an open redirect.
   const returnTo: string | null = sanitizeReturnTo(searchParams.get(RETURN_TO_PARAM) ?? undefined);
 
   const currentName =
@@ -68,12 +60,8 @@ export default function CardsNewClient({
     overwriteFailedMessage: t("overwriteFailed"),
   });
 
-  // Shared post-success tail for both the create and overwrite paths:
-  // fire-and-forget the last-viewed hint (must not block the UI; setLastViewed
-  // can fail typed when the cardgroup was deleted between page render and
-  // submit), then navigate away. When a returnTo param was supplied (and
-  // passed the open-redirect guard above), push to that path; otherwise push
-  // to the cardgroup's edit page.
+  // A cardgroup deleted between render and submit can make setLastViewed fail.
+  // That failure must not block navigation.
   function finishCreationAndNavigate() {
     if (!currentId) return;
     setLastViewed(currentId);
@@ -100,7 +88,6 @@ export default function CardsNewClient({
 
   function handlePickerSelect(newId: string) {
     setCreateUnexpected(false);
-    // Keep the sanitized return destination when the user switches cardgroups.
     router.replace(newCardPath({ cardgroupId: newId, returnTo }), { scroll: false });
   }
 

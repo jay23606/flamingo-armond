@@ -12,21 +12,6 @@ import (
 	"backend/internal/repository"
 )
 
-// ---------------------------------------------------------------------------
-// ListPublicMasterCards
-//
-// The page-assembly body reuses the SAME shared helpers as ListMasterCards
-// (resolveRelayPage / resolveMasterCardCursor /
-// assemblePage), exhaustively tested for the admin path in master_card_test.go.
-// These tests pin what is specific to the public method and NOT covered by the
-// admin tests: the authentication check, the catalog-visibility gate, the
-// public-specific error-wrap prefixes ("usecase: master card: public list: ..."),
-// and the in-method context-cancel pass-throughs.
-// ---------------------------------------------------------------------------
-
-// publishedMasterDeck returns a PUBLISHED *domain.MasterCardgroup fixture. The
-// usecase trusts FindPublishedByID's status filter and never inspects Status, so
-// the field is set only to make the fixture self-describing.
 func publishedMasterDeck(id string) *domain.MasterCardgroup {
 	return &domain.MasterCardgroup{
 		ID:      id,
@@ -43,10 +28,6 @@ func TestListPublicMasterCards_Unauthenticated(t *testing.T) {
 	assertUnauthenticated(t, err)
 }
 
-// A DRAFT or unknown deck surfaces from FindPublishedByID as ErrNotFound, which
-// the published gate maps to a BAD_USER_INPUT validation error on
-// "masterCardgroupId" (non-disclosure: draft and unknown are indistinguishable).
-// The page query must NOT run when the gate rejects the deck.
 func TestListPublicMasterCards_DraftOrUnknownDeck_BadUserInput(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{}
@@ -61,8 +42,6 @@ func TestListPublicMasterCards_DraftOrUnknownDeck_BadUserInput(t *testing.T) {
 	}
 }
 
-// A non-NotFound, non-context failure from the published gate is an internal
-// error wrapped into the eris chain, not a validation/forbidden error.
 func TestListPublicMasterCards_FindPublishedByID_InfraError_Wrapped(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{}
@@ -77,9 +56,6 @@ func TestListPublicMasterCards_FindPublishedByID_InfraError_Wrapped(t *testing.T
 	}
 }
 
-// context.Canceled from the published gate must propagate unwrapped so its
-// identity survives errors.Is at the resolver boundary (FromUsecaseError →
-// CANCELLED). An eris.Wrap here would break the == identity contract.
 func TestListPublicMasterCards_FindPublishedByID_ContextCancelled_PassesThrough(t *testing.T) {
 	t.Parallel()
 	mcg := &mockMasterCardgroupReadRepo{
@@ -91,10 +67,6 @@ func TestListPublicMasterCards_FindPublishedByID_ContextCancelled_PassesThrough(
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
 
-// A published deck assembles a page: edges, search-aware totalCount, and RAW
-// (un-encoded) StartCur/EndCur. The raw-cursor assertion mirrors the admin path
-// (the resolver's connection layer encodes once; storing encoded values here
-// would double-encode).
 func TestListPublicMasterCards_Success(t *testing.T) {
 	t.Parallel()
 	rows := []*domain.MasterCard{
@@ -119,7 +91,7 @@ func TestListPublicMasterCards_Success(t *testing.T) {
 	if len(out.Items) != 2 {
 		t.Fatalf("expected 2 cards, got %d", len(out.Items))
 	}
-	// StartCur / EndCur MUST be the RAW node ids; the resolver encodes once.
+	// Encoding here would double-encode cursors at the resolver boundary.
 	if out.StartCur != "a" {
 		t.Fatalf("StartCur: want raw id %q, got %q", "a", out.StartCur)
 	}
@@ -131,9 +103,6 @@ func TestListPublicMasterCards_Success(t *testing.T) {
 	}
 }
 
-// TestListPublicMasterCards_AfterWithoutFirst pins that the public entry point
-// reaches the shared after-requires-first guard: with the published gate passing,
-// a resolvable after cursor with no first is still rejected before the page read.
 func TestListPublicMasterCards_AfterWithoutFirst(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{}
@@ -152,9 +121,6 @@ func TestListPublicMasterCards_AfterWithoutFirst(t *testing.T) {
 	}
 }
 
-// A whitespace-only search normalizes to nil before reaching the repository
-// (same invariant ListMasterCards relies on). The published gate must pass so
-// the page query runs.
 func TestListPublicMasterCards_SearchNormalizesWhitespace(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{}
@@ -176,9 +142,6 @@ func TestListPublicMasterCards_SearchNormalizesWhitespace(t *testing.T) {
 	}
 }
 
-// A repository error from the page query (AFTER the published gate passes) wraps
-// into the eris chain with the PUBLIC-specific prefix — distinct from the admin
-// path's "list: find page", so the admin RepoErrorWrapped test does not cover it.
 func TestListPublicMasterCards_FindPage_RepoError_Wrapped(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{findPageErr: eris.New("db boom")}
@@ -193,9 +156,6 @@ func TestListPublicMasterCards_FindPage_RepoError_Wrapped(t *testing.T) {
 	assertInternalChain(t, err, "usecase: master card: public list: find page")
 }
 
-// context.Canceled from the page query (the in-closure pass-through, distinct
-// from the gate's pass-through) must propagate unwrapped so its identity survives
-// errors.Is at the resolver boundary.
 func TestListPublicMasterCards_FindPage_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{findPageErr: context.Canceled}
@@ -211,11 +171,6 @@ func TestListPublicMasterCards_FindPage_PropagatesCancelled(t *testing.T) {
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
 
-// context.Canceled surfaced during cursor hydration (resolveMasterCardCursor →
-// FindByID) must propagate unwrapped end-to-end
-// through the public method. resolveMasterCardCursor is shared with the admin
-// path, but this pins that ListPublicMasterCards itself adds no wrap on that path
-// for the security-sensitive public endpoint.
 func TestListPublicMasterCards_CursorHydration_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{

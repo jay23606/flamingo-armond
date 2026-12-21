@@ -10,15 +10,14 @@ import { LearnAddCardSheet } from "./_components/learn-add-card-sheet";
 import { LearnSkeleton } from "./_components/learn-skeleton";
 import { LearnClient } from "./learn-client";
 
-// Per-user learning session — must not be indexed.
+// Learning sessions are private to each user.
 export const metadata: Metadata = {
   title: "Learn",
   robots: { index: false, follow: false },
 };
 
 export default async function LearnPage({ params }: { params: Promise<{ cardgroupId: string }> }) {
-  // Auth runs OUTSIDE the Suspense boundary so the redirect fires before any
-  // streaming begins — Next.js cannot redirect mid-stream.
+  // The auth redirect must happen before streaming starts.
   await requireAuthenticated("/login");
 
   const { cardgroupId } = await params;
@@ -30,28 +29,13 @@ export default async function LearnPage({ params }: { params: Promise<{ cardgrou
           <LearnContent cardgroupId={cardgroupId} />
         </Suspense>
       </div>
-      {/* Mounted outside the Suspense boundary so the '+' add-card drawer works
-          regardless of the queue state (including the AllCaughtUp empty state). */}
+      {/* The add-card drawer must remain available even when the queue is empty. */}
       <LearnAddCardSheet cardgroupId={cardgroupId} />
     </main>
   );
 }
 
-/**
- * Data-dependent subtree streamed inside the `<Suspense>` boundary. Auth has
- * already passed at this point.
- *
- * The LCP element is the card text, which depends ONLY on `LearnNextDueCards`.
- * That query is therefore the single fetch on the LCP critical path — the
- * cardgroup-existence check and the last-viewed sync are deliberately NOT
- * fetched here, so they cannot hold the card paint hostage (see the learn-page
- * LCP investigation). Both concerns are recovered without an extra blocking
- * fetch: `LearnNextDueCards` already authorizes the cardgroup in the usecase
- * layer (`authorizeCardgroupForLearn`), so a missing cardgroup surfaces as a
- * `BAD_USER_INPUT` rejection (-> `/cardgroups`, mirroring the prior
- * CardgroupQuery guard) and a non-owned one as `UNAUTHENTICATED` (-> `/login`);
- * the last-viewed sync runs client-side in `<LearnClient>`.
- */
+// Extra fetches would delay the card text, the largest contentful paint element.
 async function LearnContent({ cardgroupId }: { cardgroupId: string }) {
   let cardsData: LearnNextDueCardsQueryType;
 
@@ -62,9 +46,6 @@ async function LearnContent({ cardgroupId }: { cardgroupId: string }) {
     });
   } catch (err) {
     redirectIfAuthError(err, "/login");
-    // `LearnNextDueCards` only returns BAD_USER_INPUT for a missing cardgroup
-    // (usecase `authorizeCardgroupForLearn` -> `NewValidationError("cardgroupId")`),
-    // so this branch is the surviving form of the old cardgroup-existence guard.
     if (isBadUserInputGraphQLError(err)) {
       redirect("/cardgroups");
     }

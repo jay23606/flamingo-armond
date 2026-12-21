@@ -8,9 +8,6 @@ import (
 	"pgregory.net/rapid"
 )
 
-// TestLearnWindow_Property_JSTDayBounds: Start <= now < End, End-Start == 24h,
-// Start is a JST midnight and a fixed point, and NewLearnWindow wires each
-// field to its helper.
 func TestLearnWindow_Property_JSTDayBounds(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -32,8 +29,6 @@ func TestLearnWindow_Property_JSTDayBounds(t *testing.T) {
 	})
 }
 
-// TestCreditReviewedBefore_Property_UTCMidnightAtOrBeforeNow: the credit bound is
-// the UTC midnight c with c <= now < c+24h.
 func TestCreditReviewedBefore_Property_UTCMidnightAtOrBeforeNow(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -46,10 +41,6 @@ func TestCreditReviewedBefore_Property_UTCMidnightAtOrBeforeNow(t *testing.T) {
 	})
 }
 
-// TestEarnsSchedulingCredit_Property_AgreesWithBounds: for lastReview <= now,
-// credit == lastReview < CreditReviewedBefore(now) (the serving-side SQL bound),
-// ReviewedWithinLearnDay is the complement of last_review < StartOfLearnDay(now),
-// and credit is monotone in now.
 func TestEarnsSchedulingCredit_Property_AgreesWithBounds(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -67,13 +58,11 @@ func TestEarnsSchedulingCredit_Property_AgreesWithBounds(t *testing.T) {
 		if EarnsSchedulingCredit(last, now) {
 			require.True(t, EarnsSchedulingCredit(last, later))
 		}
-		// Backward steps and a zero lastReview never earn credit.
 		require.False(t, EarnsSchedulingCredit(now, last.Add(-time.Nanosecond)))
 		require.False(t, EarnsSchedulingCredit(time.Time{}, now))
 	})
 }
 
-// TestDueBeforeEndOfLearnDay_Property_SameOrEarlierLearnDay checks that a card is due exactly when its learn day is today or earlier.
 func TestDueBeforeEndOfLearnDay_Property_SameOrEarlierLearnDay(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -89,7 +78,6 @@ func TestDueBeforeEndOfLearnDay_Property_SameOrEarlierLearnDay(t *testing.T) {
 	})
 }
 
-// TestLearnWindow_Property_PracticeComplementsReviewGuards checks that practice complements review eligibility and agrees with the swipe replay guard.
 func TestLearnWindow_Property_PracticeComplementsReviewGuards(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -108,7 +96,6 @@ func TestLearnWindow_Property_PracticeComplementsReviewGuards(t *testing.T) {
 	})
 }
 
-// TestLearnWindow_Property_PracticeBoundByJSTHour checks that the practice bound is UTC midnight before 09:00 JST and JST midnight thereafter.
 func TestLearnWindow_Property_PracticeBoundByJSTHour(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {

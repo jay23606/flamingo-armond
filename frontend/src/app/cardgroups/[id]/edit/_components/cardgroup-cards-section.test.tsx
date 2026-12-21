@@ -13,9 +13,6 @@ import { CardgroupCardsSection } from "./cardgroup-cards-section";
 const onAddCard = vi.fn();
 const onBatchImport = vi.fn();
 
-// Variables mirror CATALOG_DEFAULT_VARS ({ first: 20, search: null }) from
-// merge-from-catalog-sheet.tsx. The sheet passes `skip: !open`, so this mock
-// is only consumed when the merge item is clicked and the sheet opens.
 const BASE_CATALOG: MockedResponse = {
   request: {
     query: MasterCatalogDocument,
@@ -52,8 +49,6 @@ const BASE_CATALOG: MockedResponse = {
   },
 };
 
-// Stub CardsClient so this test focuses on the section header (the only piece
-// CardgroupCardsSection actually owns) and how the render-prop is invoked.
 vi.mock("@/app/cardgroups/[id]/edit/cards/cards-client", () => ({
   CardsClient: ({
     sectionHeader,
@@ -108,22 +103,16 @@ beforeEach(() => {
 
 describe("<CardgroupCardsSection>", () => {
   it("renders the toolbar buttons without a count chip", () => {
-    // The count chip was removed — count is now shown in the page-level Badge
-    // via the renderPageHeader render prop. The toolbar contains only Start
-    // learning and Add card split button.
     renderSection("cg-1", 7);
     expect(screen.getByRole("link", { name: /start learning/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /add card/i })).toBeInTheDocument();
-    // No h2 "Cards (N)" heading in the toolbar row.
     expect(screen.queryByRole("heading", { name: /cards \(/i })).not.toBeInTheDocument();
   });
 
   it("invokes renderPageHeader with the live totalCount from CardsClient", () => {
-    // The stub passes totalCount: 12 — covers the live cache value.
     renderSection("cg-1", 7, ({ totalCount }) => (
       <div data-testid="page-header-slot">{totalCount} cards</div>
     ));
-    // The page-level slot receives the live count, not the SSR seed (7).
     expect(screen.getByTestId("page-header-slot")).toHaveTextContent("12 cards");
   });
 
@@ -194,13 +183,10 @@ describe("<CardgroupCardsSection>", () => {
   it("desktop split-button 'Merge from catalog' item opens the merge sheet", async () => {
     const user = userEvent.setup();
     renderSection("cg-1");
-    // Open the split-button dropdown
     await user.click(screen.getByRole("button", { name: /more add options/i }));
     const mergeItem = await screen.findByTestId("cardgroup-merge-menuitem");
     expect(mergeItem).toBeInTheDocument();
     await user.click(mergeItem);
-    // The merge sheet is now owned by CardgroupCardsSection; clicking the menu
-    // item sets mergeOpen=true which renders the sheet with the catalog search.
     await waitFor(() => {
       expect(screen.getByTestId("merge-from-catalog-search")).toBeInTheDocument();
     });
