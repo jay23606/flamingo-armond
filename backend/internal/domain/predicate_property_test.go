@@ -8,7 +8,6 @@ import (
 	"pgregory.net/rapid"
 )
 
-// TestIsLastAdmin_Property_Threshold: the predicate is true at or below one and is downward closed.
 func TestIsLastAdmin_Property_Threshold(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -22,7 +21,6 @@ func TestIsLastAdmin_Property_Threshold(t *testing.T) {
 	})
 }
 
-// TestCardgroupQuota_Property_Threshold: non-exempt quotas reach the limit monotonically; exempt quotas never reach it.
 func TestCardgroupQuota_Property_Threshold(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -43,7 +41,6 @@ func TestCardgroupQuota_Property_Threshold(t *testing.T) {
 	})
 }
 
-// TestRoleSet_Property_ContainsAdminIsMembership: membership distributes over concatenation and construction preserves non-nil roles.
 func TestRoleSet_Property_ContainsAdminIsMembership(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -84,7 +81,6 @@ func TestRoleSet_Property_ContainsAdminIsMembership(t *testing.T) {
 	})
 }
 
-// TestRating_Property_ValidRange: valid ratings are 1 through 4, while swipe ratings are 1, 2, or 4.
 func TestRating_Property_ValidRange(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {

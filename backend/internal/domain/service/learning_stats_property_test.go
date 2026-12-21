@@ -20,9 +20,6 @@ func genMasteryTally() *rapid.Generator[domain.MasteryTally] {
 	})
 }
 
-// TestAggregateMastery_Property_PartitionsStats checks that each MasteryTally
-// contributes its count to exactly one global tier and that each non-empty deck
-// has one DeckMastery with its learned and mature counts, sorted by deck ID.
 func TestAggregateMastery_Property_PartitionsStats(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
