@@ -14,9 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestFilterParseableIDs pins the direct contract of the shared bulk-delete
-// pre-filter: malformed (non-UUID) ids are dropped, valid ids survive in their
-// original order, and empty input yields an empty slice.
 func TestFilterParseableIDs(t *testing.T) {
 	t.Parallel()
 

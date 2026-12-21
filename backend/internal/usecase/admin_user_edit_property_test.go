@@ -22,10 +22,9 @@ type adminEditRow struct {
 	roles map[string]bool
 }
 
-// Rows and role sets are replaced on write, so cloning the outer map
-// snapshots all persisted state. Attempted writes survive rollback.
+// A shallow snapshot suffices because writes replace rows and role sets.
 type adminEditDB struct {
-	adminUserRepository // ListPage is outside the mutation surface.
+	adminUserRepository
 	rows                map[string]adminEditRow
 	roles               map[string]*domain.Role
 	count               int64
@@ -94,7 +93,6 @@ func (db *adminEditDB) HasRoleTx(_ context.Context, tx repository.Tx, id string,
 	if err := db.failures["membership/"+id]; err != nil {
 		return false, err
 	}
-	// A missing user has zero matching memberships.
 	return db.rows[id].roles[string(name)], nil
 }
 
@@ -235,8 +233,7 @@ func (db *adminEditDB) checkAdmins(t *rapid.T) {
 	t.Fatal("no admin remaining")
 }
 
-// requireForbiddenMessage takes rapid.T, unlike assertForbidden, so a failing
-// property still shrinks.
+// Use rapid.T so failing properties still shrink.
 func requireForbiddenMessage(t *rapid.T, err error, message string) {
 	var forbidden *ucerr.ForbiddenError
 	require.ErrorAs(t, err, &forbidden)

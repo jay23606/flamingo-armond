@@ -23,8 +23,7 @@ type mockLearnCardRepo struct {
 	limit       int
 	calls       int
 
-	// Practice-mode capture fields, separate from the due-mode captures so a
-	// test exercising one window cannot read a value written by the other.
+	// Separate captures prevent one window from reading values recorded for the other.
 	practiceRows          []domain.DueCard
 	practiceErr           error
 	practiceCardgroupID   domain.CardgroupID
@@ -61,8 +60,6 @@ func (m *mockLearnCardgroupRepo) FindByID(_ context.Context, _ string) (*domain.
 	return m.cardgroup, m.err
 }
 
-// mockLearnUserPrefs implements UserPrefsForLearn and returns pref and err as configured.
-// A nil pref with a nil err means there is no stored preference.
 type mockLearnUserPrefs struct {
 	pref  *domain.UserPreference
 	err   error
@@ -74,8 +71,6 @@ func (m *mockLearnUserPrefs) Load(_ context.Context, _ string) (*domain.UserPref
 	return m.pref, m.err
 }
 
-// notFoundPrefs returns a userPrefs stub reporting no stored preference row, so
-// NextDueCards falls back to domain.DefaultNewCardRatio (the default 1:4 order).
 func notFoundPrefs() *mockLearnUserPrefs {
 	return &mockLearnUserPrefs{}
 }
@@ -88,7 +83,6 @@ func TestLearnUsecaseNextDueCards(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 5, 13, 9, 0, 0, 0, time.UTC)
-	// Review cards retain repository order.
 	first := learnDueCard("repo-first", now.Add(-2*time.Hour), domain.FSRSPhaseReview)
 	second := learnDueCard("repo-second", now.Add(-time.Hour), domain.FSRSPhaseReview)
 	cardRepo := &mockLearnCardRepo{rows: []domain.DueCard{first, second}}
@@ -279,9 +273,6 @@ func TestNewLearnUsecase_PanicsOnInvalidDeps(t *testing.T) {
 	})
 }
 
-// TestLearnUsecaseNextDueCards_TruncatesToDueLimit verifies that NextDueCards
-// truncates the ordered result to the requested limit when the mock repository
-// returns more rows than requested, exercising the guard at the usecase layer.
 func TestLearnUsecaseNextDueCards_TruncatesToDueLimit(t *testing.T) {
 	t.Parallel()
 
@@ -313,14 +304,10 @@ func TestLearnUsecaseNextDueCards_TruncatesToDueLimit(t *testing.T) {
 	require.Equal(t, []string{"rev-1", "rev-2", "new-1"}, learnCardIDs(got))
 }
 
-// TestLearnUsecaseNextDueCards_HappyPathReviewOnly verifies the simple path
-// where the repository returns only review cards and the limit is lower than
-// the number returned, so the result is truncated.
 func TestLearnUsecaseNextDueCards_HappyPathReviewOnly(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 5, 13, 9, 0, 0, 0, time.UTC)
-	// 5 review cards; request limit=3 → expect 3 back.
 	rows := []domain.DueCard{
 		learnDueCard("rev-1", now.Add(-5*time.Hour), domain.FSRSPhaseReview),
 		learnDueCard("rev-2", now.Add(-4*time.Hour), domain.FSRSPhaseReview),
@@ -346,8 +333,6 @@ func TestLearnUsecaseNextDueCards_HappyPathReviewOnly(t *testing.T) {
 	require.Equal(t, []string{"rev-1", "rev-2", "rev-3"}, learnCardIDs(got))
 }
 
-// ratioRows returns 3 new + 3 review cards, the fixture used by the ratio tests.
-// Apply preserves repository order within each kind while interleaving.
 func ratioRows(now time.Time) []domain.DueCard {
 	return []domain.DueCard{
 		learnDueCard("new-1", now.Add(-3*time.Hour), domain.FSRSPhaseNew),
@@ -359,9 +344,6 @@ func ratioRows(now time.Time) []domain.DueCard {
 	}
 }
 
-// TestLearnUsecaseNextDueCards_UsesStoredRatio verifies that a stored non-default
-// ratio (1/2) reaches OrderingPolicy.Apply: 1/2 yields [R,N,N,R,N,R], distinct
-// from the default 1:4 order [R,R,N,R,N,N].
 func TestLearnUsecaseNextDueCards_UsesStoredRatio(t *testing.T) {
 	t.Parallel()
 
@@ -391,9 +373,6 @@ func TestLearnUsecaseNextDueCards_UsesStoredRatio(t *testing.T) {
 	require.Equal(t, []string{"rev-1", "new-1", "new-2", "rev-2", "new-3", "rev-3"}, learnCardIDs(got))
 }
 
-// TestLearnUsecaseNextDueCards_NoPreferenceUsesDefaultRatio verifies that a
-// missing preference row falls back to domain.DefaultNewCardRatio (1:4), yielding
-// the default [R,R,N,R,N,N] order for the 3-new/3-review fixture.
 func TestLearnUsecaseNextDueCards_NoPreferenceUsesDefaultRatio(t *testing.T) {
 	t.Parallel()
 
@@ -416,9 +395,6 @@ func TestLearnUsecaseNextDueCards_NoPreferenceUsesDefaultRatio(t *testing.T) {
 	require.Equal(t, []string{"rev-1", "rev-2", "new-1", "rev-3", "new-2", "new-3"}, learnCardIDs(got))
 }
 
-// --- PracticeTodaysCards tests ---
-
-// newPracticeUsecase builds a learnUsecase wired for practice-mode tests.
 func newPracticeUsecase(cardRepo *mockLearnCardRepo, cgRepo *mockLearnCardgroupRepo, now time.Time) LearnUsecase {
 	return NewLearnUsecase(
 		cardRepo,
@@ -490,9 +466,6 @@ func TestLearnUsecasePracticeTodaysCardsCardRepoInfraError(t *testing.T) {
 	assertInternalChain(t, err, "usecase: learn: find practice cards")
 }
 
-// TestLearnUsecasePracticeTodaysCards_PropagatesCancelled verifies that
-// context.Canceled returned by the card repository is propagated unwrapped,
-// preserving its identity for errors.Is at the resolver boundary.
 func TestLearnUsecasePracticeTodaysCards_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	cardRepo := &mockLearnCardRepo{practiceErr: context.Canceled}
@@ -515,7 +488,7 @@ func TestLearnUsecasePracticeTodaysCardsLimitClamp(t *testing.T) {
 		in        *int
 		wantLimit int
 	}{
-		// Practice default == cap == 100: the whole day's pool is the unit.
+		// Practice treats the day's pool as a single unit.
 		{"nil uses cap", nil, 100},
 		{"zero uses cap", learnIntPtr(0), 100},
 		{"over cap clamps", learnIntPtr(250), 100},
@@ -538,11 +511,6 @@ func TestLearnUsecasePracticeTodaysCardsLimitClamp(t *testing.T) {
 	}
 }
 
-// TestLearnUsecasePracticeTodaysCards_PassesEarlierReviewBoundAsReviewedAfter pins
-// that the repository receives the earlier of the JST day start and the UTC date
-// start as reviewedAfter, and that the caller's Sub and cardgroup are forwarded.
-// 16:30Z (01:30 JST) sits in the 00:00-09:00 JST band, so the UTC bound wins;
-// at 03:00Z (12:00 JST) the JST day start wins.
 func TestLearnUsecasePracticeTodaysCards_PassesEarlierReviewBoundAsReviewedAfter(t *testing.T) {
 	t.Parallel()
 
@@ -574,8 +542,6 @@ func TestLearnUsecasePracticeTodaysCards_PassesEarlierReviewBoundAsReviewedAfter
 	}
 }
 
-// TestLearnUsecasePracticeTodaysCards_EmptyIsNonNilSlice verifies that an empty
-// repository result maps to a non-nil empty slice, not nil.
 func TestLearnUsecasePracticeTodaysCards_EmptyIsNonNilSlice(t *testing.T) {
 	t.Parallel()
 
@@ -591,15 +557,11 @@ func TestLearnUsecasePracticeTodaysCards_EmptyIsNonNilSlice(t *testing.T) {
 	require.Len(t, got, 0)
 }
 
-// TestLearnUsecasePracticeTodaysCards_PreservesRepoOrderAndPointers verifies the
-// mapping contract: the result holds the exact same *domain.Card pointers the
-// repository returned, in the same order, with no OrderingPolicy reshuffle.
 func TestLearnUsecasePracticeTodaysCards_PreservesRepoOrderAndPointers(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 5, 13, 9, 0, 0, 0, time.UTC)
-	// Distinct pointers; order chosen so that an OrderingPolicy pass (new before
-	// review or vice-versa) would visibly reorder them — proving Apply is NOT run.
+	// This order makes an unintended OrderingPolicy pass visible.
 	rows := []domain.DueCard{
 		learnDueCard("p-1", now.Add(-time.Hour), domain.FSRSPhaseReview),
 		learnDueCard("p-2", now.Add(-2*time.Hour), domain.FSRSPhaseNew),
@@ -620,8 +582,6 @@ func TestLearnUsecasePracticeTodaysCards_PreservesRepoOrderAndPointers(t *testin
 	}
 }
 
-// learnDueCard constructs a DueCard for use in learn tests.
-// state controls the partition (FSRSPhaseNew vs review).
 func learnDueCard(id string, due time.Time, state domain.FSRSPhase) domain.DueCard {
 	return domain.DueCard{
 		Card:     &domain.Card{ID: id},
@@ -639,8 +599,6 @@ func learnCardIDs(cards []domain.DueCard) []string {
 
 func learnIntPtr(v int) *int { return &v }
 
-// TestLearnUsecase_NextDueCards_FindCardgroup_PropagatesCancelled verifies that
-// context.Canceled returned by the cardgroup repository is propagated unwrapped.
 func TestLearnUsecase_NextDueCards_FindCardgroup_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	cgRepo := &mockLearnCardgroupRepo{err: context.Canceled}
@@ -658,9 +616,6 @@ func TestLearnUsecase_NextDueCards_FindCardgroup_PropagatesCancelled(t *testing.
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
 
-// TestLearnUsecase_NextDueCards_FindDueCards_PropagatesDeadlineExceeded verifies
-// that context.DeadlineExceeded returned by the card repository is propagated
-// unwrapped after a successful cardgroup lookup.
 func TestLearnUsecase_NextDueCards_FindDueCards_PropagatesDeadlineExceeded(t *testing.T) {
 	t.Parallel()
 	cardRepo := &mockLearnCardRepo{err: context.DeadlineExceeded}
@@ -678,10 +633,6 @@ func TestLearnUsecase_NextDueCards_FindDueCards_PropagatesDeadlineExceeded(t *te
 	assertCancelled(t, err)
 }
 
-// TestLearnUsecaseNextDueCards_LoadUserPreferenceInternalError verifies that a
-// generic (non-context) error from the user-preference read is
-// wrapped with the usecase layer prefix rather than silently falling back to the
-// default ratio.
 func TestLearnUsecaseNextDueCards_LoadUserPreferenceInternalError(t *testing.T) {
 	t.Parallel()
 
@@ -701,9 +652,6 @@ func TestLearnUsecaseNextDueCards_LoadUserPreferenceInternalError(t *testing.T) 
 	assertInternalChain(t, err, "usecase: learn: load user preference")
 }
 
-// TestLearnUsecaseNextDueCards_LoadUserPreferencePropagatesCancelled verifies that
-// context.Canceled from the user-preference read is propagated unwrapped, matching
-// the cardgroup/card repository context-done pass-through.
 func TestLearnUsecaseNextDueCards_LoadUserPreferencePropagatesCancelled(t *testing.T) {
 	t.Parallel()
 
@@ -724,9 +672,6 @@ func TestLearnUsecaseNextDueCards_LoadUserPreferencePropagatesCancelled(t *testi
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
 
-// TestLearnUsecaseNextDueCards_PassesJSTStartOfDayAsReviewedBefore pins the
-// contract that the usecase computes the JST previous-day boundary and the
-// repository receives it verbatim.
 func TestLearnUsecaseNextDueCards_PassesJSTStartOfDayAsReviewedBefore(t *testing.T) {
 	t.Parallel()
 

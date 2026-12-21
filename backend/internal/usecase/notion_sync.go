@@ -24,26 +24,16 @@ var (
 	ErrNotionSyncPersist      = errors.New("usecase: notion sync persist failed")
 )
 
-// NotionSyncMasterCardgroupRepository is the narrow consumer interface the
-// master-targeted sync needs from the master cardgroup repository. Master
-// cardgroups are owner-less; EnsureByName looks up or creates the named
-// catalog template under a 'master' advisory-lock namespace.
 type NotionSyncMasterCardgroupRepository interface {
 	EnsureByName(ctx context.Context, name string, now time.Time) (*domain.MasterCardgroup, error)
 }
 
-// NotionSyncMasterCardRepository is the narrow consumer interface the
-// master-targeted sync needs from the master card repository: the bulk upsert
-// plus the diff-prune pair (list current fronts, delete the stale ones).
 type NotionSyncMasterCardRepository interface {
 	UpsertManyTx(ctx context.Context, tx repository.Tx, cards []*domain.MasterCard) (repository.UpsertManyTxResult, error)
 	ListFrontsByMasterCardgroupTx(ctx context.Context, tx repository.Tx, masterCardgroupID string) ([]string, error)
 	DeleteByMasterCardgroupAndFrontsTx(ctx context.Context, tx repository.Tx, masterCardgroupID string, fronts []string) (int64, error)
 }
 
-// MasterNotionSyncUsecase syncs Notion pages into the admin-only master_*
-// catalog tables. The destination master cardgroup is identified by name only
-// (owner-less); EnsureByName resolves the name to an id under an advisory lock.
 type MasterNotionSyncUsecase struct {
 	clock               Clock
 	fetcher             notion.Fetcher
@@ -53,9 +43,6 @@ type MasterNotionSyncUsecase struct {
 	logger              *slog.Logger
 }
 
-// SyncToMasterInput is the input for a master-targeted Notion sync. Unlike the
-// user-targeted variant it carries no OwnerID: master cardgroups are owner-less
-// and identified by MasterCardgroupName alone.
 type SyncToMasterInput struct {
 	PageIDs             []string
 	MasterCardgroupName string
@@ -107,9 +94,7 @@ func (u *MasterNotionSyncUsecase) Sync(ctx context.Context, input SyncToMasterIn
 	}
 	cgName, cgNameErr := domain.ParseCardgroupName(input.MasterCardgroupName)
 	if cgNameErr != nil {
-		// The typed *ucerr.ValidationError is preserved in the chain for log-structured
-		// detail and any future GraphQL/CLI consumer; the REST handler intentionally
-		// collapses it to a generic 422 body.
+		// Structured logs need the validation details omitted from the generic REST response.
 		return MasterNotionSyncOutput{}, eris.Wrap(
 			errors.Join(ErrNotionSyncInvalidInput, translateCardgroupNameErr(cgNameErr)),
 			"cardgroup name is invalid",
@@ -124,14 +109,7 @@ func (u *MasterNotionSyncUsecase) Sync(ctx context.Context, input SyncToMasterIn
 	if err != nil {
 		return MasterNotionSyncOutput{}, eris.Wrap(errors.Join(ErrNotionSyncParse, err), "parse pages")
 	}
-	// Soft skip-only input: every non-blank line was intentionally skipped by
-	// the grammar. Report the skipped rows, but do not persist an empty sync
-	// that would delete existing cards from the target master cardgroup.
-	//
-	// This short-circuit MUST run before the dedupe step in computeSyncPlan:
-	// dedupe adds non-skip "duplicate front" warnings, which would make
-	// allCardImportErrorsSkipped return false for a skip-only payload that
-	// happens to also have duplicates added later in the pipeline.
+	// Duplicate warnings would cause the classifier to reject skip-only input.
 	if len(rows) == 0 && len(parseErrs) > 0 {
 		if allCardImportErrorsSkipped(parseErrs) {
 			u.logger.InfoContext(ctx, "notion sync: skip-only payload, no persistence",
@@ -161,14 +139,11 @@ func (u *MasterNotionSyncUsecase) Sync(ctx context.Context, input SyncToMasterIn
 	}
 
 	plan := computeSyncPlan(rows, parseErrs, skippedPages, cardgroup.ID, now)
-	// computeSyncPlan does not log, so the warns are emitted here rather than
-	// where the rows are dropped: that keeps it pure and testable without fakes.
+	// Logging here keeps computeSyncPlan testable without a fake logger.
 	for _, skip := range plan.DomainSkips {
 		u.warnSkippedMasterRow(ctx, cardgroup.ID, skip.Position, skip.Reason)
 	}
-	// Refuse rather than persist: the keep-set is empty, so the diff-prune would
-	// wipe a published deck. Not extended to partially-invalid batches — those
-	// still prune per row, which is intended.
+	// Pruning with an empty keep-set would wipe the published deck.
 	if plan.NothingValidToPersist() {
 		first := plan.DomainSkips[0].Diagnostic
 		u.logger.WarnContext(ctx, "notion sync: all rows failed domain validation, no persistence",
@@ -197,8 +172,7 @@ func (u *MasterNotionSyncUsecase) Sync(ctx context.Context, input SyncToMasterIn
 		}
 		out.Inserted = upserted.Inserted
 		out.Updated = upserted.Updated
-		// An oversize or zero-card page leaves its cards out of the keep-set.
-		// Pruning would delete them from the published deck.
+		// Pruning would delete existing cards from oversized pages or pages that yielded no cards.
 		if !plan.PruneSafe() {
 			return nil
 		}
@@ -217,9 +191,7 @@ func (u *MasterNotionSyncUsecase) Sync(ctx context.Context, input SyncToMasterIn
 	if err != nil {
 		return MasterNotionSyncOutput{}, eris.Wrap(errors.Join(ErrNotionSyncPersist, err), "persist master cards")
 	}
-	// Appended after computeSyncPlan and after the transaction — never into the
-	// parseErrs slice that allCardImportErrorsSkipped classifies — so the
-	// classifier-check-ordering invariant holds.
+	// Pruning diagnostics must stay out of the skip-only classification.
 	if !plan.PruneSafe() {
 		for _, id := range zeroCardPageIDs {
 			out.ParseErrors = append(out.ParseErrors, zeroCardPageDiagnostic(id))
@@ -249,14 +221,7 @@ func (u *MasterNotionSyncUsecase) Sync(ctx context.Context, input SyncToMasterIn
 	return out, nil
 }
 
-// allCardImportErrorsSkipped reports whether every error in errs originated
-// from a grammar skip production safe to drop silently (lone front / lone back).
-//
-// Only FRONT_ONLY and BACK_ONLY are considered "skipped" for the purposes of
-// the no-persistence short-circuit. UNRECOGNIZED is intentionally hard-failed
-// because it signals malformed payload the user likely didn't intend, and
-// silently dropping it would mask real corruption. DUPLICATE and HARD are
-// obviously hard.
+// Silently skipping unrecognized input could hide data corruption.
 func allCardImportErrorsSkipped(errs []CardImportError) bool {
 	for _, e := range errs {
 		if !e.Kind.IsSoftSkip() {
@@ -289,10 +254,6 @@ func parseNotionPages(ctx context.Context, logger *slog.Logger, pages []notion.P
 	rows = make([]ParsedRow, 0, len(pages))
 	errs = make([]CardImportError, 0, len(pages))
 	for i, page := range pages {
-		// The byte cap lives in the usecase layer alongside the other import caps,
-		// so every textdic.Process caller applies it explicitly. An over-size page
-		// is reported and skipped rather than parsed; the remaining pages still
-		// sync.
 		if v := validateImportPayloadSize(len(page.Text)); v != nil {
 			errs = append(errs, CardImportError{Line: v.Line, Message: v.Message, Kind: CardImportErrKindHard})
 			skippedPages++
@@ -300,10 +261,6 @@ func parseNotionPages(ctx context.Context, logger *slog.Logger, pages []notion.P
 		}
 		words, parseErrs, err := textdic.Process(page.Text)
 		if err != nil {
-			// Earlier pages' parsed rows are about to be dropped on the caller
-			// side (the function returns nil rows). Log the failing page so
-			// operators can locate the breakage; the caller maps err into
-			// ErrNotionSyncParse.
 			logger.ErrorContext(ctx, "notion sync: page parse failed",
 				"page_index", i,
 				"page_id", page.ID,
@@ -340,8 +297,6 @@ func parseNotionPages(ctx context.Context, logger *slog.Logger, pages []notion.P
 	return rows, errs, skippedPages, zeroCardPageIDs, nil
 }
 
-// zeroCardPageDiagnostic reports a page that parsed to zero cards and whose
-// existing cards were kept by deferring the prune.
 func zeroCardPageDiagnostic(pageID string) CardImportError {
 	return CardImportError{
 		Line:    0,
@@ -350,10 +305,7 @@ func zeroCardPageDiagnostic(pageID string) CardImportError {
 	}
 }
 
-// notionDuplicateFrontDiagnostic reports a Notion row dropped by the in-payload
-// dedupe. Unlike the card-import diagnostic it does not name the winning back:
-// the rows come from several Notion pages, so "later occurrence" is the only
-// stable way to describe the survivor.
+// Across pages, "later occurrence" is the only stable way to identify the surviving row.
 func notionDuplicateFrontDiagnostic(dropped, _ masterCardCandidate) CardImportError {
 	return CardImportError{
 		Line:    dropped.Row.Line,
@@ -364,8 +316,6 @@ func notionDuplicateFrontDiagnostic(dropped, _ masterCardCandidate) CardImportEr
 	}
 }
 
-// warnSkippedMasterRow emits a structured warn for a master-card row whose
-// constructor (domain.NewMasterCard) failed and was dropped from the import.
 func (u *MasterNotionSyncUsecase) warnSkippedMasterRow(
 	ctx context.Context, masterCardgroupID string, position int, reason error,
 ) {
@@ -377,9 +327,6 @@ func (u *MasterNotionSyncUsecase) warnSkippedMasterRow(
 	)
 }
 
-// masterRowErrorField maps a NewMasterCard error to the field label used in the
-// skip warning. Front and back CardText sentinels resolve to their field; any
-// other error (e.g. an ID-generation failure) is attributed to "id".
 func masterRowErrorField(err error) string {
 	switch {
 	case errors.Is(err, domain.ErrCardFrontRequired), errors.Is(err, domain.ErrCardFrontTooLong), errors.Is(err, domain.ErrCardFrontInvalidCharacter):
@@ -392,11 +339,7 @@ func masterRowErrorField(err error) string {
 }
 
 func frontsToDelete(current []string, notionFronts map[string]struct{}) []string {
-	// Compare case-insensitively with CardText.MatchKey so an existing row whose stored
-	// case differs from the current Notion line (e.g. DB "Drive" vs Notion
-	// "drive", reconciled by the citext upsert) is not mistaken for stale and
-	// pruned. The original stored front is passed to the delete so the
-	// WHERE front IN (...) targets the exact row.
+	// Case-sensitive matching could delete a card that the citext upsert matched under different casing.
 	deleteFronts := make([]string, 0, len(current))
 	for _, front := range current {
 		if _, ok := notionFronts[domain.CardText(front).MatchKey()]; !ok {

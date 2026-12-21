@@ -13,14 +13,8 @@ import (
 	"backend/internal/repository"
 )
 
-// insertUserWithName inserts a fresh auth user (the handle_new_user trigger
-// then creates the corresponding public.users row), backdates created_at via
-// direct SQL so test cases can control ordering, and stamps the supplied
-// display_name. Returns the seeded user id.
-//
-// The created_at update fires the BEFORE UPDATE trigger which refreshes
-// updated_at to now(); that is harmless for these tests because they never
-// assert on updated_at directly.
+// The handle_new_user trigger creates the public.users row.
+// Backdating created_at also refreshes updated_at via a trigger, which these tests can ignore.
 func insertUserWithName(t *testing.T, ctx context.Context, displayName string, createdAt time.Time) string {
 	t.Helper()
 	id := insertAuthUser(t, ctx)
@@ -33,8 +27,6 @@ func insertUserWithName(t *testing.T, ctx context.Context, displayName string, c
 	return id
 }
 
-// insertUserAt inserts an auth user and backdates created_at without touching
-// display_name. Use when display_name does not matter for the assertion.
 func insertUserAt(t *testing.T, ctx context.Context, createdAt time.Time) string {
 	t.Helper()
 	id := insertAuthUser(t, ctx)
@@ -47,8 +39,7 @@ func insertUserAt(t *testing.T, ctx context.Context, createdAt time.Time) string
 	return id
 }
 
-// expectedListOrder reads DB-rounded timestamps and sorts the supplied ids
-// by (created_at DESC, id ASC). Mirrors the SQL ORDER BY emitted by ListPage.
+// Postgres rounds timestamps, so the expected order needs the stored values.
 func expectedListOrder(t *testing.T, ctx context.Context, ids []string) []string {
 	t.Helper()
 	type row struct {
@@ -73,16 +64,11 @@ func expectedListOrder(t *testing.T, ctx context.Context, ids []string) []string
 	return out
 }
 
-// TestUserPagination_EmptyTable verifies that ListPage on an empty result set
-// returns total=0 and an empty (but non-nil) slice. The empty-table semantics
-// also imply hasNextPage=false at the usecase layer because the +1 fetch
-// returns 0 rows.
 func TestUserPagination_EmptyTable(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := repository.NewUserRepository(testDB.GORM)
 
-	// A unique nonsense search term ensures no other test's user matches.
 	q := "no-such-user-xyz-" + uuid.NewString()
 	users, err := repo.ListPage(ctx, nil, 10, &q)
 	require.NoError(t, err)
@@ -93,8 +79,6 @@ func TestUserPagination_EmptyTable(t *testing.T) {
 	require.Empty(t, users)
 }
 
-// TestUserPagination_ForwardPageOne verifies the no-cursor forward path
-// returns rows in (created_at DESC, id ASC) order.
 func TestUserPagination_ForwardPageOne(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -102,7 +86,6 @@ func TestUserPagination_ForwardPageOne(t *testing.T) {
 
 	tag := "fwd1-" + uuid.NewString()
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	// 5 users: tag-0 oldest, tag-4 newest. Stagger by 1 hour.
 	ids := make([]string, 5)
 	for i := 0; i < 5; i++ {
 		ids[i] = insertUserWithName(t, ctx, tag+"-"+uuidShort(),
@@ -122,8 +105,6 @@ func TestUserPagination_ForwardPageOne(t *testing.T) {
 	require.Equal(t, want[2], string(got[2].ID))
 }
 
-// TestUserPagination_ForwardPageTwo verifies that the cursor is exclusive:
-// the cursor row itself does not appear in the next page.
 func TestUserPagination_ForwardPageTwo(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -139,14 +120,12 @@ func TestUserPagination_ForwardPageTwo(t *testing.T) {
 
 	want := expectedListOrder(t, ctx, ids)
 
-	// Page 1: first=2 → want[0..1].
 	page1, err := repo.ListPage(ctx, nil, 2, ptrStr(tag))
 	require.NoError(t, err)
 	require.Len(t, page1, 2)
 	require.Equal(t, want[0], string(page1[0].ID))
 	require.Equal(t, want[1], string(page1[1].ID))
 
-	// Page 2: after = last cursor of page 1, first=2 → want[2..3].
 	cursor := string(page1[1].ID)
 	page2, err := repo.ListPage(ctx, &cursor, 2, ptrStr(tag))
 	require.NoError(t, err)
@@ -155,30 +134,14 @@ func TestUserPagination_ForwardPageTwo(t *testing.T) {
 	require.Equal(t, want[3], string(page2[1].ID))
 }
 
-// TestUserPagination_SearchSubstring verifies that ILIKE substring match is
-// case-insensitive and that total reflects the filtered count.
-//
-// Layout: every row carries a unique per-test token chosen so it cannot
-// appear in any other test's display_names (a uuid-derived hex string). The
-// matching rows additionally contain a per-test "needle" letter sequence
-// inside the body — in mixed case, to exercise the case-insensitive ILIKE.
-// Rows that should not match leave the needle out.
-//
-// The search query is just the needle (no marker), so rows seeded by other
-// tests cannot satisfy the match. The total count therefore reflects exactly
-// the rows seeded here.
 func TestUserPagination_SearchSubstring(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := repository.NewUserRepository(testDB.GORM)
 
-	// `needle` is the per-test substring to search for. Use only letters
-	// (no LIKE meta-chars) and append a uuid-hex tail so the substring is
-	// globally unique across tests.
+	// The UUID suffix prevents matches against rows from other tests.
 	needle := "Needle" + onlyHex(uuid.NewString())
-	// `tag` is the suffix appended to every row in this test, used solely
-	// to defend the assertions below if a future test happens to embed
-	// `needle` by accident.
+	// The tag distinguishes these rows if another test happens to use the same needle.
 	tag := "Tag" + onlyHex(uuid.NewString())
 
 	type row struct {
@@ -186,11 +149,11 @@ func TestUserPagination_SearchSubstring(t *testing.T) {
 		match bool
 	}
 	rows := []row{
-		{"row1-" + needle + "-alice", true},             // contains needle
-		{"row2-" + flipCase(needle) + "-bob", true},     // case-insensitive match
-		{"row3-prefix" + needle + "suffix-carol", true}, // mid-string match
-		{"row4-bob", false},                             // no needle
-		{"row5-eve", false},                             // no needle
+		{"row1-" + needle + "-alice", true},
+		{"row2-" + flipCase(needle) + "-bob", true},
+		{"row3-prefix" + needle + "suffix-carol", true},
+		{"row4-bob", false},
+		{"row5-eve", false},
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	for i, r := range rows {
@@ -221,25 +184,17 @@ func TestUserPagination_SearchSubstring(t *testing.T) {
 	}
 }
 
-// TestUserPagination_SearchEscapesPercentLiteral verifies that `%` in the
-// search input is treated as a literal character, not as an ILIKE wildcard.
-// Without escaping, the search "<marker>100%" would match every row whose
-// display_name starts with "<marker>100".
 func TestUserPagination_SearchEscapesPercentLiteral(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := repository.NewUserRepository(testDB.GORM)
 
-	// Per-test marker has no LIKE meta-characters so the row prefix is
-	// matched verbatim; only the suffix differs across rows.
 	marker := "pctesc" + onlyHex(uuid.NewString())
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	insertUserWithName(t, ctx, marker+"100%legit", now)
 	insertUserWithName(t, ctx, marker+"99reasons", now.Add(time.Hour))
 	insertUserWithName(t, ctx, marker+"100reasons", now.Add(2*time.Hour))
 
-	// Search "<marker>100%": must match only "<marker>100%legit". If `%`
-	// were treated as a wildcard, "<marker>100reasons" would also match.
 	q := marker + "100%"
 	got, err := repo.ListPage(ctx, nil, 10, &q)
 	require.NoError(t, err)
@@ -251,9 +206,6 @@ func TestUserPagination_SearchEscapesPercentLiteral(t *testing.T) {
 	require.Equal(t, marker+"100%legit", string(*got[0].DisplayName))
 }
 
-// TestUserPagination_CursorNotFound verifies that a cursor pointing at a uuid
-// that does not exist in the users table surfaces ErrCursorNotFound — not a
-// silent empty page or a wrapped DB error.
 func TestUserPagination_CursorNotFound(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -278,9 +230,6 @@ func TestUserPagination_MalformedCursorID(t *testing.T) {
 		"expected ErrCursorNotFound, got %v", err)
 }
 
-// TestUserPagination_PageCapAllowsMaxPlusOne mirrors the cards-side test:
-// userPageCap == maxUserPageSize+1 (101) so first=101 is accepted, while
-// first=100 stays at the documented user-facing maximum.
 func TestUserPagination_PageCapAllowsMaxPlusOne(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -292,7 +241,6 @@ func TestUserPagination_PageCapAllowsMaxPlusOne(t *testing.T) {
 		insertUserWithName(t, ctx, "u"+tag, now.Add(time.Duration(i)*time.Second))
 	}
 
-	// first=101 must return all 101 rows because userPageCap == 101.
 	q := tag
 	cards101, err := repo.ListPage(ctx, nil, 101, &q)
 	require.NoError(t, err)
@@ -301,7 +249,6 @@ func TestUserPagination_PageCapAllowsMaxPlusOne(t *testing.T) {
 	require.Equal(t, int64(101), total101)
 	require.Len(t, cards101, 101)
 
-	// first=100 must be limited to 100 rows.
 	cards100, err := repo.ListPage(ctx, nil, 100, &q)
 	require.NoError(t, err)
 	total100, err := repo.CountMatching(ctx, &q)
@@ -310,7 +257,6 @@ func TestUserPagination_PageCapAllowsMaxPlusOne(t *testing.T) {
 	require.Len(t, cards100, 100)
 }
 
-// A zero-sized window skips rows while a separate count still sees every match.
 func TestUserPagination_ZeroPageReturnsTotal(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -332,8 +278,6 @@ func TestUserPagination_ZeroPageReturnsTotal(t *testing.T) {
 	require.Equal(t, int64(5), total)
 }
 
-// TestUserPagination_NegativeFirst verifies that a negative page size is
-// rejected with an error rather than silently coerced to 0.
 func TestUserPagination_NegativeFirst(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -343,15 +287,11 @@ func TestUserPagination_NegativeFirst(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestUserPagination_BlankSearchTreatedAsNoFilter verifies that whitespace-
-// only search input is treated the same as nil — total reflects the entire
-// users table, not zero.
 func TestUserPagination_BlankSearchTreatedAsNoFilter(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := repository.NewUserRepository(testDB.GORM)
 
-	// Seed at least one user so total > 0 even if the table was empty.
 	insertUserAt(t, ctx, time.Now().UTC().Truncate(time.Microsecond))
 
 	blank := "   "
@@ -363,16 +303,11 @@ func TestUserPagination_BlankSearchTreatedAsNoFilter(t *testing.T) {
 		"blank search must not zero out totalCount")
 }
 
-// uuidShort returns the first 8 hex characters of a fresh uuid — used to
-// disambiguate display_name suffixes inside a single test without bloating
-// log output.
 func uuidShort() string {
 	return uuid.NewString()[:8]
 }
 
-// onlyHex strips dashes from a uuid string so the result contains no
-// LIKE/ILIKE meta-characters and no separators that could split a search
-// substring across non-matching characters.
+// Search tokens need to stay contiguous and free of LIKE wildcards.
 func onlyHex(s string) string {
 	out := make([]byte, 0, len(s))
 	for i := 0; i < len(s); i++ {
@@ -384,10 +319,6 @@ func onlyHex(s string) string {
 	return string(out)
 }
 
-// flipCase swaps the case of every ASCII letter in s. Used to exercise the
-// case-insensitive ILIKE: passing flipCase(needle) produces a stored row in
-// the opposite case from the search term, so a successful match proves the
-// comparison ignores case.
 func flipCase(s string) string {
 	out := make([]byte, len(s))
 	for i := 0; i < len(s); i++ {
@@ -404,5 +335,4 @@ func flipCase(s string) string {
 	return string(out)
 }
 
-// ptrStr is a one-line helper for &literal in test call sites.
 func ptrStr(s string) *string { return &s }

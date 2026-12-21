@@ -1,10 +1,5 @@
 package repository_test
 
-// Concurrency integration tests for the per-owner cardgroup quota. They run
-// against the testcontainer Postgres; TestMain, testDB, insertAuthUser,
-// seedMasterDeck and countCardgroupsForOwner are defined in sibling files and
-// shared across this package.
-
 import (
 	"context"
 	"fmt"
@@ -22,7 +17,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// seedOwnerWithCardgroups returns a new owner's ID and authenticated context.
 func seedOwnerWithCardgroups(t *testing.T, count int) (string, context.Context) {
 	t.Helper()
 	ctx := context.Background()
@@ -76,8 +70,7 @@ func TestCardgroupCreate_Integration_ConcurrentCreatesRespectQuota(t *testing.T)
 }
 
 func TestCardgroupCreate_Integration_DemotionWhileWaitingOnOwnerLockEnforcesQuota(t *testing.T) {
-	// Not parallel: the holder and the blocked create hold two connections of the shared test pool
-	// while the poll and the demotion each need a third, so a parallel peer doing the same deadlocks the pool.
+	// Parallel runs can deadlock the pool because each holds two connections and needs a third.
 	const limit = domain.GeneralUserCardgroupLimit
 	ownerID, authedCtx := seedOwnerWithCardgroups(t, limit)
 	ctx, cancel := context.WithTimeout(authedCtx, 15*time.Second)
@@ -112,8 +105,7 @@ func TestCardgroupCreate_Integration_DemotionWhileWaitingOnOwnerLockEnforcesQuot
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		// Match this holder so advisory waits from parallel tests cannot
-		// trigger the demotion before Create reaches the owner lock.
+		// An unrelated advisory wait could trigger demotion before Create reaches the owner lock.
 		var waiting bool
 		require.NoError(t, db.Raw(`
 			SELECT EXISTS (
@@ -236,8 +228,7 @@ func TestCardgroupQuota_Integration_ConcurrentImportsRespectQuota(t *testing.T) 
 	require.Equal(t, domain.GeneralUserCardgroupLimit, countCardgroupsForOwner(t, ctx, ownerID))
 }
 func TestCardgroupQuota_Integration_ImportDuringDemotion_RespectsQuota(t *testing.T) {
-	// Not parallel: the holder and the blocked import hold two connections of the shared test pool
-	// while the poll and the demotion each need a third, so a parallel peer doing the same deadlocks the pool.
+	// Parallel runs can deadlock the pool because each holds two connections and needs a third.
 	const limit = domain.GeneralUserCardgroupLimit
 	ownerID, authedCtx := seedOwnerWithCardgroups(t, limit)
 	ctx, cancel := context.WithTimeout(authedCtx, 15*time.Second)
@@ -275,8 +266,7 @@ func TestCardgroupQuota_Integration_ImportDuringDemotion_RespectsQuota(t *testin
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		// Match this holder so advisory waits from parallel tests cannot
-		// trigger the demotion before ImportMaster reaches the owner lock.
+		// An unrelated advisory wait could trigger demotion before ImportMaster reaches the owner lock.
 		var waiting bool
 		require.NoError(t, db.Raw(`
 			SELECT EXISTS (

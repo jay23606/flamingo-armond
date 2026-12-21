@@ -7,9 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestRequiredTextVO_ZWJGraphemeCapPins pins, for every required text VO, that
-// the cap counts grapheme clusters: max ZWJ family emoji are accepted and max+1
-// rejected. The general law is TestRequiredTextVO_Property_TrimAndGraphemeCap.
 func TestRequiredTextVO_ZWJGraphemeCapPins(t *testing.T) {
 	t.Parallel()
 
@@ -33,10 +30,6 @@ func TestRequiredTextVO_ZWJGraphemeCapPins(t *testing.T) {
 	}
 }
 
-// TestTrinaryText_Pins keeps the two Bio/Description contracts a reader looks
-// for by name: whitespace-only input is an explicit clear (set, empty), and the
-// cap counts graphemes, so 501 ZWJ family emoji are rejected although each is
-// many bytes. The general law is TestTrinaryText_Property_BioAndDescription.
 func TestTrinaryText_Pins(t *testing.T) {
 	t.Parallel()
 

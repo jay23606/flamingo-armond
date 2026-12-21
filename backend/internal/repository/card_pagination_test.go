@@ -11,7 +11,6 @@ import (
 	"backend/internal/repository"
 )
 
-// insertCards creates n cards with deterministic front values.
 func insertCards(t *testing.T, ctx context.Context, repo repository.CardRepository, cgID domain.CardgroupID, n int) []*domain.Card {
 	t.Helper()
 	cards := make([]*domain.Card, n)
@@ -31,7 +30,6 @@ func TestCardRepository_FindPageByCardgroup_ForwardByID(t *testing.T) {
 	repo := repository.NewCardRepository(testDB.GORM)
 
 	cards := insertCards(t, ctx, repo, cg.ID, 5)
-	// Sort the inserted cards by their UUID so we know what "id ASC" returns.
 	sorted := sortByID(cards)
 
 	got, err := repo.FindPageByCardgroup(
@@ -136,7 +134,6 @@ func TestCardRepository_FindPageByCardgroup_TotalCountIsScopedToCardgroup(t *tes
 	require.Equal(t, int64(5), total)
 }
 
-// A zero-sized window skips rows while a separate count still sees every match.
 func TestCardRepository_FindPageByCardgroup_ZeroPageReturnsTotal(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -152,15 +149,11 @@ func TestCardRepository_FindPageByCardgroup_ZeroPageReturnsTotal(t *testing.T) {
 	require.NoError(t, err)
 	total, err := repo.CountByCardgroup(ctx, string(cg.ID), nil)
 	require.NoError(t, err)
-	// No rows requested, but the slice must be non-nil and empty.
 	require.NotNil(t, cards)
 	require.Len(t, cards, 0)
-	// totalCount must reflect the actual number of cards in the group.
 	require.Equal(t, int64(5), total)
 }
 
-// TestCardRepo_FindPageByCardgroup_Search_WithAfter checks that search filters
-// both pages and totalCount while an ID cursor advances through matching cards.
 func TestCardRepo_FindPageByCardgroup_Search_WithAfter(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -168,7 +161,6 @@ func TestCardRepo_FindPageByCardgroup_Search_WithAfter(t *testing.T) {
 	cg := insertCardgroup(t, ctx, ownerID)
 	repo := repository.NewCardRepository(testDB.GORM)
 
-	// 3 cards whose front matches "apple".
 	matchingFronts := []string{"front-apple-0", "front-apple-1", "front-apple-2"}
 	matching := make([]*domain.Card, 3)
 	for i, front := range matchingFronts {
@@ -177,7 +169,6 @@ func TestCardRepo_FindPageByCardgroup_Search_WithAfter(t *testing.T) {
 		matching[i] = c
 	}
 
-	// 2 cards that do not match "apple".
 	nonMatching := make([]*domain.Card, 2)
 	for i, front := range []string{"front-cherry", "front-banana"} {
 		c := newCard(cg.ID, front, "back")
@@ -189,10 +180,8 @@ func TestCardRepo_FindPageByCardgroup_Search_WithAfter(t *testing.T) {
 
 	search := "apple"
 
-	// --- Page 1 ---
 	page1, err := repo.FindPageByCardgroup(
 		ctx, string(cg.ID), nil,
-		// Request 2+1 (the +1 trick) so the usecase can detect hasNextPage.
 		3,
 
 		&search,
@@ -215,13 +204,11 @@ func TestCardRepo_FindPageByCardgroup_Search_WithAfter(t *testing.T) {
 		}
 	}
 
-	// --- Cursor from the last edge of page 1 ---
 	last1 := page1[len(page1)-1]
 	cursor := &repository.CardCursor{
 		ID: last1.ID,
 	}
 
-	// --- Page 2 ---
 	page2, err := repo.FindPageByCardgroup(
 		ctx, string(cg.ID), cursor,
 		3,
@@ -244,11 +231,6 @@ func TestCardRepo_FindPageByCardgroup_Search_WithAfter(t *testing.T) {
 	}
 }
 
-// TestCardRepo_FindPageByCardgroup_EmptySearchTreatedAsNil verifies that an
-// all-whitespace search has no effect — same as nil — because searchLikePattern
-// returns ok=false for trimmed-empty input. The whitespace term must NOT reach
-// SQL as "%   %" (which would filter out every card) and must NOT zero the page
-// or totalCount. Mirrors the cardgroup blank-search guard.
 func TestCardRepo_FindPageByCardgroup_EmptySearchTreatedAsNil(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -272,7 +254,6 @@ func TestCardRepo_FindPageByCardgroup_EmptySearchTreatedAsNil(t *testing.T) {
 		"all-whitespace search must NOT filter the page (treated as no search)")
 }
 
-// sortByID returns a copy of cards sorted by ID ascending.
 func sortByID(cards []*domain.Card) []*domain.Card {
 	out := make([]*domain.Card, len(cards))
 	copy(out, cards)

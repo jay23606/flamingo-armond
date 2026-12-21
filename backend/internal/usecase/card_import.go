@@ -15,33 +15,20 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// CardImportCardRepository is the subset of repository.CardRepository the
-// card import usecase consumes. Declaring a narrow interface here lets the
-// existing mockCardRepository in card_test.go satisfy it without a separate
-// double.
 type CardImportCardRepository interface {
 	UpsertManyTx(ctx context.Context, tx repository.Tx, cards []*domain.Card) (repository.UpsertManyTxResult, error)
 }
 
-// CardImportUsecase exposes authenticated card import validation and owner-only
-// batch import into a cardgroup.
 type CardImportUsecase interface {
 	Import(ctx context.Context, input ImportCardsInput) (ImportCardsOutput, error)
 	Validate(ctx context.Context, payload string) (ValidateCardImportOutcome, error)
 }
 
-// ImportCardsInput is the wire-shape consumed by CardImportUsecase.Import.
-// Payload reuses the base64-encoded text format of the `validateCardImport`
-// GraphQL query.
 type ImportCardsInput struct {
 	CardgroupID string
-	Payload     string // standard base64-encoded plain-text card import payload
+	Payload     string
 }
 
-// CardImportErrorKind classifies import errors within the usecase.
-// Resolvers and handlers define the external representations.
-//
-// Callers MUST branch on these constants in switches; never substring-match Message.
 type CardImportErrorKind string
 
 const (
@@ -52,26 +39,19 @@ const (
 	CardImportErrKindDuplicate    CardImportErrorKind = "DUPLICATE"
 )
 
-// IsSoftSkip reports whether a row with this error kind may be silently skipped.
 func (k CardImportErrorKind) IsSoftSkip() bool {
 	return k == CardImportErrKindFrontOnly || k == CardImportErrKindBackOnly
 }
 
-// CardImportError mirrors textdic.ValidationError so callers in the resolver
-// layer can reshape it into the GraphQL model without importing the textdic
-// package directly.
-//
-// Kind distinguishes payload-level / hard errors, grammar-recovered skips, and
-// dedupe warnings. Snippet carries parser-extracted text. Front / Back are
-// populated only for dedupe duplicates. Callers MUST branch on Kind rather than
-// substring-matching Message; Message stays as the UI-facing description.
+// A separate error type keeps the resolver layer independent of textdic.
+// Messages are for display, so callers must classify errors by Kind.
 type CardImportError struct {
 	Line    int
 	Message string
 	Kind    CardImportErrorKind
-	Snippet string // parser-cut content
-	Front   string // dedupe-only
-	Back    string // dedupe-only
+	Snippet string
+	Front   string
+	Back    string
 }
 
 type ParsedCard struct {
@@ -86,28 +66,17 @@ type ValidateCardImportOutcome struct {
 	Errors      []CardImportError
 }
 
-// ImportCardsOutput is the result returned to the caller. Inserted + Updated
-// equals the number of cards persisted; Errors carries the per-line parser
-// diagnostics that did not block the import.
 type ImportCardsOutput struct {
 	Inserted int64
 	Updated  int64
 	Errors   []CardImportError
 }
 
-// cardImportParsedRowCap is the maximum number of parsed rows accepted in a
-// single import. The limit applies to the parser's *output* — a payload with
-// more lines but fewer parsed rows (after errors are filtered) is still
-// allowed.
 const cardImportParsedRowCap = 5000
 
-// cardImportPayloadByteCap caps a single import payload at 1 MiB. The limit
-// applies to the DECODED text, not to the base64 envelope; 1 MiB already
-// represents tens of thousands of entries.
+// Even 1 MiB of decoded text can contain tens of thousands of entries.
 const cardImportPayloadByteCap = 1 << 20
 
-// cardImportUsecase wires auth, ownership, the textdic parser, the card
-// repository, and the transaction runner that persists the import.
 type cardImportUsecase struct {
 	clock             Clock
 	cardgroupRepo     CardgroupOwnershipFinder
@@ -116,10 +85,8 @@ type cardImportUsecase struct {
 	processCardImport func(string) ([]textdic.ParsedWord, []textdic.ValidationError, error)
 }
 
-// NewCardImportUsecase uses tx for imports and panics if cardgroupRepo is nil.
-// It leaves cardRepo and tx unguarded because tests without a database pass nil.
-// Production must pass a non-nil runner. Otherwise, runInTx passes a nil handle
-// to the import closure, causing a panic inside GORM on the first Import.
+// Database-free tests pass nil for cardRepo and tx.
+// In production a nil runner would pass a nil transaction handle to GORM and cause a panic.
 func NewCardImportUsecase(cardgroupRepo CardgroupOwnershipFinder, cardRepo CardImportCardRepository, tx repository.TxRunner) *cardImportUsecase {
 	if cardgroupRepo == nil {
 		panic("usecase: card import: cardgroupRepo is required")
@@ -136,7 +103,6 @@ func (u *cardImportUsecase) Validate(ctx context.Context, payload string) (Valid
 	if err != nil {
 		return ValidateCardImportOutcome{}, err
 	}
-	// Report the byte cap through the same HARD line-0 entry as the row cap.
 	if v != nil {
 		return ValidateCardImportOutcome{Valid: false, Errors: []CardImportError{{Line: v.Line, Message: v.Message, Kind: CardImportErrKindHard}}}, nil
 	}
@@ -149,13 +115,7 @@ func (u *cardImportUsecase) Validate(ctx context.Context, payload string) (Valid
 	for _, v := range caps {
 		errs = append(errs, CardImportError{Line: v.Line, Message: v.Message, Kind: CardImportErrKindHard})
 	}
-	// Whole-payload reject (row cap): mirror Import's all-or-nothing reject and
-	// echo an empty ParsedCards rather than the full parsed set. validateImportRows
-	// short-circuits the row cap to a single payload-level violation ahead of any
-	// per-row scan, so an over-cap payload cannot be previewed row-by-row anyway
-	// and shipping the full parsed set is wasted allocation plus wasted bytes on
-	// the wire. Below the row cap the full preview is retained so per-line errors
-	// stay actionable.
+	// Sending an oversized preview wastes memory and bandwidth because the row cap precludes per-row checks.
 	if len(words) > cardImportParsedRowCap {
 		return ValidateCardImportOutcome{Valid: false, Errors: errs}, nil
 	}
@@ -170,12 +130,6 @@ func (u *cardImportUsecase) Validate(ctx context.Context, payload string) (Valid
 	}, nil
 }
 
-// Import ingests a base64-encoded card import payload, parses it, and persists
-// the parsed cards into the target cardgroup. The target cardgroup must be
-// owned by the authenticated user. Empty parser output (e.g. a non-empty
-// payload whose every line failed to parse — note that an empty payload is
-// rejected with BAD_USER_INPUT before reaching the parser) returns a zero-valued
-// result with the parser error surfaced via Output.Errors.
 func (u *cardImportUsecase) Import(ctx context.Context, input ImportCardsInput) (ImportCardsOutput, error) {
 	caller := auth.UserFrom(ctx)
 	if err := requireCallerSub(caller); err != nil {
@@ -190,11 +144,9 @@ func (u *cardImportUsecase) Import(ctx context.Context, input ImportCardsInput) 
 	}
 
 	res, err := runCardImport(ctx, input.Payload, cardImportPipeline[*domain.Card]{
-		now:     u.clock.Now().UTC(),
-		wrap:    "usecase: card import",
-		process: u.processCardImport,
-		// cards.front is plain text, so the in-payload conflict key is the front
-		// verbatim.
+		now:       u.clock.Now().UTC(),
+		wrap:      "usecase: card import",
+		process:   u.processCardImport,
 		dedupeKey: identityKey,
 		newRow: func(front, back domain.CardText, now time.Time) (*domain.Card, error) {
 			return domain.NewCardFromValidated(domain.CardgroupID(input.CardgroupID), front, back, 0, now)
@@ -211,10 +163,6 @@ func (u *cardImportUsecase) Import(ctx context.Context, input ImportCardsInput) 
 	return ImportCardsOutput(res), nil
 }
 
-// cardImportErrorKindFromSkipKind maps a textdic diagnostic kind onto the
-// application-boundary kind. Every parser-produced kind has a case; the zero
-// value (SkipKindUnknown) and any future kind without a case return an error
-// so a missed mapping fails at the boundary, not in the resolver.
 func cardImportErrorKindFromSkipKind(k textdic.SkipKind) (CardImportErrorKind, error) {
 	switch k {
 	case textdic.SkipKindHard:
@@ -247,34 +195,18 @@ func cardImportErrorsFromTextdic(errs []textdic.ValidationError) ([]CardImportEr
 	return out, nil
 }
 
-// capViolation is the internal result of validateImportRows. Each consumer maps it
-// into its own output shape: Validate -> CardImportError{Kind: HARD}; Import ->
-// ucerr.NewValidationError. Field carries the validation field name explicitly so
-// no caller has to substring-match Message.
 type capViolation struct {
-	Line    int    // 0 for the payload-level row cap; w.Line for a per-row validation error
-	Field   string // "payload" | "front" | "back"
+	Line    int
+	Field   string
 	Message string
 }
 
-// validatedCard bundles the trimmed, grapheme-bounded CardText VOs that
-// validateImportRows parses for one import row. Returning them lets Import build the
-// Card via domain.NewCardFromValidated instead of re-running both parsers
-// on the same strings — one grapheme scan per row rather than two.
+// Reusing validated text avoids a second grapheme scan per row.
 type validatedCard struct {
 	front domain.CardText
 	back  domain.CardText
 }
 
-// validateImportPayloadSize enforces the decoded-payload byte cap
-// (cardImportPayloadByteCap), the one import cap that can be checked without
-// parsing. It returns nil when the payload fits, so callers use it as a
-// pre-filter immediately after base64 decoding and before textdic.Process.
-//
-// The violation is payload-scoped (Line 0) and shaped exactly like the row cap's,
-// so each consumer routes both whole-payload rejects through one channel: Import
-// returns a top-level ucerr.ValidationError on "payload"; Validate reports a HARD
-// line-0 entry with an empty preview.
 func validateImportPayloadSize(decodedBytes int) *capViolation {
 	if decodedBytes <= cardImportPayloadByteCap {
 		return nil
@@ -282,22 +214,7 @@ func validateImportPayloadSize(decodedBytes int) *capViolation {
 	return &capViolation{Line: 0, Field: "payload", Message: fmt.Sprintf("payload exceeds %d bytes", cardImportPayloadByteCap)}
 }
 
-// validateImportRows enforces the parsed-row cap (cardImportParsedRowCap) shared
-// by Validate and Import. It reports every per-row front and back validation
-// error through translateCardErr, including missing required text, invalid
-// characters and text exceeding the grapheme cap (domain.CardTextMax).
-// Together with validateImportPayloadSize, which caps the decoded payload's
-// byte length, it is the single source of these rules for both paths so they
-// cannot re-diverge.
-//
-// The row cap takes precedence and short-circuits: an over-cap payload returns a
-// nil VO slice and only the row-cap violation (the caller must cut rows before any
-// per-row error is actionable), mirroring Import's "row cap is a top-level reject"
-// ordering. Below the row cap, every row's front and back are parsed via
-// domain.ParseCardFront and domain.ParseCardBack. The returned values align with
-// words. If there are no violations, every row passed and validated[i] holds
-// row i's front/back VOs for reuse; when it is non-empty the caller aborts the
-// whole batch, so the VO slice is unused.
+// Per-row errors are only actionable once the batch fits the row cap.
 func validateImportRows(words []textdic.ParsedWord) ([]validatedCard, []capViolation) {
 	if len(words) > cardImportParsedRowCap {
 		return nil, []capViolation{{Line: 0, Field: "payload", Message: fmt.Sprintf("payload exceeds %d row cap", cardImportParsedRowCap)}}

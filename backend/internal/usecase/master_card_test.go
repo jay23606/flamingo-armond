@@ -13,14 +13,6 @@ import (
 	"backend/internal/repository"
 )
 
-// ---------------------------------------------------------------------------
-// Test doubles
-// ---------------------------------------------------------------------------
-
-// panicMasterCardRepo satisfies repository.MasterCardRepository with every
-// method panicking. Concrete mocks embed it and override only the methods the
-// test under exercise actually calls, mirroring panicUserRoleRepo in
-// cmd/server/main_test.go.
 type panicMasterCardRepo struct{}
 
 func (panicMasterCardRepo) ListByMasterCardgroup(_ context.Context, _ string) ([]*domain.MasterCard, error) {
@@ -77,9 +69,6 @@ func (panicMasterCardRepo) DeleteMany(_ context.Context, _ []string) (int64, err
 	panic("not used in this test")
 }
 
-// findPageByMasterCardgroupCall captures the arguments passed to
-// FindPageByMasterCardgroup so a test can assert the usecase hydrated the cursor
-// and clamped the page size correctly.
 type findPageByMasterCardgroupCall struct {
 	MasterCardgroupID string
 	After             *repository.MasterCardCursor
@@ -87,7 +76,6 @@ type findPageByMasterCardgroupCall struct {
 	Search            *string
 }
 
-// mockMasterCardReadRepo is a manual test double for repository.MasterCardRepository.
 type mockMasterCardReadRepo struct {
 	panicMasterCardRepo
 
@@ -98,8 +86,6 @@ type mockMasterCardReadRepo struct {
 	findPageErr   error
 	findPageCalls []findPageByMasterCardgroupCall
 
-	// findByIDFn backs FindByID for cursor-hydration tests. When nil, FindByID
-	// returns repository.ErrNotFound.
 	findByIDFn    func(id string) (*domain.MasterCard, error)
 	findByIDCalls []string
 }
@@ -137,8 +123,6 @@ func (m *mockMasterCardReadRepo) FindByID(_ context.Context, id string) (*domain
 	return nil, repository.ErrNotFound
 }
 
-// mockMasterCardgroupReadRepo backs ListPublicMasterCards' catalog-visibility
-// gate (published AND non-empty).
 type mockMasterCardgroupReadRepo struct {
 	findPublishedByIDFn func(id string) (*domain.MasterCardgroup, error)
 }
@@ -150,7 +134,6 @@ func (m *mockMasterCardgroupReadRepo) FindPublishedByID(_ context.Context, id st
 	return nil, repository.ErrNotFound
 }
 
-// masterCardFixture returns a minimal *domain.MasterCard for assertions.
 func masterCardFixture(id, mcgID string, pos int) *domain.MasterCard {
 	now := time.Now().UTC()
 	return &domain.MasterCard{
@@ -170,10 +153,6 @@ func newMasterCardUC(t *testing.T, mc repository.MasterCardRepository, mcg maste
 	t.Helper()
 	return NewMasterCardUsecase(nil, mc, mcg, newTestAdminGate(isAdmin), newTestLogger())
 }
-
-// ---------------------------------------------------------------------------
-// Constructor
-// ---------------------------------------------------------------------------
 
 func TestNewMasterCardUsecase_NilDepsPanic(t *testing.T) {
 	t.Parallel()
@@ -205,10 +184,6 @@ func TestNewMasterCardUsecase_NilDepsPanic(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// ListMasterCards
-// ---------------------------------------------------------------------------
-
 func TestMasterCard_ListMasterCards_NonAdminForbidden(t *testing.T) {
 	t.Parallel()
 	uc := newMasterCardUC(t, &mockMasterCardReadRepo{}, &mockMasterCardgroupReadRepo{}, false)
@@ -234,7 +209,6 @@ func TestMasterCard_ListMasterCards_DefaultPageSize(t *testing.T) {
 	if len(mc.findPageCalls) != 1 {
 		t.Fatalf("expected 1 FindPage call, got %d", len(mc.findPageCalls))
 	}
-	// Default first=20, +1 fetch trick inflates to 21.
 	if got := mc.findPageCalls[0].First; got != defaultPageSize+1 {
 		t.Fatalf("expected First %d (default %d + 1 fetch), got %d", defaultPageSize+1, defaultPageSize, got)
 	}
@@ -251,15 +225,11 @@ func TestMasterCard_ListMasterCards_PageSizeClampedToMax(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// Clamp to maxPageSize, then +1 fetch trick.
 	if got := mc.findPageCalls[0].First; got != maxPageSize+1 {
 		t.Fatalf("expected First clamped to %d (+1 fetch), got %d", maxPageSize+1, got)
 	}
 }
 
-// TestMasterCard_ListMasterCards_AfterWithoutFirst pins the resolveRelayPage
-// wiring in listMasterCardsCore: a resolvable after cursor with no first is
-// rejected with BAD_USER_INPUT on "after" before any repository access.
 func TestMasterCard_ListMasterCards_AfterWithoutFirst(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{}
@@ -275,8 +245,6 @@ func TestMasterCard_ListMasterCards_AfterWithoutFirst(t *testing.T) {
 	}
 }
 
-// TestMasterCard_ListMasterCards_FixedOrdering_PositionAsc verifies every page
-// is served under the fixed (position, ASC) ordering.
 func TestMasterCard_ListMasterCards_FixedOrdering_PositionAsc(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{}
@@ -296,7 +264,6 @@ func TestMasterCard_ListMasterCards_FixedOrdering_PositionAsc(t *testing.T) {
 
 func TestMasterCard_ListMasterCards_TotalCountOnly(t *testing.T) {
 	t.Parallel()
-	// A zero-sized page still exposes a counter.
 	mc := &mockMasterCardReadRepo{findPageTotal: 17}
 	uc := newMasterCardUC(t, mc, &mockMasterCardgroupReadRepo{}, true)
 	out, err := uc.ListMasterCards(authedCtx("admin1"), MasterCardConnectionInput{
@@ -315,7 +282,6 @@ func TestMasterCard_ListMasterCards_TotalCountOnly(t *testing.T) {
 	if out.HasNext || out.HasPrev {
 		t.Fatalf("expected no page flags, got hasNext=%v hasPrev=%v", out.HasNext, out.HasPrev)
 	}
-	// The +1 fetch must request (0,0) for a totalCount-only request.
 	if got := mc.findPageCalls[0].First; got != 0 {
 		t.Fatalf("expected First 0, got %d", got)
 	}
@@ -342,17 +308,13 @@ func TestMasterCard_ListMasterCards_ReturnsEdgesAndCursors(t *testing.T) {
 	if len(out.Items) != 2 {
 		t.Fatalf("expected 2 cards, got %d", len(out.Items))
 	}
-	// StartCur / EndCur MUST be the RAW node ids, NOT cursor.Encode(...). The
-	// resolver's connection layer applies the cursor encoder once; storing the
-	// encoded value here would double-encode (mirrors ListCardsByCardgroupConnection).
+	// Encoding here would double-encode cursors in the resolver.
 	if out.StartCur != "a" {
 		t.Fatalf("StartCur: want raw id %q, got %q", "a", out.StartCur)
 	}
 	if out.EndCur != "b" {
 		t.Fatalf("EndCur: want raw id %q, got %q", "b", out.EndCur)
 	}
-	// Guard against regressing to double-encode: the stored cursors must NOT be the
-	// encoded envelope.
 	if out.StartCur == cursor.Encode("a") || out.EndCur == cursor.Encode("b") {
 		t.Fatalf("cursors must not be cursor.Encode(...)-encoded; got StartCur=%q EndCur=%q", out.StartCur, out.EndCur)
 	}
@@ -413,9 +375,6 @@ func TestMasterCard_ListMasterCards_SearchAwareTotalCount(t *testing.T) {
 		masterCardFixture("m1", "id-1", 0),
 		masterCardFixture("m2", "id-1", 1),
 	}
-	// findPageTotal=2 models the repository's COUNT(*) WHERE ... ILIKE search,
-	// i.e. only the matching rows. The group holds 4 cards in total, but the
-	// search filter narrows the count to 2.
 	mc := &mockMasterCardReadRepo{findPageRows: rows, findPageTotal: 2}
 	uc := newMasterCardUC(t, mc, &mockMasterCardgroupReadRepo{}, true)
 	search := "apple"
@@ -439,12 +398,6 @@ func TestMasterCard_ListMasterCards_SearchAwareTotalCount(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Cursor hydration (resolveMasterCardCursor via ListMasterCards)
-// ---------------------------------------------------------------------------
-
-// A v1 after-cursor hydrates the fixed position column from FindByID and
-// forwards the populated cursor to the repository page query.
 func TestMasterCard_ListMasterCards_CursorHydratesPosition(t *testing.T) {
 	t.Parallel()
 	cursorCard := masterCardFixture("cur-1", "id-1", 7)
@@ -473,9 +426,6 @@ func TestMasterCard_ListMasterCards_CursorHydratesPosition(t *testing.T) {
 	}
 }
 
-// A cursor whose card belongs to a DIFFERENT master cardgroup is rejected with
-// BAD_USER_INPUT — FindByID is group-agnostic, so the cross-group guard is
-// explicit.
 func TestMasterCard_ListMasterCards_CursorCrossGroupRejected(t *testing.T) {
 	t.Parallel()
 	foreign := masterCardFixture("foreign-1", "other-group", 3)
@@ -492,16 +442,12 @@ func TestMasterCard_ListMasterCards_CursorCrossGroupRejected(t *testing.T) {
 	assertValidationError(t, err, "after", "")
 }
 
-// A corrupt / undecodable cursor (a v1 envelope with a malformed base64
-// payload) is rejected with BAD_USER_INPUT ("invalid cursor") before any
-// FindByID lookup. A bare-id cursor is NOT a decode error — cursor.Decode passes
-// it through and the cross-group/not-found guard handles it — so the corrupt
-// fixture must use the v1 envelope to exercise the decode-failure branch.
+// A bare ID would bypass cursor decoding, so this fixture needs the v1 envelope.
 func TestMasterCard_ListMasterCards_CursorCorruptRejected(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{}
 	uc := newMasterCardUC(t, mc, &mockMasterCardgroupReadRepo{}, true)
-	after := "v1:!!!not-valid-base64!!!" // v1 prefix + malformed base64 payload
+	after := "v1:!!!not-valid-base64!!!"
 	_, err := uc.ListMasterCards(authedCtx("admin1"), MasterCardConnectionInput{
 		MasterCardgroupID: "id-1",
 		First:             intPtr(5),
@@ -513,8 +459,6 @@ func TestMasterCard_ListMasterCards_CursorCorruptRejected(t *testing.T) {
 	}
 }
 
-// A FindByID infrastructure error during cursor hydration surfaces as an
-// internal eris-chain wrap, not a validation/forbidden error.
 func TestMasterCard_ListMasterCards_CursorHydrationInfraErrorWrapped(t *testing.T) {
 	t.Parallel()
 	boom := eris.New("db down")
@@ -531,19 +475,6 @@ func TestMasterCard_ListMasterCards_CursorHydrationInfraErrorWrapped(t *testing.
 	assertInternalChain(t, err, "usecase: master card: resolve cursor")
 }
 
-// ---------------------------------------------------------------------------
-// Context-cancellation pass-through tests
-//
-// Each of the two isContextDone branches in master_card.go must return the
-// raw context error unwrapped so callers can check identity via
-// errors.Is(err, context.Canceled). The assertion convention mirrors
-// ownership_test.go: assertCancelled (errors.Is chain check) AND
-// require.Equal (pointer-identity check that the error is NOT eris-wrapped).
-// ---------------------------------------------------------------------------
-
-// TestMasterCard_ListMasterCards_FindPage_PropagatesCancelled verifies that a
-// context.Canceled returned by masterCardRepo.FindPageByMasterCardgroup passes
-// through unwrapped from ListMasterCards so the caller's identity check succeeds.
 func TestMasterCard_ListMasterCards_FindPage_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{findPageErr: context.Canceled}
@@ -557,10 +488,6 @@ func TestMasterCard_ListMasterCards_FindPage_PropagatesCancelled(t *testing.T) {
 	require.Equal(t, context.Canceled, err, "expected unwrapped context.Canceled, got %v", err)
 }
 
-// TestMasterCard_ListMasterCards_CursorHydration_PropagatesCancelled verifies
-// that a context.Canceled returned by masterCardRepo.FindByID during cursor
-// hydration (resolveMasterCardCursor) passes
-// through unwrapped from ListMasterCards so the caller's identity check succeeds.
 func TestMasterCard_ListMasterCards_CursorHydration_PropagatesCancelled(t *testing.T) {
 	t.Parallel()
 	mc := &mockMasterCardReadRepo{

@@ -18,63 +18,27 @@ type gormUserRole struct {
 
 func (gormUserRole) TableName() string { return "user_roles" }
 
-// gormUserRoleJoinRow is the projected shape of the join between user_roles
-// and roles used by ListByUserIDs.
 type gormUserRoleJoinRow struct {
 	UserID string `gorm:"column:user_id"`
 	ID     string `gorm:"column:id"`
 	Name   string `gorm:"column:name"`
 }
 
-// UserRoleRepository queries the many-to-many membership between users and roles.
 type UserRoleRepository interface {
-	// HasRole reports whether userID holds the named role (lookup by name, case-sensitive).
-	// Returns (false, nil) when a well-formed userID has no rows or the role name does
-	// not exist; returns ErrUserNotFound (also ErrNotFound) when userID is not a uuid.
-	// Any other non-nil error is a DB error.
 	HasRole(ctx context.Context, userID string, roleName domain.RoleName) (bool, error)
 
-	// HasRoleTx is HasRole scoped to the supplied transaction. Callers that use
-	// the membership answer to decide whether the "never leave the system
-	// without an admin" invariant applies must use this form and take
-	// AcquireAdminRoleLockTx first, so the membership read, the admin count and
-	// the mutation they guard are one serialized unit. A membership read taken
-	// outside the lock can go stale — the target may be promoted to admin after
-	// the read — and the guard is then skipped entirely.
+	// A promotion after an unlocked membership check can bypass the last-admin guard.
 	HasRoleTx(ctx context.Context, tx Tx, userID string, roleName domain.RoleName) (bool, error)
 
-	// SetUserRolesTx replaces the user's role set inside the supplied
-	// transaction. roleIDs is the final declarative state; an empty slice
-	// removes every role assignment for the user.
 	SetUserRolesTx(ctx context.Context, tx Tx, userID string, roleIDs []string) error
 
-	// ListByUserIDs returns the roles assigned to each user ID in a single
-	// query. The map key is the user ID; values are roles ordered by
-	// name ASC. Users with no roles are absent from the map (callers
-	// fill in an empty slice). An empty userIDs slice short-circuits to
-	// an empty map without issuing a query — see the GORM empty-IN gotcha
-	// in .claude/rules/go-library-gotchas.md.
 	ListByUserIDs(ctx context.Context, userIDs []string) (map[string][]*domain.Role, error)
 
-	// CountAdmins returns the number of distinct user_roles rows that
-	// reference the role named "admin". Returns 0 (not an error) when the
-	// admin role row itself does not exist — callers treat the absence of
-	// the role and an empty assignment table as the same operational state.
 	CountAdmins(ctx context.Context) (int64, error)
 
-	// CountAdminsTx is CountAdmins scoped to the supplied transaction, so the
-	// count and the mutation it guards commit or roll back together. Callers
-	// that enforce the "never leave the system without an admin" invariant must
-	// use this form and take AcquireAdminRoleLockTx first.
 	CountAdminsTx(ctx context.Context, tx Tx) (int64, error)
 
-	// AcquireAdminRoleLockTx takes a transaction-scoped Postgres advisory lock
-	// that serializes every mutation able to change the number of admins.
-	// Concurrent admin removals touch disjoint user_roles rows, so the database
-	// never conflicts on its own and a plain count is a check-then-act race:
-	// two callers can each observe two admins and both demote. Holding this
-	// lock across the count and the write closes that window. The lock releases
-	// at transaction end, so callers cannot leak it.
+	// Demotions touch disjoint rows, so two transactions can each count two admins and remove both.
 	AcquireAdminRoleLockTx(ctx context.Context, tx Tx) error
 }
 
@@ -95,8 +59,6 @@ func (r *userRoleRepo) HasRoleTx(ctx context.Context, tx Tx, userID string, role
 	return hasRoleOn(ctx, tx.conn(), userID, roleName)
 }
 
-// hasRoleOn is the single query shared by the Tx and non-Tx forms so the two
-// cannot drift.
 func hasRoleOn(ctx context.Context, db *gorm.DB, userID string, roleName domain.RoleName) (bool, error) {
 	var count int64
 	err := db.WithContext(ctx).
@@ -105,7 +67,7 @@ func hasRoleOn(ctx context.Context, db *gorm.DB, userID string, roleName domain.
 		Where("user_roles.user_id = ? AND roles.name = ?", userID, roleName).
 		Count(&count).Error
 	if err != nil {
-		// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; userID is the only one here.
+		// SQLSTATE 22P02 is ambiguous if another client-controlled parameter can fail to parse.
 		if pgInvalidTextRepresentation(err) {
 			return false, ErrUserNotFound
 		}
@@ -123,7 +85,7 @@ func requireExistsOn(ctx context.Context, db *gorm.DB, table, id, wrap string, n
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
-		// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.
+		// SQLSTATE 22P02 is ambiguous if another client-controlled parameter can fail to parse.
 		if pgInvalidTextRepresentation(err) {
 			return notFound
 		}
@@ -149,18 +111,15 @@ func (r *userRoleRepo) SetUserRolesTx(ctx context.Context, tx Tx, userID string,
 		if seen[roleID] {
 			continue
 		}
-		// Not classifying 22P02 from the COUNT instead: uuid_in accepts braced and
-		// hyphen-less spellings that findRolesByIDs drops, so the two would disagree.
+		// Postgres uuid_in accepts braced and hyphenless UUIDs that findRolesByIDs rejects.
 		if !isCanonicalUUID(roleID) {
 			return ErrRoleNotFound
 		}
 		seen[roleID] = true
 		uniqueRoleIDs = append(uniqueRoleIDs, roleID)
 	}
-	// Validate that every submitted role exists in one batched COUNT rather than
-	// N sequential round trips inside the row-locked transaction. The empty-slice
-	// short-circuit must stay ahead of the IN query: GORM drops an empty-slice IN
-	// clause and scans the whole table (see .claude/rules/go-library-gotchas.md).
+	// Batching avoids a round trip per role while holding the row lock.
+	// GORM can drop an empty IN clause and scan the entire table.
 	if len(uniqueRoleIDs) > 0 {
 		var n int64
 		if err := tx.conn().WithContext(ctx).
@@ -204,6 +163,7 @@ func (r *userRoleRepo) SetUserRolesTx(ctx context.Context, tx Tx, userID string,
 }
 
 func (r *userRoleRepo) ListByUserIDs(ctx context.Context, userIDs []string) (map[string][]*domain.Role, error) {
+	// GORM can drop an empty IN clause and scan the entire table.
 	if len(userIDs) == 0 {
 		return map[string][]*domain.Role{}, nil
 	}
@@ -241,8 +201,6 @@ func (r *userRoleRepo) CountAdminsTx(ctx context.Context, tx Tx) (int64, error) 
 	return countAdminsOn(ctx, tx.conn())
 }
 
-// countAdminsOn is the single query shared by the Tx and non-Tx forms so the
-// two cannot drift.
 func countAdminsOn(ctx context.Context, db *gorm.DB) (int64, error) {
 	var n int64
 	err := db.WithContext(ctx).
@@ -256,10 +214,7 @@ func countAdminsOn(ctx context.Context, db *gorm.DB) (int64, error) {
 	return n, nil
 }
 
-// adminRoleLockNamespace is the advisory-lock namespace for the admin-count
-// invariant. hashtext returns int4, so pg_advisory_xact_lock(hashtext(ns),
-// hashtext(role)) keys the lock on the role within a namespace where unrelated
-// callers do not contend.
+// A separate lock namespace avoids contention with unrelated callers.
 const adminRoleLockNamespace = "user_roles"
 
 func (r *userRoleRepo) AcquireAdminRoleLockTx(ctx context.Context, tx Tx) error {
