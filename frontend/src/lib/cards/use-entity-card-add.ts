@@ -13,19 +13,15 @@ import {
   cardMatchesSearch,
 } from "./card-mutation-outcomes";
 
-/** Connection variables every card connection shares (search-filter aware). */
 export type CardConnectionVariables = OperationVariables & { search?: string | null };
 
-/** Minimal node shape the cache writes + search predicate require. */
 export type CardNodeLike = { id: string; front: string; back: string };
 
-/** Classification of a create payload, produced by the typed wrapper. */
 type CreateClassification<TNode extends CardNodeLike> =
   | { kind: "success"; node: TNode }
   | { kind: "duplicate"; existingCardId: string; existingBack: string }
   | { kind: "unknown"; typename: string | null };
 
-/** Classification shared by edits and back-only overwrites. */
 type UpdateClassification =
   | { kind: "success" }
   | ({ kind: "validation" } & ValidationError)
@@ -41,22 +37,14 @@ export interface EntityCardAddConfig<
   TUpdateData,
   TUpdateVars extends OperationVariables,
 > {
-  /** Log bracket tag, e.g. `"[useCardMutations]"`. */
   scope: string;
-  /** Owner-id key used in structured log payloads, e.g. `"cardgroupId"`. */
   ownerLogKey: string;
-  /** Operation name in the "unexpected <op> payload" warn, e.g. `"createCard"`. */
   createOpName: string;
-  /** Operation name used when logging an unexpected update payload. */
   updateOpName: string;
 
-  /** The connection query document, keyed for cache reads/writes. */
   connectionDocument: TypedDocumentNode<TConnData, TConnVars>;
-  /** The connection field key on `TConnData`, e.g. `"cardsByCardgroupConnection"`. */
   connectionField: TConnKey;
-  /** Edge `__typename`, e.g. `"CardEdge"`. */
   edgeTypename: string;
-  /** Default connection vars factory, scoped by owner id. */
   defaultVars: (ownerId: string) => TConnVars;
 
   createDocument: TypedDocumentNode<TCreateData, TCreateVars>;
@@ -68,7 +56,6 @@ export interface EntityCardAddConfig<
   classifyUpdate: (data: TUpdateData | null | undefined) => UpdateClassification;
 }
 
-/** Creates cards, updates their backs, and maintains cached connections on create. */
 export function useEntityCardAdd<
   TConnData,
   TConnVars extends CardConnectionVariables,
@@ -96,9 +83,7 @@ export function useEntityCardAdd<
     useMutation(config.createDocument);
   const [overwriteMutation, { loading: overwriting }] = useMutation(config.updateDocument);
 
-  // Write a freshly-created card to the connection cached under `variables`.
-  // No `buildColdConnection`: on a cold cache this no-ops and the page's own
-  // `useQuery` owns populating the connection.
+  // Let the page's `useQuery` populate a cold connection.
   const writeCreatedToConnection = useCallback(
     (node: TNode, variables: TConnVars) => {
       prependConnectionEdge(apollo.cache, {
@@ -154,7 +139,7 @@ export function useEntityCardAdd<
 
   const overwriteBack = useCallback(
     async (cardId: string, back: string): Promise<CardMutationOutcome> => {
-      // Apollo normalizes the returned card by ID, updating all cached copies.
+      // Apollo normalization by ID makes explicit cache writes unnecessary.
       const result = await overwriteMutation({
         variables: config.buildOverwriteBackVariables(cardId, back),
       }).catch((error: unknown) => {

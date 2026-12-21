@@ -29,27 +29,18 @@ export async function gqlFetch<TResult, TVars>(
   if (session?.access_token) {
     headers.authorization = `Bearer ${session.access_token}`;
   }
-  // Always assign — gqlFetch is the RSC entrypoint and has no caller-supplied headers.
   headers[REQUEST_ID_HEADER] = newRequestId();
 
   const res = await fetch(`${env.BACKEND_URL}/query`, {
     method: "POST",
     headers,
     body: JSON.stringify({
-      // Request `__typename` on every non-root selection, matching what Apollo
-      // Client's links add at runtime on the browser path. graphql-codegen's
-      // client-preset (v6) does not inject `__typename` into the document, and
-      // this RSC path prints the raw document instead of running it through
-      // Apollo's links — so without this transform the SSR response carries no
-      // `__typename`. When such a payload is seeded into the InMemoryCache via
-      // `writeQuery`, the cache cannot resolve type-conditioned fragment fields
-      // and silently drops them, surfacing downstream as e.g. "NaN cards" on
-      // /catalog.
+      // graphql-codegen's client-preset (v6) omits __typename, and this RSC path bypasses Apollo's links.
+      // Without it, InMemoryCache silently drops type-conditioned fragment fields on writeQuery.
       query: print(addTypenameToDocument(doc)),
       variables: init.variables ?? {},
     }),
-    // Three distinct states for `next`: undefined keeps Next.js defaults,
-    // `{ revalidate: 0 }` opts out of caching, `{ revalidate: false }` caches indefinitely.
+    // Next.js distinguishes 0 (no caching) and false (indefinite caching) from an omitted revalidate.
     next: init.revalidate === undefined ? undefined : { revalidate: init.revalidate },
   });
   if (!res.ok) {
@@ -61,10 +52,9 @@ export async function gqlFetch<TResult, TVars>(
   const json = (await res.json()) as { data?: TResult; errors?: unknown };
   if (json.errors) {
     if (json.data != null) {
-      // Partial response (GraphQL over HTTP §5.2): data arrived alongside errors.
-      // Auth errors must still throw so RSC callers can redirect — silently returning
-      // data would swallow the signal. Check before warn so auth re-throws never emit
-      // a false-positive operator alert on clock-skew UNAUTHENTICATED events.
+      // GraphQL over HTTP §5.2 allows partial data alongside errors.
+      // Auth errors must reach RSC callers for redirects. Checking them before warnings
+      // avoids false-positive operator alerts on clock-skew UNAUTHENTICATED events.
       const hasAuthError =
         Array.isArray(json.errors) &&
         json.errors.some((e: { extensions?: { code?: unknown } }) => {

@@ -2,8 +2,7 @@ import { CombinedGraphQLErrors } from "@apollo/client/errors";
 import fc from "fast-check";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-// redirect() throws in the Next.js server runtime; the mock reproduces that so
-// redirectIfAuthError's control flow is exercised the same way in tests.
+// Next.js redirect() throws, so the mock must reproduce that control flow.
 const REDIRECT_PREFIX = "REDIRECT:";
 
 vi.mock("next/navigation", () => ({
@@ -27,7 +26,6 @@ function makeErr(payload: unknown): Error {
   return new Error(PREFIX + JSON.stringify(payload));
 }
 
-/** Build a CombinedGraphQLErrors from a plain errors array. */
 function makeCombinedError(
   errors: Array<{ message: string; extensions?: Record<string, unknown> }>,
 ): CombinedGraphQLErrors {
@@ -38,7 +36,6 @@ describe("liftGraphQLCodes", () => {
   test("returns extension codes from a CombinedGraphQLErrors, skipping entries without a code", () => {
     const err = makeCombinedError([
       { message: "Not allowed", extensions: { code: "FORBIDDEN" } },
-      // Entry without an extensions.code — must be skipped silently.
       { message: "Floating message", extensions: {} },
     ]);
     expect(liftGraphQLCodes(err)).toEqual(["FORBIDDEN"]);
@@ -57,10 +54,6 @@ describe("liftGraphQLCodes", () => {
   });
 
   test("ignores a v3-shaped Error that carries .graphQLErrors but is not a CombinedGraphQLErrors", () => {
-    // Guards the Apollo v3 → v4 migration: the old shape attached an array
-    // named `graphQLErrors` to a plain Error. v4 surfaces a typed
-    // CombinedGraphQLErrors instance instead. liftGraphQLCodes must NOT match
-    // the v3 shape — doing so would mask a real migration regression.
     const v3Shaped = Object.assign(new Error("transport"), {
       graphQLErrors: [{ extensions: { code: "FORBIDDEN" } }],
     });
@@ -78,8 +71,6 @@ describe("liftGraphQLCodes", () => {
   });
 
   test("ignores non-string extensions.code values", () => {
-    // The shape narrows on `typeof code === 'string'`; numeric or object
-    // values must be skipped so the warn payload stays a string[] enum.
     const err = makeCombinedError([
       { message: "Bad code", extensions: { code: 500 } },
       { message: "Good code", extensions: { code: "INTERNAL" } },

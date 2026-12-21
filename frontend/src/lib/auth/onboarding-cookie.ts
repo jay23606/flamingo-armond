@@ -1,19 +1,9 @@
-/**
- * HMAC-signed "this account finished onboarding" hint cookie. It exists so the
- * middleware gate can answer the display-name question without a backend round
- * trip on every navigation. The MAC covers the caller's `sub`, so the value is
- * neither forgeable by the user nor transferable to another account.
- */
+// The hint avoids a backend round trip on every navigation. Binding the MAC to `sub` prevents account-to-account reuse.
 
-/** Cookie name. `fa-` prefix matches nothing Supabase writes (`sb-...`). */
+// The `fa-` prefix avoids collisions with Supabase's `sb-` cookies.
 export const ONBOARDING_COOKIE_NAME = "fa-onboarded";
 
-/**
- * Bounded staleness window. A valid cookie can hide a display name cleared by
- * a direct database edit until it expires. The next gated request then checks
- * the backend if an access token is available. The gate allows the request
- * through if the token is unavailable or the lookup fails.
- */
+// Expiry limits how long a valid cookie can hide a display name cleared by a direct database edit.
 export const ONBOARDING_COOKIE_TTL_SECONDS = 60 * 60;
 
 const FORMAT_VERSION = "v1";
@@ -41,11 +31,7 @@ async function computeMac(secret: string, sub: string, expSeconds: number): Prom
   return Buffer.from(signature).toString("base64url");
 }
 
-/**
- * Length-checked, branch-free string compare. The MAC is recomputed server-side
- * on every verify, so an early-exit compare would leak it one character at a
- * time to a caller who can time the middleware.
- */
+// An early-exit comparison would leak the recomputed MAC one character at a time to a caller timing the middleware.
 function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -55,7 +41,6 @@ function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** Mints a cookie value asserting that `sub` is onboarded, valid for the TTL. */
 export async function signOnboardingCookie(
   secret: string,
   sub: string,
@@ -65,12 +50,6 @@ export async function signOnboardingCookie(
   return `${FORMAT_VERSION}.${exp}.${await computeMac(secret, sub, exp)}`;
 }
 
-/**
- * True only for a well-formed, unexpired value whose MAC was minted for this
- * exact `sub` under this exact secret. Every other input — absent, malformed,
- * wrong version, expired, another account's cookie — is false, which sends the
- * gate down the authoritative backend-lookup path.
- */
 export async function verifyOnboardingCookie(
   value: string | undefined,
   secret: string,
@@ -87,8 +66,7 @@ export async function verifyOnboardingCookie(
 
   const exp = Number(expRaw);
   const nowSeconds = Math.floor(nowMs / 1000);
-  // Upper bound as well as lower: a cookie minted under a longer TTL must stop
-  // being honoured the moment the TTL is shortened, not one old window later.
+  // Shortening the TTL must immediately invalidate cookies that exceed the new window.
   if (exp <= nowSeconds || exp > nowSeconds + ONBOARDING_COOKIE_TTL_SECONDS) return false;
 
   return timingSafeEqual(mac, await computeMac(secret, sub, exp));
