@@ -2,10 +2,6 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { learnQueueStatus, mergePrefetchedCards, type SwipedSession } from "./learn-queue";
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
 type Card = { id: string; front: string };
 
 const TODAY = "2026-07-20";
@@ -19,12 +15,8 @@ function swipes(dayKey: string, ids: readonly string[]): SwipedSession {
   return { dayKey, ids: new Set(ids) };
 }
 
-// ---------------------------------------------------------------------------
-// Laws (property)
-// ---------------------------------------------------------------------------
-
 const ID_POOL = ["a", "b", "c", "d", "e", "f", "g"];
-/** Cards with unique ids drawn from ID_POOL (the server never repeats an id in one batch). */
+// The server never repeats a card ID within a batch.
 const cardsArb = fc.uniqueArray(fc.constantFrom(...ID_POOL), { maxLength: 5 }).map(makeCards);
 const mergeInput = fc.record({
   current: cardsArb,
@@ -63,10 +55,6 @@ describe("mergePrefetchedCards laws (property)", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Learn-day rollover
-// ---------------------------------------------------------------------------
 
 describe("mergePrefetchedCards across the JST learn-day rollover", () => {
   it("ignores swiped ids recorded on a previous learn day so re-served cards are admitted", () => {

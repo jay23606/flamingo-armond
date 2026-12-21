@@ -11,10 +11,6 @@ function DeckTileSkeleton() {
   );
 }
 
-/**
- * Loading placeholder for `/onboarding/start`. Mirrors the preset chooser hero
- * while retaining the bare-shell route's main landmark.
- */
 export function OnboardingStartSkeleton() {
   return (
     <main

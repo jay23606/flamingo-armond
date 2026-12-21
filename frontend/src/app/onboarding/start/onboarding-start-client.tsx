@@ -15,25 +15,12 @@ import { learnPath, newCardgroupPath } from "@/lib/routes";
 import { OnboardingDeckTile } from "./_components/onboarding-deck-tile";
 import { useSeedDefaultStarters } from "./use-seed-default-starters";
 
-// `id` is read at this level (React keys, per-cardgroup `importing` state); the
-// rest of the fields travel as a masked `CatalogDeckFields` ref that `OnboardingDeckTile`
-// unmasks — the same fragment the /catalog list row (`CatalogListItem`) unmasks.
 type MasterCardgroupNode = { id: string } & FragmentType<typeof CatalogDeckFieldsFragment>;
 
 interface OnboardingStartClientProps {
   cardgroups: MasterCardgroupNode[];
 }
 
-/**
- * First-run chooser for a just-onboarded user with no cardgroup yet. Centered hero: the real
- * FlamingoMark, the heading + subline, then a content-hugging brand-tint panel of
- * preset cardgroups (the hero path), and a subtle "start with our default decks" action.
- * Each preset card imports that preset via `useImportMasterAction` and, on success, navigates to
- * `/learn/{id}`; the secondary action seeds the published default-starter decks via
- * `useSeedDefaultStarters` and navigates to `/cardgroups` (or, when no default starters were
- * seeded, falls back to the create flow at `/cardgroups/new?welcome=1`). The preset imports and
- * the seed are serialized one at a time via `importingId` / `seeding`.
- */
 export function OnboardingStartClient({ cardgroups }: OnboardingStartClientProps) {
   const t = useTranslations("OnboardingStart");
   const router = useRouter();
@@ -68,10 +55,7 @@ export function OnboardingStartClient({ cardgroups }: OnboardingStartClientProps
 
     switch (outcome.status) {
       case "success":
-        // Leave seeding true — the navigation will unmount this component.
-        // count === 0 means no default starters were seeded (none configured, or the
-        // idempotency no-op), so fall back to the create flow rather than stranding the
-        // user on a possibly-empty /cardgroups list.
+        // Navigation unmounts this component. With no decks seeded, /cardgroups could be empty.
         router.push(outcome.count === 0 ? newCardgroupPath({ welcome: true }) : "/cardgroups");
         return;
       case "auth":
@@ -92,12 +76,7 @@ export function OnboardingStartClient({ cardgroups }: OnboardingStartClientProps
 
   return (
     <>
-      {/* Full-viewport coral splash held from the moment a cardgroup import or
-          default-deck seed starts until this component unmounts on the success
-          navigation. On any failure outcome, the handler resets importingId /
-          seeding, tearing the splash down so the error banner becomes visible.
-          Rendered outside the hero container so the fixed overlay never
-          participates in its flow. */}
+      {/* Keep the fixed overlay out of the hero layout. */}
       {busy ? (
         <BrandSplash label={t("starting")}>
           <p className="text-sm opacity-80">{t("starting")}</p>

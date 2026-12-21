@@ -12,13 +12,7 @@ import { OnboardingStartQuery } from "./queries";
 
 export const metadata: Metadata = { title: "Get started" };
 
-/**
- * Chooser step for a just-onboarded user with no cardgroup yet. Reached from the HomePage
- * redirect chain and from OnboardingForm success. Self-guards the
- * not-onboarded direct-URL bypass and falls back to the create screen when the
- * catalog is empty. Bypasses AppShell (bare route), so it renders its own
- * <main> landmark.
- */
+// This route bypasses AppShell, so it needs its own <main> landmark.
 export default async function OnboardingStartPage() {
   await requireAuthenticated("/login");
 
@@ -30,9 +24,7 @@ export default async function OnboardingStartPage() {
     });
   } catch (err) {
     redirectIfAuthError(err, "/login");
-    // err.message is omitted deliberately — gqlFetch error messages can carry
-    // backend-echoed content; err.name is sufficient for triage. Same posture as
-    // catalog/page.tsx.
+    // gqlFetch messages can contain backend-echoed content. The error name suffices for triage.
     console.error(
       "[onboarding-start] gqlFetch failed:",
       err instanceof Error ? err.name : "unknown",

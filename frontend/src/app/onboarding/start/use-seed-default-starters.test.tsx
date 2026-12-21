@@ -68,13 +68,11 @@ describe("useSeedDefaultStarters", () => {
 
     expect(outcome).toEqual({ status: "success", count: 2 });
 
-    // Both cardgroup edges should be prepended to the myCardgroupsConnection cache.
     const connection = readConnection(cache);
     expect(connection).not.toBeNull();
     const edges = (connection as { myCardgroupsConnection: { edges: { node: { id: string } }[] } })
       ?.myCardgroupsConnection?.edges;
     expect(edges).toHaveLength(2);
-    // Most-recently prepended edge is first — cg2 was processed after cg1 in the loop.
     expect(edges?.[0]?.node?.id).toBe("cg-2");
     expect(edges?.[1]?.node?.id).toBe("cg-1");
   });
@@ -102,7 +100,6 @@ describe("useSeedDefaultStarters", () => {
     });
 
     expect(outcome).toEqual({ status: "success", count: 0 });
-    // Cold cache — no write because the cardgroups array is empty.
     expect(readConnection(cache)).toBeNull();
   });
 

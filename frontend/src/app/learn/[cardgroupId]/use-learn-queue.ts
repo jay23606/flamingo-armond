@@ -19,11 +19,6 @@ import {
 
 export type LearnCard = LearnNextDueCardsQuery["learnNextDueCards"][number];
 type Rating = HandleSwipeInput["rating"];
-/**
- * When `queue.length` falls to this value (or below) and is still non-zero,
- * the background prefetch effect fires another `LearnNextDueCards` request
- * to keep the swipe queue full ahead of the user.
- */
 export const PREFETCH_THRESHOLD = 5;
 
 function ratingFromDirection(direction: SwipeDirection): Rating {
@@ -33,22 +28,16 @@ function ratingFromDirection(direction: SwipeDirection): Rating {
 export interface UseLearnQueueInput {
   cardgroupId: string;
   initialCards: LearnCard[];
-  /** Localized Learn.swipeSaveFailed. */
   swipeSaveFailedMessage: string;
 }
 
 export interface LearnQueue {
   status: LearnQueueStatus;
-  /** Backend banner of the failed check, or null when it carried none. */
   completionCheckError: string | null;
-  /** Runs the completion check again. Does nothing unless status is "check-failed". */
   retryCompletionCheck: () => void;
   queue: LearnCard[];
-  /** localError ?? getBackendErrorBanner(handleSwipe error) */
   errorMessage: string | null;
-  /** Re-submits the held failed swipe with its original rating, or null when none is held. */
   retryFailedSwipe: (() => void) | null;
-  /** Stable identity (the existing identity-stability tests must keep passing). */
   onSwipe: (card: LearnCard, direction: SwipeDirection) => Promise<void>;
 }
 
@@ -85,26 +74,7 @@ export function useLearnQueue({
     setSession((current) => ({ ...current, check: "idle" }));
   }, [status]);
 
-  // Background prefetch contract:
-  // - The optimistic `setSession` in `onSwipe` is the sole queue-advance step;
-  //   the `handleSwipe` mutation response does NOT modify the queue.
-  // - When `queue.length` drops to PREFETCH_THRESHOLD or below (but is
-  //   non-zero), a side-channel `client.query`
-  //   fetches the next batch of FSRS-scheduled cards and merges them onto the
-  //   tail by id, deduplicating against what is already in the queue.
-  // - The effect re-fires on every `queue.length` change, so each optimistic
-  //   delete naturally re-evaluates whether another prefetch is needed.
-  //
-  // - fetchPolicy: "network-only" prevents stale data from the Apollo cache.
-  // - prefetchInFlightRef guards against double-firing while the previous
-  //   request is still pending. Reset in `finally` so a failed attempt does
-  //   not block the next threshold crossing.
-  // - Failures are silent (console.warn only) so learning can continue on the
-  //   current queue. The warn payload omits err.message — backend messages
-  //   may carry user-authored content.
-  // - isMountedRef guards against calling `setSession` on an unmounted component
-  //   when a prefetch resolves after unmount. The cleanup sets it to false; the
-  //   setup sets it back to true so React 18 StrictMode double-mount works correctly.
+  // React 18 Strict Mode runs effect setup again after cleanup.
   const isMountedRef = useRef(true);
   useEffect(() => {
     isMountedRef.current = true;
@@ -114,53 +84,17 @@ export function useLearnQueue({
   }, []);
 
   const prefetchInFlightRef = useRef(false);
-  // Ids of every card swiped in this session, scoped to the cardgroup and to the
-  // JST learn day tracked by `learnDayRef`. `mergePrefetchedCards` filters each
-  // prefetched batch against this set; the reasoning for why an already-swiped
-  // card can come back from the server at all, and why the ids stay in the set
-  // for a whole learn day rather than being pruned one by one, lives with the
-  // policy in `./learn-queue`.
-  //
-  // A transport failure keeps its id here too, which is harmless: the catch
-  // handler puts the card back at the queue head, so the queue itself covers it
-  // for as long as it is queued and the learner can re-swipe it.
+  // Keeping a failed swipe ID is safe because the card returns to the queue for retry.
   const swipedThisSessionRef = useRef<Set<string>>(new Set());
-  // The exhaustion verdict returned by the last resolved merge: the due pool
-  // added nothing, so every subsequent tail swipe would otherwise fire a
-  // redundant network-only query that returns nothing new. The effect
-  // short-circuits while this is set.
-  //
-  // Cleared after a swipe mutation succeeds, on cardgroup change, and at the JST
-  // learn-day rollover (which can make additional reviews eligible). The reset
-  // is not about the just-swiped card — that one can never come back today — but
-  // about the verdict's age: it is a point-in-time snapshot. The review window
-  // requires a due time before the end of the JST learn day and a last review
-  // before both the start of that day and the start of the current UTC date.
-  // A card reviewed at or after 09:00 JST yesterday with a one-day interval
-  // becomes eligible at 09:00 JST today. The new-card window grows whenever
-  // cards are added, so the pool can refill while the session runs.
+  // An empty pool would trigger redundant requests on every remaining swipe.
+  // Exhaustion is temporary because new cards and newly eligible reviews can refill the pool.
+  // Reviews must be due before the JST day ends and last reviewed before both JST and UTC midnight.
   const exhaustedRef = useRef(false);
-  // Tracks the cardgroup the exhaustion verdict belongs to. When the active
-  // cardgroup changes, the prefetch effect below clears `exhaustedRef` before
-  // its threshold checks, because a different deck has its own due pool and a
-  // previous "nothing due" verdict must not carry over.
   const exhaustedForCardgroupRef = useRef(cardgroupId);
-  // Tracks the JST learn day both session guards belong to. The server rolls the
-  // learn day over at JST midnight and can re-serve cards swiped on the previous
-  // day, so a session that outlives the boundary must drop the swiped-id set (or
-  // every re-served card is filtered out) and the exhaustion verdict (or the
-  // refilled queue is never fetched). The key is re-read at the start of every
-  // swipe and on each run of the prefetch effect below.
+  // The server can serve swiped cards again after midnight JST.
   const learnDayRef = useRef(learnDayKey());
 
-  // Drops both session guards when the JST learn day has advanced since they
-  // were last keyed. This runs at the top of `onSwipe` as well as inside the
-  // prefetch effect: an effect-only check would fire for the first time on the
-  // commit caused by the boundary-crossing swipe, which has already recorded its
-  // own id, and would therefore erase exactly the guard that stops the racing
-  // prefetch from re-appending that card. Resetting before the id is recorded
-  // re-registers it into the fresh set, while ids swiped on the previous learn
-  // day are still dropped.
+  // Resetting only in the effect would erase the first swipe ID after midnight, letting a racing prefetch restore that card.
   const syncLearnDay = useCallback(() => {
     const today = learnDayKey();
     if (learnDayRef.current === today) return;
@@ -189,11 +123,8 @@ export function useLearnQueue({
       .then((result) => {
         if (!isMountedRef.current) return;
         const incoming = result.data?.learnNextDueCards ?? [];
-        // The merge runs inside the updater so it always sees the freshest
-        // queue: `onSwipe`'s optimistic delete can land between this request
-        // being issued and its response arriving. Writing `exhaustedRef` here
-        // is idempotent, so Strict Mode's double-invoke of the updater is
-        // harmless. All queue policy lives in `mergePrefetchedCards`.
+        // A swipe can remove a card while the request is pending.
+        // The exhaustion write is idempotent under Strict Mode’s double invocation.
         setSession((current) => {
           const merged = mergePrefetchedCards(
             current.queue,
@@ -206,7 +137,7 @@ export function useLearnQueue({
         });
       })
       .catch((err) => {
-        // err.message is omitted — backend messages may echo user-authored content.
+        // Prefetch failures must not interrupt learning. Backend messages may contain user input.
         console.warn("[learn] prefetch failed", {
           cardgroupId,
           name: err instanceof Error ? err.name : "unknown",
@@ -217,9 +148,6 @@ export function useLearnQueue({
       });
   }, [queue.length, cardgroupId, client, syncLearnDay]);
 
-  // Only an empty server-rendered queue starts complete. When the queue drains,
-  // wait for all saves and confirm with a fresh read, even if a background
-  // prefetch is still pending or previously found nothing.
   useEffect(() => {
     if (queue.length !== 0 || pendingSwipes !== 0 || check !== "idle") return;
     const generation = generationRef.current;
@@ -246,8 +174,6 @@ export function useLearnQueue({
             { dayKey, ids: swipedThisSessionRef.current },
             dayKey,
           );
-          // A late response can still supply cards, but only the latest check
-          // can finish the session.
           return {
             queue: merged.queue,
             check:
@@ -268,11 +194,7 @@ export function useLearnQueue({
       });
   }, [queue.length, pendingSwipes, check, cardgroupId, client, syncLearnDay]);
 
-  /**
-   * Applies the optimistic queue advance and fires the swipe mutation. Split from
-   * `onSwipe` so a failed swipe can be re-submitted with the rating the user
-   * originally chose instead of deriving a fresh rating from another gesture.
-   */
+  // Retries need the original rating without another gesture.
   const applySwipe = useCallback(
     async (card: LearnCard, rating: Rating) => {
       setPendingSwipes((count) => count + 1);
@@ -280,14 +202,7 @@ export function useLearnQueue({
       setCompletionCheckError(null);
       setLocalError(null);
       setFailedSwipe(null);
-      // Record the card as swiped BEFORE the optimistic removal so the prefetch
-      // effect (which the removal can re-fire) filters it out of any racing
-      // LearnNextDueCards batch. Recording at swipe time rather than on success
-      // also closes the gap between the mutation settling and its continuation
-      // running. The id stays in the set until the JST learn day rolls over —
-      // see the ref's declaration above. The rollover check runs FIRST so a
-      // swipe that crosses JST midnight records its id into the freshly-cleared
-      // set, instead of having it erased by the effect this very swipe re-fires.
+      // Optimistic removal can trigger a prefetch before the mutation continuation runs.
       syncLearnDay();
       const learnDay = learnDayRef.current;
       swipedThisSessionRef.current.add(card.id);
@@ -298,12 +213,9 @@ export function useLearnQueue({
 
       const result = await handleSwipe({
         variables: { input: { cardId: card.id, cardgroupId, rating } },
-        // optimisticResponse intentionally omitted — handleSwipe can return InputValidationError
-        // and Apollo v3 does not reliably roll back optimistic writes on typed GraphQL errors.
-        // See .claude/rules/pagination.md. The optimistic queue advance above (via setSession)
-        // is React state and is unaffected.
+        // Apollo v3 can fail to roll back optimistic writes on typed errors such as InputValidationError.
       }).catch((err) => {
-        // err.message is omitted — backend messages may echo user-authored content.
+        // Backend messages may contain user input.
         console.error("[LearnClient] handleSwipe rejected", {
           cardId: card.id,
           cardgroupId,
@@ -319,30 +231,20 @@ export function useLearnQueue({
         return null;
       });
 
-      // The rejection handler has already restored the card before this decrement.
       if (isMountedRef.current) {
         setPendingSwipes((count) => count - 1);
       }
       if (!result) return;
 
-      // HandleSwipeSuccess needs no payload handling: the optimistic delete
-      // already advanced the queue, and the success variant carries only the
-      // echoed card id. Only the non-success branches need handling.
       const payload = result.data?.handleSwipe;
       if (payload?.__typename === "HandleSwipeSuccess") {
-        // Re-open prefetching in case the pool was previously marked exhausted.
-        // That verdict may predate cards that have since become eligible
-        // (credit-bound rollover or newly added cards); the just-swiped card
-        // itself never returns today.
+        // Other cards may have become eligible since the last prefetch.
         exhaustedRef.current = false;
         return;
       }
 
       if (payload?.__typename === "InputValidationError") {
-        // Server rejected the swipe (stale card, cardgroup mismatch, invalid rating).
-        // The optimistic queue advanced so learning continues, but we surface to
-        // operator telemetry — repeated firing indicates a stale prefetch.
-        // payload.message is omitted — it may echo user-authored card content.
+        // Repeated rejections indicate a stale prefetch. Messages may contain user-authored card content.
         console.warn("[LearnClient] handleSwipe InputValidationError", {
           cardId: card.id,
           cardgroupId,
@@ -351,9 +253,7 @@ export function useLearnQueue({
         return;
       }
 
-      // Unknown variant or null/undefined payload — optimistic queue is now source of truth.
-      // Cast through unknown because TypeScript narrows this branch to `never` once all
-      // discriminated union members are handled above.
+      // TypeScript narrows the payload to never after all known variants are handled.
       const unknownPayload = payload as unknown as { __typename?: string } | null | undefined;
       console.warn("[LearnClient] handleSwipe unexpected payload", {
         typename: unknownPayload?.__typename ?? null,

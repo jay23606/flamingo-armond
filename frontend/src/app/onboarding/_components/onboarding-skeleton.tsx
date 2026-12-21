@@ -1,9 +1,5 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for `/onboarding`. Mirrors the centered hero and profile
- * form while retaining the bare-shell route's main landmark.
- */
 export function OnboardingSkeleton() {
   return (
     <main aria-busy="true" aria-label="Loading onboarding" data-testid="onboarding-skeleton">

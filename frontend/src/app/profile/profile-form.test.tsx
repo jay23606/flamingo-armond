@@ -9,7 +9,6 @@ import { UpdateProfileDocument } from "@/generated/graphql";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { ProfileForm } from "./profile-form";
 
-// Stub next/navigation so ProfileForm can render outside Next.js.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
@@ -141,11 +140,11 @@ describe("<ProfileForm>", () => {
       </MockedProvider>,
     );
 
-    // Use a 51-grapheme string (simple ASCII for stability in CI)
+    // ASCII keeps the grapheme count stable in CI.
     const longName = "a".repeat(51);
     const displayNameInput = screen.getByLabelText(/display name/i);
     await user.click(displayNameInput);
-    // paste avoids per-keystroke debounce flakiness
+    // Pasting avoids per-keystroke debounce flakiness.
     await user.paste(longName);
     await user.tab();
 
@@ -178,7 +177,6 @@ describe("<ProfileForm>", () => {
     const user = userEvent.setup();
     const mutationCalled = vi.fn();
 
-    // bio="" in mutation variables means explicit clear
     const mocks = [makeMutationMock({ input: { displayName: "Alice", bio: "" } }, mutationCalled)];
 
     renderWithIntl(
@@ -187,11 +185,9 @@ describe("<ProfileForm>", () => {
       </MockedProvider>,
     );
 
-    // "Clear bio" button appears because bio is "hi" (non-empty)
     const clearBtn = screen.getByRole("button", { name: /clear bio/i });
     await user.click(clearBtn);
 
-    // After clearing, the Clear bio button should disappear
     expect(screen.queryByRole("button", { name: /clear bio/i })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /save/i }));
@@ -259,8 +255,6 @@ describe("<ProfileForm>", () => {
   it("backend UNAUTHENTICATED error is shown with sign-in prompt", async () => {
     const user = userEvent.setup();
 
-    // UNAUTHENTICATED rejects the mutation promise; useUpdateProfile classifies
-    // the error with classifyMutationAuthError for the session-expired banner.
     const mocks = [
       {
         request: {

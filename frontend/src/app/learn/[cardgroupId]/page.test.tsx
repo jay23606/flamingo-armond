@@ -38,8 +38,7 @@ import { gqlFetch } from "@/lib/apollo/server";
 import { LearnSkeleton } from "./_components/learn-skeleton";
 import LearnPage from "./page";
 
-// RTL cannot render async RSCs inside <Suspense>, so we walk the JSX tree
-// directly to introspect the page structure without triggering data fetches.
+// React Testing Library cannot render async Server Components inside Suspense.
 type ReactElementLike = {
   type: unknown;
   props: Record<string, unknown>;
@@ -67,8 +66,6 @@ function findElement(
   return null;
 }
 
-// Extracts the <Suspense> child and fallback from the page JSX tree.
-// Throws if no boundary is found — that would indicate a streaming regression.
 function getSuspenseChild(jsx: unknown): {
   childType: (props: { cardgroupId: string }) => Promise<React.ReactNode>;
   childProps: { cardgroupId: string };
@@ -83,10 +80,6 @@ function getSuspenseChild(jsx: unknown): {
     fallback: suspense.props.fallback,
   };
 }
-
-// ---------------------------------------------------------------------------
-// LearnContent — non-UNAUTHENTICATED gqlFetch error rethrow with PII redaction
-// ---------------------------------------------------------------------------
 
 describe("LearnPage — LearnContent gqlFetch error branches", () => {
   beforeEach(() => {
@@ -103,12 +96,11 @@ describe("LearnPage — LearnContent gqlFetch error branches", () => {
 
       await expect(childType(childProps)).rejects.toThrow("Network unreachable");
 
-      // PII-redacted payload: only `name` is logged, never `message`.
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         "[learn] gqlFetch failed:",
         expect.objectContaining({ name: expect.any(String) }),
       );
-      // Assert that `message` (which may carry user-supplied content) is absent.
+      // Error messages may contain user input.
       expect(consoleErrorSpy).not.toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ message: expect.anything() }),
@@ -153,8 +145,6 @@ describe("LearnPage", () => {
   });
 
   it("wraps the data-dependent subtree in <Suspense> with a <LearnSkeleton /> fallback", async () => {
-    // gqlFetch must not be called by the outer page — it runs only inside the
-    // Suspense child, which the test does not invoke here.
     vi.mocked(gqlFetch).mockReset();
 
     const jsx = await LearnPage({ params: Promise.resolve({ cardgroupId: "cg-1" }) });
@@ -177,9 +167,6 @@ describe("LearnPage", () => {
   });
 
   it("redirects to /cardgroups when LearnNextDueCards returns BAD_USER_INPUT (missing cardgroup)", async () => {
-    // The usecase authorizes the cardgroup inside the cards query, so a missing
-    // cardgroup surfaces as BAD_USER_INPUT — the surviving form of the old
-    // CardgroupQuery existence guard.
     vi.mocked(gqlFetch).mockRejectedValue(
       new Error(
         `GraphQL errors: ${JSON.stringify([
@@ -216,7 +203,6 @@ describe("LearnPage", () => {
     const inner = await childType(childProps);
     render(inner as React.ReactElement);
 
-    // Format: cardgroupId:initialCards.length:displayMode
     expect(screen.getByTestId("learn-client")).toHaveTextContent("cg-1:1:FLIP_TO_REVEAL");
   });
 
