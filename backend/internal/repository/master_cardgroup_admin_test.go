@@ -1,18 +1,5 @@
 package repository_test
 
-// Integration tests for the admin master-catalog write and list operations:
-//   - CountAnyStatus (includes draft + published; applies the search filter)
-//   - CountCards (correlated count over master_cards)
-//   - FindPageAnyStatus (no status filter, otherwise identical to FindPublishedPage)
-//   - FindByIDForUpdateTx (locks a deck of any status)
-//   - SaveLifecycleTx (persists lifecycle fields and refetches updated_at)
-//   - CountCardsTx (counts cards on the caller's transaction)
-//
-// All tests run against the shared testcontainers Postgres provisioned by
-// TestMain in user_test.go. Shared helpers (newMasterCardgroupMinimal,
-// insertPublishedMCG, insertDraftMCG, insertMasterCards, filterCatalogByIDs,
-// catalogIDs) are defined in master_cardgroup_test.go / master_catalog_test.go.
-
 import (
 	"context"
 	"testing"
@@ -26,10 +13,6 @@ import (
 	"backend/internal/repository"
 )
 
-// ---------------------------------------------------------------------------
-// CountAnyStatus — includes both draft and published rows
-// ---------------------------------------------------------------------------
-
 func TestMasterCardgroupRepository_FindPageAnyStatus_TotalIncludesDraftAndPublished(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -39,7 +22,6 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_TotalIncludesDraftAndPublis
 	insertPublishedMCG(t, ctx, "AdminCount Pub "+base, 1)
 	insertDraftMCG(t, ctx, "AdminCount Draft "+base)
 
-	// Search on the base UUID suffix so both names match (ILIKE %base%).
 	search := base
 	_, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
 	require.NoError(t, err)
@@ -66,10 +48,6 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_TotalSearchFilter(t *testin
 	require.Equal(t, int64(1), total, "search filters the total by name ILIKE")
 }
 
-// ---------------------------------------------------------------------------
-// CountCards — correlated count over master_cards
-// ---------------------------------------------------------------------------
-
 func TestMasterCardgroupRepository_CountCards_ZeroWhenEmpty(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -90,7 +68,6 @@ func TestMasterCardgroupRepository_CountCards_CountsOwnedCards(t *testing.T) {
 	m := insertDraftMCG(t, ctx, "CountCards Owned "+uuid.NewString())
 	insertMasterCards(t, ctx, m.ID, 5)
 
-	// Another deck with 2 cards to confirm the count is scoped to m.ID.
 	other := insertDraftMCG(t, ctx, "CountCards Other "+uuid.NewString())
 	insertMasterCards(t, ctx, other.ID, 2)
 
@@ -99,10 +76,6 @@ func TestMasterCardgroupRepository_CountCards_CountsOwnedCards(t *testing.T) {
 	require.Equal(t, int64(5), total,
 		"CountCards must return the card count scoped to the given cardgroup")
 }
-
-// ---------------------------------------------------------------------------
-// FindPageAnyStatus — draft rows visible, pagination mirrors FindPublishedPage
-// ---------------------------------------------------------------------------
 
 func TestMasterCardgroupRepository_FindPageAnyStatus_DraftVisible(t *testing.T) {
 	t.Parallel()
@@ -114,7 +87,6 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_DraftVisible(t *testing.T) 
 	draft := insertDraftMCG(t, ctx, "AdminPage Draft "+base)
 	ourIDs := []string{pub.ID, draft.ID}
 
-	// Search on the base UUID suffix so both names match (ILIKE %base%).
 	search := base
 	page, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
 	require.NoError(t, err)
@@ -131,11 +103,9 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_OrderBySortOrder(t *testing
 	repo := repository.NewMasterCardgroupRepository(testDB.GORM)
 
 	base := uuid.NewString()
-	// Use distinct sort_order values so the ordering is total and deterministic.
 	m1 := insertPublishedMCG(t, ctx, "AdminOrder1 "+base, 10)
 	m2 := insertDraftMCG(t, ctx, "AdminOrder2 "+base)
 	m2SortOrder := 20
-	// Update sort_order for the draft row via Update to keep the fixture simple.
 	_, err := repo.Update(context.Background(), m2.ID, repository.MasterCardgroupUpdate{
 		SortOrder: &m2SortOrder,
 	})
@@ -162,7 +132,6 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_CardCountAggregation(t *tes
 	insertMasterCards(t, ctx, withCards.ID, 4)
 	empty := insertDraftMCG(t, ctx, "AdminCards Empty "+base)
 
-	// Search on the base UUID suffix so both names match (ILIKE %base%).
 	search := base
 	page, err := repo.FindPageAnyStatus(ctx, nil, repository.PageCap, &search)
 	require.NoError(t, err)
@@ -186,7 +155,6 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_ForwardPagination(t *testin
 	base := uuid.NewString()
 	m1 := insertPublishedMCG(t, ctx, "AdminPag1 "+base, 1)
 	m2 := insertDraftMCG(t, ctx, "AdminPag2 "+base)
-	// Set m2 sort_order to 2 so the ordering is deterministic.
 	sortOrder2 := 2
 	_, err := repo.Update(ctx, m2.ID, repository.MasterCardgroupUpdate{SortOrder: &sortOrder2})
 	require.NoError(t, err)
@@ -195,7 +163,6 @@ func TestMasterCardgroupRepository_FindPageAnyStatus_ForwardPagination(t *testin
 
 	search := base
 
-	// Forward page 1: first=2 yields [m1, m2].
 	fwd1, err := repo.FindPageAnyStatus(ctx, nil, 2, &search)
 	require.NoError(t, err)
 	ours1 := filterCatalogByIDs(fwd1, ourIDs)

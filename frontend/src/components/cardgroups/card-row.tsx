@@ -10,22 +10,12 @@ export type CardRowProps = {
   rowRef: RefObject<SwipeableRowHandle | null>;
   selected: boolean;
   disabled: boolean;
-  /**
-   * Card-id-parameterized callbacks so the parent can pass a single stable
-   * handler for every row (rather than a fresh per-row closure). This keeps the
-   * `memo` bailout below intact: an unrelated re-render of the list (e.g. a
-   * search keystroke) does not re-render every gesture-bound row.
-   */
   onSelectToggle: (id: string) => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
 };
 
-// Wrapped in `memo`: the card list accumulates all fetched rows (no
-// virtualization), so without this every row re-renders on each search keystroke
-// or selection toggle, remounting a `useSpring`/`useDrag` gesture controller per
-// row. All props are referentially stable (Apollo cache node, per-id ref, stable
-// handlers), so the bailout holds and only genuinely-changed rows re-render.
+// The list accumulates fetched rows without virtualization, so avoid re-rendering every gesture controller on search or selection changes.
 export const CardRow = memo(function CardRow({
   card,
   rowRef,
@@ -54,19 +44,7 @@ export const CardRow = memo(function CardRow({
             data-testid={`card-select-${card.id}`}
           />
         </span>
-        {/*
-         * On mobile the Delete button is hidden (pointer-events-none), leaving a dead
-         * non-interactive gap on the right. The after:inset-0 pseudo stretches this edit
-         * target across the whole row so any tap (including that gap) opens the editor.
-         * The checkbox sibling keeps relative z-10 AND pointer events because it stays an
-         * active control on mobile. The Delete sibling is z-10 too (so its desktop
-         * hover-reveal paints above the overlay) but pointer-events-none on mobile, so its
-         * box does NOT swallow the tap — the tap falls through to the edit overlay instead
-         * of being stopped by the wrapper's stopPropagation. Without this the right-hand
-         * region (the Delete wrapper's box) was the one spot a row tap did NOT open the
-         * editor on mobile. sm:pointer-events-auto + sm:after:content-none restore the
-         * desktop behaviour: only the text column edits, Delete reveals + clicks on hover.
-         */}
+        {/* The hidden Delete button leaves a mobile tap gap, and its wrapper can swallow taps via stopPropagation. */}
         {/* biome-ignore lint/a11y/useSemanticElements: a native <button> here would nest the action <button> for delete (invalid HTML); role="button" preserves screen-reader semantics without the markup conflict. */}
         <div
           role="button"

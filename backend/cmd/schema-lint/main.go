@@ -1,24 +1,3 @@
-// Package main is the schema-lint CLI that enforces the outcome-union pattern
-// for new error-returning GraphQL mutations.
-//
-// Usage (run from backend/):
-//
-//	go run ./cmd/schema-lint [flags]
-//
-// Flags:
-//
-//	-mode={error,warn}        Exit non-zero on violations (default: error).
-//	-schema=path              Path, glob, or comma-list for schema files (default: ../schema/*.graphql).
-//	-resolver=path            Path, glob, or comma-list for resolver files (default: graph/resolver/*.resolvers.go).
-//	-resolver-struct=path     Path to resolver.go struct file (default: graph/resolver/resolver.go).
-//	-usecase=dir              Path to usecase directory (default: internal/usecase).
-//	-allowlist=path           Path to allowlist.txt (default: cmd/schema-lint/allowlist.txt).
-//
-// Exit codes:
-//
-//	0   No violations and no drifts (or -mode=warn).
-//	1   At least one violation or drift in -mode=error.
-//	2   Walker or configuration error.
 package main
 
 import (
@@ -31,17 +10,7 @@ import (
 	"strings"
 )
 
-// interfaceToImpl maps each Resolver field whose type is a usecase
-// interface to the concrete impl type's lowercase identifier (the
-// receiver type used by methods on that impl). For example:
-//
-//	"AdminUserUsecase": "adminUserUsecase"
-//
-// The value must be the receiver-type identifier exactly as it appears
-// in the usecase impl files. Maintenance: add an entry for each new
-// interface-typed field added to Resolver.
-//
-// See backend/cmd/schema-lint/README.md § "Maintenance" for guidance.
+// Each interface-typed usecase field on Resolver needs a mapping to its exact receiver type.
 var interfaceToImpl = map[string]string{
 	"AdminUserUsecase":           "adminUserUsecase",
 	"AdminRoleUsecase":           "adminRoleUsecase",
@@ -55,11 +24,6 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// run is the testable entry point. It accepts the CLI args slice and explicit
-// stdout/stderr writers so integration tests can invoke it without exec'ing
-// the binary.
-//
-// Returns the desired exit code (0, 1, or 2).
 func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("schema-lint", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -81,7 +45,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	// --- Walk schema ---
 	schemaPaths, err := expandPathList(*schemaPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "schema-lint: schema path expansion failed: %v\n", err)
@@ -93,7 +56,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	// --- Walk resolver ---
 	resolverPaths, err := expandPathList(*resolverPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "schema-lint: resolver path expansion failed: %v\n", err)
@@ -105,21 +67,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	// --- Walk usecase ---
 	usecaseMethods, err := UsecaseWalk(*usecaseDir)
 	if err != nil {
 		fmt.Fprintf(stderr, "schema-lint: usecase walk failed: %v\n", err)
 		return 2
 	}
 
-	// --- Load resolver field map ---
 	fieldMap, err := LoadResolverFieldMap(*resolverStructPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "schema-lint: resolver struct parse failed: %v\n", err)
 		return 2
 	}
 
-	// --- Load allowlist ---
 	allowlist, err := LoadAllowlist(*allowlistPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "schema-lint: allowlist load failed: %v\n", err)
@@ -128,21 +87,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	cfg := ClassifierConfig{InterfaceToImpl: interfaceToImpl}
 
-	// --- Allowlist rot check (informational, does not affect exit code) ---
 	rotten := AllowlistRotEntries(schemaMutations, resolverResult, usecaseMethods, fieldMap, allowlist, cfg)
 	for _, entry := range rotten {
 		fmt.Fprintf(stderr, "allowlist-rot: %s is allowlisted but no longer violates; remove the entry\n", entry)
 	}
 
-	// --- Classify ---
 	violations, drifts := Classify(schemaMutations, resolverResult, usecaseMethods, fieldMap, allowlist, cfg)
 
-	// --- Print drifts ---
 	for _, d := range drifts {
 		fmt.Fprintf(stderr, "drift: %s\n", d.Description)
 	}
 
-	// --- Print violations ---
 	for _, v := range violations {
 		fmt.Fprintf(stderr,
 			"violation: %s returns bare '%s' but '%s' emits typed ucerr.* errors; "+
@@ -156,7 +111,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	// error mode: exit 1 if any violation or drift.
 	if len(violations) > 0 || len(drifts) > 0 {
 		return 1
 	}

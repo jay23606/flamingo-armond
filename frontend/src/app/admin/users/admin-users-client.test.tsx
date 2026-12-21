@@ -93,9 +93,7 @@ const USER_2 = {
   roles: [],
 };
 
-// The backend emits opaque "v1:..." cursors (cursor.Encode(id)), never the raw
-// user id — fixtures mirror the encoder so a cursor-based match cannot pass on a
-// raw id (.claude/rules/pagination.md).
+// Opaque cursors prevent raw user IDs from matching by accident. See .claude/rules/pagination.md.
 function userEdge(user: typeof USER_1) {
   const { version: _version, ...rowUser } = user;
   return {
@@ -188,15 +186,10 @@ describe("<AdminUsersClient> initial loading", () => {
       </MockedProvider>,
     );
 
-    // Synchronous assertion: Apollo starts with networkStatus === loading (1) and
-    // no data, so initialLoading is true and the skeleton must be in the DOM
-    // before any microtask resolves the mock response.
     expect(screen.getByTestId("admin-users-skeleton")).toBeInTheDocument();
 
-    // Wait for the mock to resolve and the list to appear.
     expect(await screen.findByTestId("admin-users-list")).toBeInTheDocument();
 
-    // Once data has arrived the skeleton must be gone.
     expect(screen.queryByTestId("admin-users-skeleton")).not.toBeInTheDocument();
   });
 });
@@ -265,8 +258,7 @@ describe("<AdminUsersClient> edit-sheet lazy query", () => {
     );
 
     expect(await screen.findByDisplayValue("Alice")).toBeInTheDocument();
-    // findByRole (not getByRole): the roles query may settle a tick after the
-    // user query, so await the checkbox rather than asserting synchronously.
+    // The roles query may resolve after the user query.
     expect(await screen.findByRole("checkbox", { name: /moderator/i })).toBeInTheDocument();
   });
 
@@ -332,17 +324,14 @@ describe("<AdminUsersClient> edit-sheet lazy query", () => {
     });
 
     const reloadedUser = { ...USER_1, version: 50, displayName: "Reloaded Alice" };
-    // Keep the list empty so the shared User:u-1 cache entity is written only by
-    // the detail query — otherwise list cache broadcasts race the typed input.
+    // List cache broadcasts can race with typed input.
     const mocks = [
-      makeUsersMock([]), // initial list query (empty)
-      makeUsersMock([]), // refetch fired by reloadEditedUser
+      makeUsersMock([]),
+      makeUsersMock([]),
       makeRolesMock(),
-      makeAdminUserMock("u-1"), // mount lazy load (v41 "Alice")
+      makeAdminUserMock("u-1"),
       {
-        // Save with no edits — profileDirty is false, so the mutation omits the
-        // profile fields. This keeps the form untouched and avoids racing the
-        // typed input against cache re-broadcasts during the test.
+        // Saving without edits avoids a race between typing and cache broadcasts.
         request: {
           query: AdminEditUserDocument,
           variables: {
@@ -360,7 +349,7 @@ describe("<AdminUsersClient> edit-sheet lazy query", () => {
           },
         },
       },
-      makeAdminUserMock("u-1", { result: { data: { adminUser: reloadedUser } } }), // reload
+      makeAdminUserMock("u-1", { result: { data: { adminUser: reloadedUser } } }),
     ];
 
     renderWithIntl(
@@ -373,9 +362,6 @@ describe("<AdminUsersClient> edit-sheet lazy query", () => {
 
     await user.click(screen.getByRole("button", { name: /save changes/i }));
 
-    // reloadEditedUser must re-issue the detail query (proving the reload wiring
-    // fires); the latest server value swaps into the form and the conflict
-    // banner survives the swap.
     await waitFor(() => {
       expect(screen.getByDisplayValue("Reloaded Alice")).toBeInTheDocument();
     });
@@ -391,11 +377,8 @@ describe("<AdminUsersClient> edit-sheet lazy query", () => {
       operationNames: ["AdminUsers", "AdminRoles", "AdminUser"],
     });
 
-    // Initially open edit for u-1
     mockSearchParamsValue = "edit=u-1";
 
-    // Provide a fast resolution for u-1 (the stale one) and a different shape
-    // for u-2, so we can prove the sheet shows u-2's data, not u-1's, after switching.
     const u1Mock = makeAdminUserMock("u-1", {
       result: { data: { adminUser: { ...USER_1, id: "u-1", displayName: "Stale Alice" } } },
     });
@@ -411,7 +394,6 @@ describe("<AdminUsersClient> edit-sheet lazy query", () => {
 
     await screen.findByDisplayValue("Stale Alice");
 
-    // Simulate a navigation/search-param change to edit=u-2 (user clicks Edit on Bob)
     mockSearchParamsValue = "edit=u-2";
     rerender(
       <MockedProvider mocks={[makeUsersMock([USER_1, USER_2]), makeRolesMock(), u1Mock, u2Mock]}>
@@ -419,18 +401,15 @@ describe("<AdminUsersClient> edit-sheet lazy query", () => {
       </MockedProvider>,
     );
 
-    // The sheet must show u-2's data once the new query settles, never u-1's stale data
     await waitFor(() => {
       expect(screen.getByDisplayValue("Fresh Bob")).toBeInTheDocument();
     });
     expect(screen.queryByDisplayValue("Stale Alice")).not.toBeInTheDocument();
-    // Silence the unused-binding warning from setup helpers
     void user;
   });
 });
 
 describe("<AdminUsersClient> fetchMore catch", () => {
-  // PII redaction contract.
   it("logs structured payload without err.message when fetchMore fails", async () => {
     const cache = new InMemoryCache();
     const page1Conn = makeConnection([USER_1, USER_2], true, 3);
@@ -448,7 +427,6 @@ describe("<AdminUsersClient> fetchMore catch", () => {
 
     const fetchMoreVars = {
       first: LIST_PAGE_SIZE,
-      // The client echoes the opaque endCursor (encoded) back as `after`.
       after: `v1:${btoa(USER_2.id)}`,
       withTotalCount: false,
       search: null,
@@ -461,7 +439,6 @@ describe("<AdminUsersClient> fetchMore catch", () => {
       },
     };
 
-    // Forwarding spy: do NOT call mockImplementation here.
     const consoleWarnSpy = vi.spyOn(console, "warn");
 
     renderWithIntl(
@@ -472,7 +449,6 @@ describe("<AdminUsersClient> fetchMore catch", () => {
 
     expect(await screen.findByText("Alice")).toBeInTheDocument();
 
-    // Trigger fetchMore — it will fail and emit the structured warn.
     fireIntersect();
 
     await waitFor(() => {
@@ -526,10 +502,8 @@ describe("<AdminUsersClient> delete", () => {
         request: { query: AdminDeleteUserDocument, variables: { id: "u-1" } },
         result: { data: { adminDeleteUser: true } },
       },
-      // Evicting User:u-1 makes the still-open sheet's network-only lazy query
-      // re-observe and re-fetch (a test artifact — in production sheet.close()
-      // drops ?edit so editUserId becomes null and the query unmounts). The user
-      // is gone, so this absorbing response returns null.
+      // Eviction triggers a refetch because the test keeps the sheet open.
+      // In production, closing the sheet removes ?edit and unmounts the query.
       {
         request: { query: AdminUserDocument, variables: { id: "u-1" } },
         result: { data: { adminUser: null } },
@@ -542,7 +516,6 @@ describe("<AdminUsersClient> delete", () => {
       </MockedProvider>,
     );
 
-    // The sheet opens for u-1, exposing its danger-zone delete trigger.
     await screen.findByTestId("admin-delete-user-trigger");
     expect(screen.getByTestId("admin-user-row-u-1")).toBeInTheDocument();
     expect(screen.getByTestId("admin-user-row-u-2")).toBeInTheDocument();
@@ -550,16 +523,12 @@ describe("<AdminUsersClient> delete", () => {
     await user.click(screen.getByTestId("admin-delete-user-trigger"));
     await user.click(screen.getByTestId("admin-delete-user-confirm"));
 
-    // cache.modify removes the u-1 edge from the live connection; the list
-    // re-renders without that row while u-2 stays.
     await waitFor(() => {
       expect(screen.queryByTestId("admin-user-row-u-1")).not.toBeInTheDocument();
     });
     expect(screen.getByTestId("admin-user-row-u-2")).toBeInTheDocument();
     expect(toastSuccessMock).toHaveBeenCalledWith("User deleted.");
 
-    // The cached connection reflects the removal and the decremented totalCount,
-    // and the normalized User entity was evicted.
     const after = cache.readQuery<{ users: typeof conn }>({
       query: AdminUsersDocument,
       variables: initialVars,
@@ -569,10 +538,6 @@ describe("<AdminUsersClient> delete", () => {
     expect(cache.extract()["User:u-1"]).toBeUndefined();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Mobile search takeover — flamingo:open-search opens the bar.
-// ---------------------------------------------------------------------------
 
 describe("<AdminUsersClient> mobile search takeover", () => {
   it("opens the takeover on flamingo:open-search and renders the input", async () => {

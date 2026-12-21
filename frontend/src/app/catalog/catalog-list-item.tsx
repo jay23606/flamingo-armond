@@ -6,27 +6,11 @@ import { CatalogDeckFieldsFragment } from "@/features/catalog/documents";
 import { type FragmentType, useFragment } from "@/generated/fragment-masking";
 import { catalogDeckPath } from "@/lib/routes";
 
-/**
- * Props for {@link CatalogListItem}. The component is intentionally stateless and
- * navigation-only — the whole row is a single Link and renders no other
- * interactive element; all actions (e.g. Import) belong on the detail page.
- */
 export type CatalogListItemProps = {
-  /** A masked `CatalogDeckFields` ref — unmasked once via `useFragment` below. */
   node: FragmentType<typeof CatalogDeckFieldsFragment>;
 };
 
-/**
- * List row for one published master cardgroup on /catalog. The entire row is a
- * single link to the deck-detail page (`/catalog/[id]`); Import has moved to that
- * detail page, so the row carries no nested interactive element. Information
- * hierarchy: Tier 1 = deck name (lead) + card-count stat (subordinate figure);
- * Tier 2 = the navigability chevron affordance; Tier 3 = the description, revealed
- * on hover / keyboard focus via CSS — a desktop progressive enhancement, never the
- * only path to the info (it also lives on the detail page).
- * The locale-independent `data-testid` (`catalog-row-{id}`) lets e2e — which runs
- * in ja-JP — target the row without depending on translated copy.
- */
+// The ja-JP end-to-end tests need a selector independent of translated text.
 export function CatalogListItem({ node }: CatalogListItemProps) {
   const t = useTranslations("Catalog");
   const deck = useFragment(CatalogDeckFieldsFragment, node);
@@ -39,7 +23,6 @@ export function CatalogListItem({ node }: CatalogListItemProps) {
         aria-label={t("viewDeckAriaLabel", { name: deck.name })}
         className="group block rounded-md border border-border p-4 transition-[box-shadow,transform,background-color] duration-150 ease-out hover:-translate-y-0.5 hover:bg-accent hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:py-3"
       >
-        {/* Tier 1: name (lead) + card-count stat (subordinate figure, right). */}
         <div className="flex items-baseline gap-3">
           <h3 className="min-w-0 flex-1 truncate text-[15px] font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">
             {deck.name}
@@ -54,7 +37,6 @@ export function CatalogListItem({ node }: CatalogListItemProps) {
           </span>
         </div>
 
-        {/* Tier 2: chevron navigability affordance. */}
         <div className="mt-1.5 flex items-center justify-end gap-2">
           <span
             aria-hidden="true"
@@ -64,13 +46,7 @@ export function CatalogListItem({ node }: CatalogListItemProps) {
           </span>
         </div>
 
-        {/* Tier 3: description — collapsed by default, revealed on hover / focus
-            (desktop progressive enhancement) via a grid-rows 0fr→1fr transition.
-            Tailwind's `group-hover:` compiles under `@media (hover: hover)`, so it
-            never fires on touch; `group-focus-within:` keeps the keyboard reveal (a
-            brief, harmless expand on a touch tap before navigation). Always in the
-            DOM for screen readers; the deck's detail page carries the description
-            for mobile-first discovery. */}
+        {/* Keep the description in the DOM for screen readers even when collapsed. */}
         {deck.description?.trim() && (
           <div className="grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-200 ease-out group-hover:grid-rows-[1fr] group-hover:opacity-100 group-focus-within:grid-rows-[1fr] group-focus-within:opacity-100 motion-reduce:transition-none">
             <div className="overflow-hidden">

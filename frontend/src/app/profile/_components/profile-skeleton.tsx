@@ -1,9 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for `/profile`. Mirrors the resolved profile summary and
- * settings form so the streamed fields keep their final positions.
- */
+// Matching the final layout prevents streamed fields from shifting.
 export function ProfileSkeleton() {
   return (
     <main

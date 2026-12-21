@@ -6,14 +6,9 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import jaMessages from "../../../messages/ja.json";
 import { StatsClient } from "./stats-client";
 
-// StatsClient is presentational (data via props, no Apollo hooks), so no
-// MockedProvider is needed — build a typed fixture and render via renderWithIntl.
 type Stats = MyLearningStatsQuery["myLearningStats"];
 
-// A fully-populated stats payload (studied > 0). Numbers are chosen so every
-// asserted value is a unique text node (no accidental getByText collisions):
-//   acquired = learned + mature = 520 + 300 = 820
-//   deck share = (100 + 20) / 500 = 24%  -> aria-valuenow "24"
+// Distinct values prevent getByText collisions.
 const populatedStats: Stats = {
   __typename: "LearningStats",
   ownsAnyDeck: true,
@@ -43,7 +38,6 @@ const populatedStats: Stats = {
       studyStreak: 9,
       reviewCount: 1430,
       knownReviewCount: 1200,
-      // Served normalized to 0..1 by the backend; the panel rescales ×10 → "6.2".
       avgDifficulty: 0.62,
     },
     days30: {
@@ -89,7 +83,6 @@ const zeroMastery: Stats["mastery"] = {
   totalStudied: 0,
 };
 
-// A deck that exists but has had nothing studied yet (rows render at 0%).
 const zeroDeck: Stats["decks"][number] = {
   __typename: "DeckMastery",
   cardgroup: { __typename: "Cardgroup", id: "cg-1", name: "Spanish Vocab" },
@@ -102,13 +95,9 @@ function renderStats(stats: Stats, intl?: { locale: "en" | "ja"; messages: typeo
   return renderWithIntl(<StatsClient stats={stats} />, intl);
 }
 
-// The explicit two-track template of the per-deck / struggling grid. It must only
-// apply while both children render: with the per-deck section gated out, a 4fr
-// track would leave the struggling list beside a dead 3fr gutter.
+// With only the struggling list, the second column would leave an empty gutter.
 const TWO_TRACK_CLASS = "lg:grid-cols-[4fr_3fr]";
 
-// The grid wrapping that pair, anchored on the struggling section (present in
-// both states asserted below) rather than on the class under test.
 function contentGrid() {
   const grid = screen.getByText("Struggling cards").closest("section")?.parentElement;
   if (!grid) throw new Error("content grid not found");
@@ -120,20 +109,16 @@ describe("<StatsClient>", () => {
     it("renders the acquired headline and the three funnel legend counts", () => {
       renderStats(populatedStats);
 
-      // Big number = acquired = learned + mature = 820.
       expect(screen.getByText("820")).toBeInTheDocument();
-      // Funnel legend restates each tier count.
-      expect(screen.getByText("420")).toBeInTheDocument(); // in progress
-      expect(screen.getByText("520")).toBeInTheDocument(); // learned
-      expect(screen.getByText("300")).toBeInTheDocument(); // mature
+      expect(screen.getByText("420")).toBeInTheDocument();
+      expect(screen.getByText("520")).toBeInTheDocument();
+      expect(screen.getByText("300")).toBeInTheDocument();
     });
 
     it("renders all six diagnostic tiles, each value paired under its own label", () => {
       renderStats(populatedStats);
 
-      // Scope each value to the StatTile that carries its label, so a transposed
-      // metric (e.g. retention/success swapped) would fail rather than pass on
-      // mere value-presence. The label span's grandparent is the tile card.
+      // Checking values alone would miss swapped metrics.
       const tile = (label: string) => {
         const card = screen.getByText(label).closest("div")?.parentElement;
         if (!card) throw new Error(`StatTile card not found for "${label}"`);
@@ -145,7 +130,6 @@ describe("<StatsClient>", () => {
       expect(tile("Lapse").getByText("12%")).toBeInTheDocument();
       expect(tile("Streak").getByText("9 days")).toBeInTheDocument();
       expect(tile("Reviews").getByText("1,430")).toBeInTheDocument();
-      // avgDifficulty is served normalized 0..1 and rescaled ×10 for display.
       expect(tile("Avg difficulty").getByText("6.2")).toBeInTheDocument();
     });
 
@@ -227,8 +211,7 @@ describe("<StatsClient>", () => {
         ...populatedStats,
         performanceWindows: {
           ...populatedStats.performanceWindows,
-          // A dormant window carries no gated reviews either — the gated count is
-          // a subset of the total, so it can never exceed it.
+          // Known reviews are a subset of all reviews.
           days365: {
             ...populatedStats.performanceWindows.days365,
             reviewCount: 0,
@@ -238,9 +221,7 @@ describe("<StatsClient>", () => {
       });
 
       expect(screen.getByText("No reviews in the last 365 days.")).toBeInTheDocument();
-      // The (placeholder) rate values are not shown as if they were real data.
       expect(screen.queryByText("78%")).not.toBeInTheDocument();
-      // The diagnostics heading still renders above the empty state.
       expect(screen.getByText("Diagnostics")).toBeInTheDocument();
     });
   });
@@ -266,7 +247,6 @@ describe("<StatsClient>", () => {
         "href",
         "/cardgroups/new",
       );
-      // The empty-deck state is for owners; the truly-new user never sees it.
       expect(screen.queryByText("Your deck has no cards yet")).not.toBeInTheDocument();
     });
 
@@ -281,8 +261,7 @@ describe("<StatsClient>", () => {
   });
 
   describe("empty-deck user (studied === 0 && decks === [] && ownsAnyDeck)", () => {
-    // Owns at least one cardgroup, but every deck is empty (the backend omits
-    // zero-card decks from `decks`), so `decks` is [] yet `ownsAnyDeck` is true.
+    // The backend omits decks with no cards.
     const emptyDeckStats: Stats = {
       ...populatedStats,
       ownsAnyDeck: true,
@@ -299,7 +278,6 @@ describe("<StatsClient>", () => {
         "href",
         "/cardgroups",
       );
-      // Distinguished from the truly-new user: no welcome copy, no catalog CTA.
       expect(screen.queryByText("Your progress starts here")).not.toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "Browse the catalog" })).not.toBeInTheDocument();
     });
@@ -341,15 +319,12 @@ describe("<StatsClient>", () => {
         "aria-valuenow",
         "0",
       );
-      // No lapses are possible with 0 studied cards.
       expect(screen.getByText("Nothing tricky right now")).toBeInTheDocument();
     });
   });
 
   describe("populated but no decks (studied > 0 && decks === [])", () => {
-    // Reachable transiently: the backend derives the mastery totals and the
-    // per-deck totals from separate, non-transactional reads, so a deck deletion
-    // landing between them yields studied > 0 alongside an empty deck list.
+    // A deck can be deleted between the mastery and per-deck reads.
     const noDecksStats: Stats = { ...populatedStats, decks: [] };
 
     it("omits the per-deck section instead of rendering it headed-but-empty", () => {
@@ -381,11 +356,9 @@ describe("<StatsClient>", () => {
     it("shows the struggling empty state while the rest of the page renders normally", () => {
       renderStats(noStrugglingStats);
 
-      // Struggling slot collapses to its calm empty state.
       expect(screen.getByText("Nothing tricky right now")).toBeInTheDocument();
       expect(screen.queryByText("Ephemeral")).not.toBeInTheDocument();
 
-      // The rest of the page is unaffected.
       expect(screen.getByText("820")).toBeInTheDocument();
       expect(screen.getByText("Per-deck acquisition")).toBeInTheDocument();
       expect(screen.getByText("Spanish Vocab")).toBeInTheDocument();
@@ -396,7 +369,6 @@ describe("<StatsClient>", () => {
     it("renders the English copy under the default (en) locale", () => {
       renderStats(populatedStats);
 
-      // ListingPageShell title comes from the Stats.title message.
       expect(screen.getByRole("heading", { name: "Progress" })).toBeInTheDocument();
       expect(screen.getByText("Struggling cards")).toBeInTheDocument();
     });
@@ -404,10 +376,7 @@ describe("<StatsClient>", () => {
     it("renders the Japanese catalog under the ja locale", () => {
       renderStats(populatedStats, { locale: "ja", messages: jaMessages });
 
-      // The ja catalog replaces the English title + headings (asserted by their
-      // absence, without a CJK literal per the language policy). Locale-independent
-      // data (the acquired number, the card front) proves the component still
-      // rendered under the ja provider.
+      // The language policy restricts CJK literals.
       expect(screen.queryByText("Progress")).not.toBeInTheDocument();
       expect(screen.queryByText("Struggling cards")).not.toBeInTheDocument();
       expect(screen.getByText("820")).toBeInTheDocument();

@@ -13,12 +13,6 @@ import {
 import { locales, toLocale } from "@/i18n/config";
 import { setUserLocale } from "@/i18n/locale-actions";
 
-/**
- * Language picker backed by the `NEXT_LOCALE` cookie. Selecting a locale calls
- * the `setUserLocale` Server Action inside a transition; `next-intl` re-resolves
- * the active locale from the cookie on the next render. The control is disabled
- * while the transition is pending so a second choice cannot race the first.
- */
 export function LanguageSwitcher() {
   const t = useTranslations("Language");
   const currentLocale = useLocale();
@@ -28,16 +22,11 @@ export function LanguageSwitcher() {
   function handleValueChange(value: string) {
     const next = toLocale(value);
     if (next === null) {
-      // Unreachable from the UI (every SelectItem value comes from `locales`),
-      // so a null here means a SelectItem drifted out of the canonical list.
-      // Warn rather than silently swallow so the programming error is visible.
       console.warn("[LanguageSwitcher] ignoring unsupported locale value:", value);
       return;
     }
-    // `await` the Server Action so `isPending` stays true across the server
-    // roundtrip (a synchronous fire-and-forget callback resolves immediately and
-    // the disabled guard never engages). The cookie write triggers Next.js to
-    // re-render the route with the new locale, so no explicit refresh is needed.
+    // Await the action so a second selection cannot race the first.
+    // Next.js re-renders the route on cookie writes, so no refresh is needed.
     startTransition(async () => {
       try {
         await setUserLocale(next);

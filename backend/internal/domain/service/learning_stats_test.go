@@ -8,10 +8,6 @@ import (
 	"backend/internal/domain"
 )
 
-// TestAggregateMastery illustrates the partition law checked by
-// TestAggregateMastery_Property_PartitionsStats with MasteryTally inputs for
-// three disjoint tiers across two decks. A third, unstudied deck still appears
-// with zero learned and mature cards.
 func TestAggregateMastery(t *testing.T) {
 	t.Parallel()
 
@@ -51,8 +47,6 @@ func TestAggregateMastery(t *testing.T) {
 			require.Equal(t, tc.wantMastery, mastery)
 			require.Equal(t, tc.wantDecks, decks)
 
-			// The core accumulation invariant: the three tiers are disjoint and
-			// cover every studied card.
 			require.Equal(t, mastery.TotalStudied,
 				mastery.InProgress+mastery.Learned+mastery.Mature,
 				"tiers must sum to TotalStudied")

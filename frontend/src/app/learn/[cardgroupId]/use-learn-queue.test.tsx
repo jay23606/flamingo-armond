@@ -49,7 +49,7 @@ function session(count: number) {
       }),
   );
   client.query.mockImplementation(() => {
-    // Snapshot at dispatch so a delayed prefetch can return already saved cards.
+    // A delayed prefetch can include cards saved after dispatch.
     const learnNextDueCards = page();
     return new Promise((resolve, reject) => {
       reads.push((fail) => {
@@ -188,7 +188,7 @@ it("status is complete only when the server holds no unswiped due card", async (
             }
             invariant();
           }
-          // Finish with successful requests so every trace reaches a verdict.
+          // Every trace needs to reach a verdict.
           for (let i = 0; i < 4 * count + 10 && result.current.status !== "complete"; i++) {
             if (result.current.queue.length) swipe();
             else if (saves.length) await act(async () => saves.pop()?.());

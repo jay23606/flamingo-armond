@@ -135,9 +135,6 @@ func TestRetryAfterRoundTripperStopsAtMaxAttempts(t *testing.T) {
 	}
 }
 
-// recordingRoundTripper reads and stores each request body it receives, then
-// returns the pre-programmed status codes in order (falling back to 200 once
-// the list is exhausted). It lets a test assert what payload each retry sends.
 type recordingRoundTripper struct {
 	header   http.Header
 	statuses []int
@@ -261,8 +258,6 @@ func TestRetryAfterRoundTripperSurfacesResponseForNonRewindableBody(t *testing.T
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	// A body with no GetBody cannot be rewound, so a retry would re-send an
-	// empty payload. The round-tripper must surface the 429 response instead.
 	req.Body = io.NopCloser(strings.NewReader("x"))
 	req.GetBody = nil
 
@@ -305,8 +300,6 @@ func TestRetryAfterRoundTripperGetBodyErrorWraps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	// GetBody failing on rewind is an unrecoverable error; the round-tripper
-	// must wrap and return it rather than retry with a broken body.
 	wantErr := errors.New("rewind boom")
 	req.GetBody = func() (io.ReadCloser, error) {
 		return nil, wantErr

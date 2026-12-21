@@ -21,9 +21,7 @@ export const metadata: Metadata = { title: "Deck" };
 type Props = { params: Promise<{ id: string }> };
 
 export default async function CatalogDeckPage({ params }: Props) {
-  // Auth check runs OUTSIDE the Suspense boundary so an unauthenticated request
-  // redirects to /login before any streaming starts. If the redirect ran from
-  // within the suspended subtree, the skeleton would flash before the navigation.
+  // Authenticating inside Suspense would flash the skeleton before the login redirect.
   await requireAuthenticated("/login");
 
   const { id } = await params;
@@ -35,18 +33,7 @@ export default async function CatalogDeckPage({ params }: Props) {
   );
 }
 
-/**
- * Inner async server component that performs the two parallel GraphQL fetches.
- * Extracted from `CatalogDeckPage` so the route shell can stream while the
- * queries resolve, and exported as a named export so the RSC test can invoke it
- * directly without going through React's Suspense renderer.
- *
- * Failure mapping:
- *  - `masterCardgroup == null` (unknown, DRAFT or card-less id, non-disclosure gate) → notFound().
- *  - `masterCardsConnection` rejects with BAD_USER_INPUT (same non-disclosure
- *    gate, expressed as an error on `masterCardgroupId`) → notFound().
- *  - UNAUTHENTICATED → redirect("/login").
- */
+// The named export lets RSC tests bypass React's Suspense renderer.
 export async function CatalogDeckContent({ id }: { id: string }) {
   let deckData: CatalogMasterDeckQueryType;
   let cardsData: CatalogMasterCardsConnectionQueryType;
@@ -59,11 +46,8 @@ export async function CatalogDeckContent({ id }: { id: string }) {
       }),
     ]);
   } catch (err) {
-    // Structural parse per .claude/rules/frontend-rsc-error-handling.md.
     redirectIfAuthError(err, "/login");
-    // A DRAFT, card-less or unknown deck rejects the cards query as BAD_USER_INPUT
-    // on `masterCardgroupId` (draft existence and emptiness are never revealed) →
-    // render the 404.
+    // Draft and empty decks must be indistinguishable from unknown decks.
     if (isBadUserInputGraphQLError(err)) notFound();
     console.error("[catalog/:id] gqlFetch failed:", {
       name: err instanceof Error ? err.name : "unknown",
@@ -75,12 +59,7 @@ export async function CatalogDeckContent({ id }: { id: string }) {
   if (deck == null) notFound();
 
   const connection = cardsData.masterCardsConnection;
-  // Guard the partial-response null bubble: the schema declares
-  // `masterCardsConnection: MasterCardConnection!`, but a partial response
-  // (GraphQL over HTTP §5.2) delivers it as null while codegen types it
-  // non-null. `gqlFetch` returns that data with only a console.warn. Throw here
-  // with a field-level signal before passing the required connection to the
-  // client cache seed. Mirrors `app/cardgroups/page.tsx` and `app/catalog/page.tsx`.
+  // Partial responses can contain null despite the generated non-null type (GraphQL over HTTP §5.2).
   if (connection == null) {
     console.error("[catalog/:id] masterCardsConnection is null — partial response from backend");
     throw new Error("masterCardsConnection missing from catalog deck data");

@@ -7,14 +7,6 @@ function isValidationOutcome(outcome: { status: string }): outcome is Validation
   return outcome.status === "validation" && "field" in outcome && "message" in outcome;
 }
 
-/**
- * Owns one sheet/form's field-level `validationError` and routes a mutation
- * outcome union. `run(submit)` clears the error, awaits `submit()`, then:
- * `success` → calls `onSuccess`; `validation` → stores the field error; any
- * other status → leaves the error cleared and returns the (concrete) outcome so
- * the caller can handle its own extra variants (`unexpected` / `rejected` /
- * `auth` / `unauthenticated` / …).
- */
 export function useSheetForm(onSuccess: () => void) {
   const [validationError, setValidationError] = useState<ValidationError | null>(null);
   const clearValidationError = useCallback(() => setValidationError(null), []);

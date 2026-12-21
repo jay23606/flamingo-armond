@@ -1,19 +1,9 @@
 import type { SVGProps } from "react";
 
 type FlamingoMarkProps = SVGProps<SVGSVGElement> & {
-  /**
-   * Render the coral rounded-square plate behind the flamingo. Default `true`
-   * (the app-icon form used by favicons and on-white surfaces). Pass `false` to
-   * float the bare flamingo line art directly on a coloured surface — the coral
-   * detail strokes then blend into a coral background, leaving the white line art.
-   */
   background?: boolean;
 };
 
-// Brand mark: coral rounded-square app icon with the geometric flamingo line art.
-// Shared by the favicon assets and every in-app brand surface so the logo stays
-// in one place. Size via the `className` prop (e.g. `size-7`); callers that wrap
-// it in an already-labeled control pass `aria-hidden` to keep it decorative.
 export function FlamingoMark({ background = true, ...props }: FlamingoMarkProps) {
   return (
     <svg

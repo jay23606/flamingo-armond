@@ -12,57 +12,26 @@ import {
 } from "@/lib/pagination/use-connection-pagination";
 import { useSeedConnectionCache } from "@/lib/pagination/use-seed-connection-cache";
 
-/**
- * Query variables every cards connection shares: the forward cursor and the
- * search filter. Each concrete connection's generated `…QueryVariables` widens
- * this with its owner-id field (`cardgroupId` / `masterCardgroupId`) and `first`.
- */
 type CardsConnectionVariables = OperationVariables & {
-  // `after` is an `ID` scalar in every cards connection — `string | number`.
+  // GraphQL ID input scalars allow both strings and numbers.
   after?: string | number | null;
   search?: string | null;
   withTotalCount?: boolean;
 };
 
-/**
- * Static, per-entity binding for {@link useEntityCardsConnection}: the connection
- * document, the connection field key on the query result, the owner-scoped
- * default-vars factory, and the log scope. A module constant so the hook's
- * `useMemo` / `useCallback` memoization stays stable across renders.
- */
 export interface EntityCardsConnectionConfig<
   TData,
   TVars extends CardsConnectionVariables,
   TConnKey extends keyof TData,
 > {
-  /** The typed connection query document, keyed for the underlying `useQuery`. */
   document: TypedDocumentNode<TData, TVars>;
-  /** The connection field key on `TData`, e.g. `"cardsByCardgroupConnection"`. */
   connectionField: TConnKey;
-  /**
-   * Default connection vars factory, scoped by owner id (search: null, no
-   * cursor). The same factory that seeds the RSC render and mutation cache
-   * writes, so the cache key stays identical across all read sites.
-   */
   defaultVars: (ownerId: string) => TVars;
-  /** Log prefix for the structured `fetchMore failed` warn, e.g. `"[cards-client]"`. */
   logScope: string;
-  /**
-   * How the RSC-fetched first page enters the cache on mount.
-   * - "replace": always overwrite the cached unfiltered list.
-   * - "fill": write only when the cache holds nothing for that list.
-   * Edit screens use "fill" to preserve cached additions and deletions when
-   * back navigation supplies a stale server page.
-   */
+  // Back navigation can supply a stale server page that would overwrite cached additions and deletions.
   seedMode: "replace" | "fill";
 }
 
-/**
- * Identity helper that supplies the contextual type for a config literal so
- * `connectionField` / `defaultVars` are checked against the document's inferred
- * `TData` / `TVars`, while keeping the config a stable module constant. Mirrors
- * `defineEntityCardMutationsConfig`.
- */
 export function defineEntityCardsConnectionConfig<
   TData,
   TVars extends CardsConnectionVariables,
@@ -74,30 +43,13 @@ export function defineEntityCardsConnectionConfig<
 }
 
 export interface UseEntityCardsConnectionInput<TConnection> {
-  /** The owner id the connection is scoped to (cardgroup / master deck). */
   ownerId: string;
   searchQuery: string | null;
-  /** The RSC-fetched first page, or null when the server response carried none. */
   initialConnection: TConnection | null;
-  /**
-   * Localized fallback banner for a fetchMore failure with no backend-mapped
-   * message. The hook is not a component and cannot call `useTranslations`, so
-   * the client passes the localized string in. The namespace tracks the LISTED
-   * entity (cards), not the feature directory — see `.claude/rules/pagination.md`.
-   */
+  // Localize errors in the listed entity's namespace per .claude/rules/pagination.md.
   fetchMoreErrorMessage: string;
 }
 
-/**
- * Generic cards-connection pagination hook shared by the three per-entity
- * screens (cardgroup cards, admin master cards, catalog deck cards). Supplies
- * the connection-specific bits — the document, the `defaultVars`-based
- * variables, and the connection-field accessor + edges concat — from a static
- * `config`; the three pagination-rule invariants (IO in-flight guard, Effect
- * Event observer advance, split debounce-vs-immediate-reset) live in the
- * underlying `useConnectionPagination`. Thin per-entity wrappers bind the config
- * and translate their route id to `ownerId`.
- */
 export function useEntityCardsConnection<
   TData,
   TVars extends CardsConnectionVariables,
@@ -117,9 +69,7 @@ export function useEntityCardsConnection<
   const { document, connectionField, defaultVars, logScope } = config;
   const { ownerId, searchQuery, initialConnection, fetchMoreErrorMessage } = input;
 
-  // When searchQuery is null we use defaultVars verbatim so the cache key
-  // matches the SSR seed exactly. For non-null searches we spread and override
-  // `search`, keeping the owner id / `first` in sync with the default.
+  // Unfiltered variables must match the SSR seed's cache key exactly.
   const variables = useMemo<TVars>(
     () =>
       searchQuery === null
@@ -134,10 +84,6 @@ export function useEntityCardsConnection<
     [defaultVars, ownerId],
   );
 
-  // Concatenate the next page's edges onto the cached connection under the
-  // config's connection field. Memoized on `connectionField` so the reducer
-  // identity stays stable across renders — `useConnectionPagination` feeds it
-  // into a `useCallback` dependency array.
   const mergeConnection = useMemo(
     () => makeMergeConnection<TData>(connectionField),
     [connectionField],

@@ -12,17 +12,11 @@ import (
 	"backend/internal/domain"
 )
 
-// CardgroupCursor carries the cursor entity's id plus its `updated_at`
-// value, the cardgroup connection's fixed ordering column. The usecase
-// hydrates UpdatedAt before calling FindPageByOwner; an unset UpdatedAt is a
-// caller bug.
 type CardgroupCursor struct {
 	ID        string
 	UpdatedAt *time.Time
 }
 
-// gormCardgroup is the row mapping for public.cardgroups. Package-private so
-// callers cannot bypass the domain conversion.
 type gormCardgroup struct {
 	ID        string    `gorm:"column:id;primaryKey;type:uuid"`
 	OwnerID   string    `gorm:"column:owner_id"`
@@ -33,27 +27,14 @@ type gormCardgroup struct {
 
 func (gormCardgroup) TableName() string { return "cardgroups" }
 
-// CardgroupUpdate carries patch fields. nil means "leave untouched".
 type CardgroupUpdate struct {
 	Name *string
 }
 
-// ErrCardgroupOwnerNotFound is returned when an insert names an owner_id with
-// no matching public.users row — in practice, a still-valid JWT whose account
-// has already been deleted (auth.users delete cascades to public.users). It is
-// deliberately standalone rather than joined with ErrNotFound: the cardgroup
-// itself is not missing, the caller is, and callers that branch on ErrNotFound
-// would otherwise misread this as "cardgroup not found".
-//
-// Plain errors.New (not eris) so errors.Is walks identity directly.
+// A JWT can outlive its owner. ErrNotFound would suggest the cardgroup itself is missing.
 var ErrCardgroupOwnerNotFound = errors.New("repository: cardgroup: owner not found")
 
-// classifyCardgroupOwnerFKError maps a Postgres FK violation (code 23503) on
-// cardgroups.owner_id to ErrCardgroupOwnerNotFound. Returns nil for any other
-// error so callers can use it as a pre-filter before falling through to
-// eris.Wrap. Extracted as a free function so the classification can be
-// unit-tested with a fabricated *pgconn.PgError without a live DB race
-// (mirrors role.go's classifyFKError).
+// Isolating the classifier lets tests simulate the foreign key race without a live database.
 func classifyCardgroupOwnerFKError(err error) error {
 	if pgConstraintViolation(err, "23503", "owner_id") {
 		return ErrCardgroupOwnerNotFound
@@ -61,17 +42,9 @@ func classifyCardgroupOwnerFKError(err error) error {
 	return nil
 }
 
-// CardgroupRepository provides persistence operations for the Cardgroup
-// aggregate.
 type CardgroupRepository interface {
 	FindByID(ctx context.Context, id string) (*domain.Cardgroup, error)
 	FindByIDs(ctx context.Context, ids []string) (map[string]*domain.Cardgroup, error)
-	// FindPageByOwner returns a window of cardgroups owned by ownerID ordered
-	// by (updated_at DESC, id DESC). Paging is forward-only: at most `first` rows
-	// strictly after the `after` cursor. An optional case-insensitive substring
-	// search filters by name (ILIKE metacharacters in the search are escaped so
-	// they match literally). CountByOwnerMatching applies the same owner and
-	// search filters to the total.
 	FindPageByOwner(
 		ctx context.Context,
 		ownerID string,
@@ -79,20 +52,9 @@ type CardgroupRepository interface {
 		first int,
 		search *string,
 	) ([]*domain.Cardgroup, error)
-	// CountByOwnerMatching counts the owner's decks matching the name search across all pages.
 	CountByOwnerMatching(ctx context.Context, ownerID string, search *string) (int64, error)
-	// CountByOwnerTx counts every cardgroup owned by ownerID on tx, so a caller
-	// holding AcquireUserCardgroupLockTx reads the count on the locked connection.
 	CountByOwnerTx(ctx context.Context, tx Tx, ownerID string) (int64, error)
-	// CreateTx inserts a new cardgroup row using the supplied transaction
-	// handle so the insert participates in the caller's transaction. The caller
-	// is responsible for pre-filling cg.ID (uuid v7) and CreatedAt. UpdatedAt is
-	// assigned by the database and copied back into cg.
 	CreateTx(ctx context.Context, tx Tx, cg *domain.Cardgroup) error
-	// AcquireUserCardgroupLockTx takes a per-owner transaction-scoped advisory
-	// lock. Every write that adds cardgroups to an owner under the general-user
-	// quota (create, master import, default-starter seed) takes it first, so the
-	// count-then-insert sequences for one owner serialize.
 	AcquireUserCardgroupLockTx(ctx context.Context, tx Tx, userID string) error
 	Update(ctx context.Context, id string, patch CardgroupUpdate) (*domain.Cardgroup, error)
 	Delete(ctx context.Context, id string) error
@@ -100,15 +62,13 @@ type CardgroupRepository interface {
 
 type cardgroupRepo struct{ db *gorm.DB }
 
-// NewCardgroupRepository returns a GORM-backed CardgroupRepository.
 func NewCardgroupRepository(db *gorm.DB) CardgroupRepository { return &cardgroupRepo{db: db} }
 
-// FindByID returns the cardgroup with the given id, or ErrNotFound.
 func (r *cardgroupRepo) FindByID(ctx context.Context, id string) (*domain.Cardgroup, error) {
 	var row gormCardgroup
 	err := r.db.WithContext(ctx).Where("id = ?", id).Take(&row).Error
 	if err != nil {
-		// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.
+		// SQLSTATE 22P02 identifies an invalid ID only if no other client-controlled parameter can cause it.
 		if errors.Is(err, gorm.ErrRecordNotFound) || pgInvalidTextRepresentation(err) {
 			return nil, ErrNotFound
 		}
@@ -117,7 +77,6 @@ func (r *cardgroupRepo) FindByID(ctx context.Context, id string) (*domain.Cardgr
 	return cardgroupToDomain(row), nil
 }
 
-// cardgroupsByOwner keeps page and count filters together so totalCount matches the rows a caller can walk.
 func cardgroupsByOwner(db *gorm.DB, ownerID string, search *string) *gorm.DB {
 	base := db.Model(&gormCardgroup{}).Where("owner_id = ?", ownerID)
 	if pattern, ok := searchLikePattern(search); ok {
@@ -134,11 +93,6 @@ func (r *cardgroupRepo) CountByOwnerMatching(ctx context.Context, ownerID string
 	return page.total()
 }
 
-// FindPageByOwner implements the cursor-paginated cardgroup list scoped to
-// ownerID. Order is (updated_at DESC, id DESC) so cursors stay deterministic
-// even when two rows share an updated_at. The search argument, when
-// non-empty after trimming, filters by `name ILIKE %escaped%` with LIKE
-// metacharacters escaped so user-supplied `%` and `_` match literally.
 func (r *cardgroupRepo) FindPageByOwner(
 	ctx context.Context,
 	ownerID string,
@@ -166,7 +120,6 @@ func (r *cardgroupRepo) FindPageByOwner(
 	return page.window(first)
 }
 
-// CountByOwnerTx counts every cardgroup owned by ownerID on the supplied tx.
 func (r *cardgroupRepo) CountByOwnerTx(ctx context.Context, tx Tx, ownerID string) (int64, error) {
 	var total int64
 	if err := tx.conn().WithContext(ctx).Model(&gormCardgroup{}).Where("owner_id = ?", ownerID).Count(&total).Error; err != nil {
@@ -175,9 +128,6 @@ func (r *cardgroupRepo) CountByOwnerTx(ctx context.Context, tx Tx, ownerID strin
 	return total, nil
 }
 
-// cardgroupCursorSpec describes the cardgroup aggregate's cursor geometry: the
-// fixed (updated_at DESC, id DESC) ordering. The columns are UNALIASED because
-// FindPageByOwner queries the cardgroups table without an alias.
 func cardgroupCursorSpec(c *CardgroupCursor) cursorSpec {
 	return cursorSpec{
 		alias:      "",
@@ -187,8 +137,6 @@ func cardgroupCursorSpec(c *CardgroupCursor) cursorSpec {
 	}
 }
 
-// cardgroupCursorFieldValue returns the cursor's updated_at value. The usecase
-// layer hydrates it before calling FindPageByOwner, so a nil is a caller bug.
 func cardgroupCursorFieldValue(c *CardgroupCursor) (any, error) {
 	if c.UpdatedAt != nil {
 		return *c.UpdatedAt, nil
@@ -196,9 +144,7 @@ func cardgroupCursorFieldValue(c *CardgroupCursor) (any, error) {
 	return nil, eris.New("repository: cardgroup: cursor missing updated_at column")
 }
 
-// FindByIDs returns a map of id → Cardgroup for all found ids. IDs that do not
-// exist are simply absent from the map. Short-circuits on an empty input slice
-// to avoid an unfiltered table scan.
+// An empty ID list could cause an unfiltered table scan.
 func (r *cardgroupRepo) FindByIDs(ctx context.Context, ids []string) (map[string]*domain.Cardgroup, error) {
 	if len(ids) == 0 {
 		return map[string]*domain.Cardgroup{}, nil
@@ -215,11 +161,6 @@ func (r *cardgroupRepo) FindByIDs(ctx context.Context, ids []string) (map[string
 	return out, nil
 }
 
-// CreateTx inserts a new cardgroup row using the supplied transaction handle so
-// the insert participates in the caller's transaction. The caller is
-// responsible for pre-filling cg.ID (uuid v7) and CreatedAt. UpdatedAt is
-// assigned by the database and copied back into cg. An owner_id that no longer
-// resolves to a public.users row returns ErrCardgroupOwnerNotFound.
 func (r *cardgroupRepo) CreateTx(ctx context.Context, tx Tx, cg *domain.Cardgroup) error {
 	row := cardgroupToRow(cg)
 	if err := tx.conn().WithContext(ctx).
@@ -237,11 +178,8 @@ func (r *cardgroupRepo) CreateTx(ctx context.Context, tx Tx, cg *domain.Cardgrou
 	return nil
 }
 
-// AcquireUserCardgroupLockTx takes a per-user advisory lock (released at tx end)
-// so every quota-bound cardgroup write for the same owner (create, master
-// import, default-starter seed) serializes. hashtext returns int4, so
-// pg_advisory_xact_lock(0, hashtext(userID)) keys the lock on the user within a
-// fixed namespace where unrelated callers do not contend.
+// Quota checks and inserts must serialize per owner to prevent concurrent writes from exceeding the quota.
+// The fixed namespace avoids contention with unrelated advisory locks.
 func (r *cardgroupRepo) AcquireUserCardgroupLockTx(ctx context.Context, tx Tx, userID string) error {
 	if err := tx.conn().WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(0, hashtext(?))", userID).Error; err != nil {
 		return eris.Wrap(err, "repository: cardgroup: acquire user cardgroup lock")
@@ -249,16 +187,12 @@ func (r *cardgroupRepo) AcquireUserCardgroupLockTx(ctx context.Context, tx Tx, u
 	return nil
 }
 
-// Update applies a partial patch to the cardgroup identified by id. If the
-// patch is empty (all fields nil) the current row is returned without touching
-// the database. Returns ErrNotFound when no row matches.
 func (r *cardgroupRepo) Update(ctx context.Context, id string, patch CardgroupUpdate) (*domain.Cardgroup, error) {
 	updates := map[string]any{}
 	if patch.Name != nil {
 		updates["name"] = *patch.Name
 	}
 	if len(updates) == 0 {
-		// No-op patch: return current value rather than touching DB.
 		return r.FindByID(ctx, id)
 	}
 
@@ -269,13 +203,11 @@ func (r *cardgroupRepo) Update(ctx context.Context, id string, patch CardgroupUp
 		}
 		return nil, eris.Wrap(res.Error, "repository: cardgroup: update")
 	}
-	// Re-fetch so callers see the trigger-refreshed updated_at.
+	// The database trigger refreshes updated_at.
 	return refetchAfterUpdate(res.RowsAffected, ErrNotFound,
 		func() (*domain.Cardgroup, error) { return r.FindByID(ctx, id) }, "")
 }
 
-// Delete removes the cardgroup identified by id. Returns ErrNotFound when no
-// row matches.
 func (r *cardgroupRepo) Delete(ctx context.Context, id string) error {
 	res := r.db.WithContext(ctx).Where("id = ?", id).Delete(&gormCardgroup{})
 	if res.Error != nil {

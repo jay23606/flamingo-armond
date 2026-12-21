@@ -15,8 +15,7 @@ const DEFAULT_VARS: MyCardgroupsConnectionQueryVariables = { first: 20, search: 
 
 type CgConnection = MyCardgroupsConnectionQuery["myCardgroupsConnection"];
 
-// A complete connection slice (every field the query selects) so a cache
-// round-trip via readQuery reconstructs an equal object.
+// Include every selected field so readQuery reconstructs an equal object.
 function makeConnection(): CgConnection {
   return {
     __typename: "CardgroupConnection",

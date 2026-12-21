@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SwRegister } from "./sw-register";
 
-// Flush all pending microtasks so .then/.catch callbacks fire before asserting.
 const flushMicrotasks = () => new Promise((r) => setTimeout(r, 0));
 
 afterEach(() => {
@@ -14,9 +13,6 @@ afterEach(() => {
 });
 
 describe("<SwRegister>", () => {
-  // ------------------------------------------------------------------ //
-  // Production + secure context — happy path                            //
-  // ------------------------------------------------------------------ //
   describe("production + secure context", () => {
     let registerMock: ReturnType<typeof vi.fn>;
     let getRegistrationsMock: ReturnType<typeof vi.fn>;
@@ -80,9 +76,6 @@ describe("<SwRegister>", () => {
     });
   });
 
-  // ------------------------------------------------------------------ //
-  // Production + insecure context — register must be skipped            //
-  // ------------------------------------------------------------------ //
   describe("production + insecure context", () => {
     let registerMock: ReturnType<typeof vi.fn>;
     let getRegistrationsMock: ReturnType<typeof vi.fn>;
@@ -113,18 +106,12 @@ describe("<SwRegister>", () => {
     });
   });
 
-  // ------------------------------------------------------------------ //
-  // Development (default Vitest NODE_ENV = "test") — cleanup branch     //
-  // ------------------------------------------------------------------ //
   describe("development / non-production environment", () => {
     let registerMock: ReturnType<typeof vi.fn>;
     let getRegistrationsMock: ReturnType<typeof vi.fn>;
     let fakeRegistrations: { unregister: ReturnType<typeof vi.fn> }[];
 
     beforeEach(() => {
-      // NODE_ENV defaults to "test" in Vitest — no stubEnv needed, but we
-      // explicitly confirm by NOT stubbing to "production".
-
       registerMock = vi.fn().mockResolvedValue(undefined);
 
       fakeRegistrations = [
@@ -190,12 +177,8 @@ describe("<SwRegister>", () => {
     });
   });
 
-  // ------------------------------------------------------------------ //
-  // Unsupported browser — "serviceWorker" not in navigator              //
-  // ------------------------------------------------------------------ //
   describe("when serviceWorker is NOT in navigator", () => {
     beforeEach(() => {
-      // happy-dom has no serviceWorker; remove the own property installed by other tests.
       Reflect.deleteProperty(navigator, "serviceWorker");
       Object.defineProperty(window, "isSecureContext", {
         value: true,

@@ -1,8 +1,6 @@
 export const REQUEST_ID_HEADER = "X-Request-ID";
 
-// Detect Web Crypto availability once at module load. Older Safari, certain
-// JSDOM configurations, and some Node environments expose a `crypto` global
-// without `getRandomValues`, so we check the callable, not just the object.
+// Older Safari and some JSDOM and Node environments expose `crypto` without `getRandomValues`.
 const _cryptoAvailable =
   typeof globalThis.crypto !== "undefined" &&
   typeof globalThis.crypto.getRandomValues === "function";
@@ -34,8 +32,6 @@ function randomHex(byteLength: number): string {
   if (_cryptoAvailable) {
     globalThis.crypto.getRandomValues(bytes);
   } else {
-    // Fallback: fill bytes with Math.random()-derived values. Collision
-    // resistance is reduced, but the UUID v7 format contract is preserved.
     for (let i = 0; i < bytes.length; i++) {
       bytes[i] = Math.floor(Math.random() * 256);
     }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSupabaseServerClient } from "./server";
 
-// Shared spy captured by vi.hoisted so mock factories can reference it
+// Hoist the spy so mock factories can reference it.
 const mockCookieStore = vi.hoisted(() => ({
   getAll: vi.fn().mockReturnValue([]),
   set: vi.fn(),
@@ -11,7 +11,6 @@ vi.mock("next/headers", () => ({
   cookies: vi.fn().mockResolvedValue(mockCookieStore),
 }));
 
-// Capture the options passed to createServerClient so tests can invoke callbacks
 let capturedOptions: {
   cookies: {
     getAll: () => unknown;
@@ -31,7 +30,6 @@ vi.mock("@supabase/ssr", () => ({
 describe("createSupabaseServerClient", () => {
   afterEach(() => {
     vi.clearAllMocks();
-    // Reset any one-off implementations so subsequent tests start clean
     mockCookieStore.set.mockReset();
     capturedOptions = null;
   });
@@ -44,7 +42,6 @@ describe("createSupabaseServerClient", () => {
     await createSupabaseServerClient();
 
     expect(capturedOptions).not.toBeNull();
-    // Calling setAll must not throw even though cookieStore.set throws
     expect(() =>
       capturedOptions?.cookies.setAll([{ name: "sb-token", value: "x", options: {} }]),
     ).not.toThrow();

@@ -13,8 +13,6 @@ import (
 	"backend/internal/repository"
 )
 
-// roleBatchRepoStub satisfies repository.UserRoleRepository. Methods unrelated
-// to the RoleByUserID loader panic so an unexpected call fails loudly.
 type roleBatchRepoStub struct {
 	listByUserIDs func(ctx context.Context, userIDs []string) (map[string][]*domain.Role, error)
 }
@@ -50,7 +48,6 @@ func (s *roleBatchRepoStub) AcquireAdminRoleLockTx(_ context.Context, _ reposito
 	panic("roleBatchRepoStub.AcquireAdminRoleLockTx not configured")
 }
 
-// Compile-time assertion that the stub satisfies the unified interface.
 var _ repository.UserRoleRepository = (*roleBatchRepoStub)(nil)
 
 func newLoadersForRoleByUser(userRoleRepo repository.UserRoleRepository) *loader.Loaders {
@@ -124,7 +121,6 @@ func TestRoleByUserIDLoader_UserWithNoRolesReturnsEmptySlice(t *testing.T) {
 
 	repo := &roleBatchRepoStub{
 		listByUserIDs: func(_ context.Context, _ []string) (map[string][]*domain.Role, error) {
-			// Repository returns no entry for users with zero roles.
 			return map[string][]*domain.Role{}, nil
 		},
 	}

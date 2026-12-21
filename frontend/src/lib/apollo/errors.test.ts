@@ -12,7 +12,6 @@ import {
 
 type BackendError = { message: string; extensions?: Record<string, unknown> };
 
-/** Build a CombinedGraphQLErrors from a plain errors array. */
 function makeCombinedError(errors: BackendError[]): CombinedGraphQLErrors {
   return new CombinedGraphQLErrors({ errors });
 }

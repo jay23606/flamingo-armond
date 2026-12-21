@@ -1,13 +1,7 @@
 import { ListSkeleton } from "@/components/layout/list-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/**
- * Loading placeholder for the /admin/roles listing route. Mirrors the resolved
- * page layout to prevent CLS while the server component fetches the roles list.
- *
- * Reproduces the ListingPageShell geometry manually to avoid wrapping a <Skeleton>
- * block element inside <h1> (which ListingPageShell would do via its title slot).
- */
+// Matching the page layout prevents layout shift. ListingPageShell would nest a block-level Skeleton inside <h1>.
 export function AdminRolesSkeleton() {
   return (
     <ListSkeleton

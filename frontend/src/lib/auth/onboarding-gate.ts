@@ -6,27 +6,9 @@ import {
 } from "@/lib/auth/onboarding-cookie";
 import { newRequestId, REQUEST_ID_HEADER } from "@/lib/observability/request-id";
 
-/** Where the gate sends a signed-in caller whose display name is still empty. */
 const ONBOARDING_ENTRY_PATH = "/onboarding";
 
-/**
- * Paths the gate must never redirect, matched on the exact path or a `/`-bounded
- * sub-path. Enumerated deliberately rather than discovered at runtime: an
- * unexempted `/onboarding` is an infinite redirect loop, and an unexempted
- * `/api/healthz` turns a readiness probe into a 307.
- *
- * - `/onboarding` — the redirect target itself, plus `/onboarding/start`.
- * - `/login` — sign-in must stay reachable; it is also where sign-out lands.
- * - `/auth` — the OAuth callback exchanges the code and must complete.
- * - `/api` — route handlers (`/api/ping`, `/api/healthz`) answer machines.
- * - `/_next` — framework assets and RSC payload fetches.
- * - `/terms`, `/privacy` — public legal pages, readable in any account state.
- *
- * The middleware matcher already excludes `/api`, `/auth/callback`,
- * `/auth/verify-session` and `/_next`.
- * That overlap is deliberate: matcher and gate are two independent lists, and
- * the gate must stay correct if the matcher widens.
- */
+// Keep exemptions independent of the middleware matcher to prevent redirect loops and redirected readiness probes if it widens.
 const GATE_EXEMPT_PREFIXES = [
   "/onboarding",
   "/login",
@@ -37,13 +19,7 @@ const GATE_EXEMPT_PREFIXES = [
   "/privacy",
 ] as const;
 
-/**
- * Single-file routes, exempt for the same reason. The first three are metadata
- * routes the matcher does NOT exclude, so without them a signed-in caller with
- * an empty display name is 307'd to `/onboarding` instead of being served the
- * asset. The last four the matcher already excludes; they stay listed so the
- * gate is still correct if the matcher widens.
- */
+// Metadata routes must serve assets even during onboarding, and the exemptions must survive middleware matcher changes.
 const GATE_EXEMPT_PATHS = [
   "/robots.txt",
   "/sitemap.xml",
@@ -61,20 +37,10 @@ function isOnboardingGateExempt(pathname: string): boolean {
   );
 }
 
-/**
- * Hand-written rather than a codegen `graphql()` document: the middleware runs
- * in the Edge runtime, and printing a TypedDocumentNode would pull graphql-js
- * into that bundle for one three-field query. `onboarding-gate.test.ts` validates
- * this string against `schema/*.graphql`, so it cannot silently drift.
- */
+// Printing a TypedDocumentNode would pull graphql-js into the Edge middleware bundle for one small query.
 const ONBOARDING_GATE_QUERY = "query OnboardingGateMe { me { id displayName } }";
 
-/**
- * Authoritative lookup. Returns `null` — deliberately distinct from `false` —
- * when the answer is unknown (transport failure, non-2xx, GraphQL errors), so the
- * caller can fail open instead of stranding every user on `/onboarding` while the
- * backend is down.
- */
+// Distinguish lookup failures so a backend outage cannot strand every user on `/onboarding`.
 async function fetchOnboardedFlag(
   backendUrl: string,
   accessToken: string,
@@ -98,7 +64,7 @@ async function fetchOnboardedFlag(
     }
     json = await res.json();
   } catch (err) {
-    // err.message omitted — backend-echoed content can carry user data.
+    // Backend-echoed error messages can carry user data.
     console.warn(
       "[onboarding-gate] display-name lookup failed:",
       err instanceof Error ? err.name : "unknown",
@@ -110,22 +76,17 @@ async function fetchOnboardedFlag(
 }
 
 export type OnboardingGateResult = {
-  /** Path to redirect to, or null to let the request through. */
   redirectTo: string | null;
-  /** Cookie value the response must (re)issue, or null to leave the cookie alone. */
   setCookie: string | null;
-  /** True when the response must delete the hint cookie. */
   clearCookie: boolean;
 };
 
-/** No action: let the request through and leave the hint cookie as it is. */
 export const ALLOW_ONBOARDING_GATE: OnboardingGateResult = {
   redirectTo: null,
   setCookie: null,
   clearCookie: false,
 };
 
-/** Result for a request with no signed-in caller: nothing to gate, drop the hint. */
 export const CLEAR_ONBOARDING_HINT: OnboardingGateResult = {
   redirectTo: null,
   setCookie: null,
@@ -134,25 +95,17 @@ export const CLEAR_ONBOARDING_HINT: OnboardingGateResult = {
 
 export type OnboardingGateInput = {
   pathname: string;
-  /** `sub` claim of the verified JWT. The cookie's MAC is bound to it. */
   sub: string;
   cookieValue: string | undefined;
-  /** Absent when `ONBOARDING_GATE_SECRET` is unset — the fast path is then off. */
   secret: string | undefined;
   backendUrl: string;
-  /** Called only on the slow path, so the fast path costs no session read. */
   getAccessToken: () => Promise<string | null>;
   nowMs?: number;
 };
 
 let warnedAboutMissingSecret = false;
 
-/**
- * The gate. Exempt paths and a cookie that verifies against this `sub` short-circuit
- * to "allow"; otherwise `isUserOnboarded` is evaluated against a fresh backend
- * lookup, which either issues the fast-path cookie or redirects to onboarding.
- * Every unknown outcome fails open — this guards a UX flow, not authorization.
- */
+// Authorization must remain independent of this fail-open onboarding UX gate.
 export async function resolveOnboardingGate(
   input: OnboardingGateInput,
 ): Promise<OnboardingGateResult> {

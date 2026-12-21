@@ -11,7 +11,6 @@ import { AdminMasterCardsConnectionQuery, masterCardsDefaultVars } from "./cards
 import { MasterManagementClient } from "./master-management-client";
 import { AdminMasterQueryDocument } from "./queries";
 
-// Admin-only route — must not be indexed.
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 type Props = { params: Promise<{ id: string }> };
@@ -19,7 +18,7 @@ type Props = { params: Promise<{ id: string }> };
 export default async function EditMasterPage({ params }: Props) {
   const { id } = await params;
 
-  // Defense-in-depth under the admin layout: redirect to / for stale/anonymous.
+  // Defense in depth alongside the admin layout.
   await requireAuthenticated("/");
 
   let deckData: AdminMasterQuery | null = null;

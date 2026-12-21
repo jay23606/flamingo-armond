@@ -54,15 +54,7 @@ func TestUserCardFSRSRepository_FindByUserAndCardIDs(t *testing.T) {
 	require.True(t, got[card.ID].State.Due.Equal(second.State.Due))
 }
 
-// TestUserCardFSRSRepository_FindByUserAndCardIDs_InvalidStabilityOrDifficulty
-// proves the reconstitution guard rejects a persisted stability the scheduler
-// can never produce (non-finite or non-positive) and a difficulty outside the
-// [MinDifficulty, MaxDifficulty] FSRS scale. Neither column carries a CHECK
-// constraint and no application write path yields such a value, so raw SQL is
-// the only way to seed one — the guard is defence in depth against a row edited
-// outside the application. Without it a NaN stability or below-floor difficulty
-// on a non-New card reaches go-fsrs, making FSRSScheduler.Apply panic.
-// TallyMasteryByUser validates stability separately in SQL.
+// Only raw SQL can seed these values because application writes cannot produce them.
 func TestUserCardFSRSRepository_FindByUserAndCardIDs_InvalidStabilityOrDifficulty(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -73,8 +65,7 @@ func TestUserCardFSRSRepository_FindByUserAndCardIDs_InvalidStabilityOrDifficult
 
 	cases := []struct {
 		name string
-		// stability and difficulty are SQL literals so the non-finite values can
-		// be seeded exactly as Postgres stores them in a double precision column.
+		// SQL literals preserve non-finite values exactly as PostgreSQL stores them.
 		stability  string
 		difficulty string
 		wantErr    string
@@ -111,15 +102,8 @@ func TestUserCardFSRSRepository_FindByUserAndCardIDs_InvalidStabilityOrDifficult
 	}
 }
 
-// TestUserCardFSRSRepository_OnCardDelete_CascadesFSRSRow proves the
-// user_card_fsrs.card_id -> cards(id) FK is ON DELETE CASCADE: deleting a card
-// removes every user's FSRS row for it. This is the runtime behaviour that
-// idx_user_card_fsrs_card_id backs — the composite PK (user_id, card_id) cannot
-// serve a card_id-only lookup, so without the index this cascade sequential-scans
-// the whole table.
-//   - SET NULL would violate the NOT NULL on user_card_fsrs.card_id.
-//   - RESTRICT would block the card DELETE, breaking the cardgroup- and
-//     user-deletion cascades that pass through cards.
+// The composite key starts with user_id, so cascades need a card_id index to avoid full scans.
+// SET NULL violates NOT NULL, and RESTRICT blocks cascading deck and user deletions.
 func TestUserCardFSRSRepository_OnCardDelete_CascadesFSRSRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -137,13 +121,10 @@ func TestUserCardFSRSRepository_OnCardDelete_CascadesFSRSRow(t *testing.T) {
 		return upsertUserCardFSRSTx(ctx, tx, state)
 	}))
 
-	// Precondition: the FSRS row exists before the card is deleted.
 	got, err := ucsRepo.FindByUserAndCardIDs(ctx, ownerID, []string{card.ID})
 	require.NoError(t, err)
 	require.Len(t, got, 1, "expected the FSRS row to exist before card deletion")
 
-	// Delete the card; the ON DELETE CASCADE FK on user_card_fsrs.card_id must
-	// remove the dependent FSRS row.
 	require.NoError(t, cardRepo.Delete(ctx, card.ID))
 
 	got, err = ucsRepo.FindByUserAndCardIDs(ctx, ownerID, []string{card.ID})
@@ -209,7 +190,6 @@ func TestUserCardFSRSRepository_FindByUserAndCardIDsTx_EmptySlice(t *testing.T) 
 	require.Empty(t, got)
 }
 
-// Counts include empty and unstudied decks and exclude other owners' decks.
 func TestUserCardFSRSRepository_CountCardsByCardgroupForUser_ScopesByOwner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -222,7 +202,6 @@ func TestUserCardFSRSRepository_CountCardsByCardgroupForUser_ScopesByOwner(t *te
 	cardRepo := repository.NewCardRepository(testDB.GORM)
 	ucsRepo := repository.NewUserCardFSRSRepository(testDB.GORM)
 
-	// Deck A: two cards. Deck B: one card. Deck Empty: no cards. Other deck: one card.
 	require.NoError(t, cardRepo.Create(ctx, newCard(domain.CardgroupID(cgA), "a1", "back")))
 	require.NoError(t, cardRepo.Create(ctx, newCard(domain.CardgroupID(cgA), "a2", "back")))
 	require.NoError(t, cardRepo.Create(ctx, newCard(domain.CardgroupID(cgB), "b1", "back")))

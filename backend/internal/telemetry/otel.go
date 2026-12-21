@@ -1,8 +1,4 @@
-// Package telemetry wires OpenTelemetry tracing for the backend.
-//
-// Init returns a shutdown function the caller must defer.
-// When OTEL_EXPORTER_OTLP_ENDPOINT is empty, Init installs a no-op
-// TracerProvider so dev / CI keep running without a collector.
+// Telemetry is optional so dev and CI can run without a collector.
 package telemetry
 
 import (

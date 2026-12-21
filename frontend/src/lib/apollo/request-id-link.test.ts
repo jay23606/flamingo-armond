@@ -10,8 +10,7 @@ const query = gql`
 
 const UUID_V7_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-// Apollo Client v4 requires an ApolloClient instance in the execute context,
-// so we spin up a minimal one using the composed link itself.
+// Apollo Client v4 requires an ApolloClient instance in the execute context.
 function captureContext(): {
   readonly ctx: { headers?: Record<string, string> };
   client: ApolloClient;
@@ -71,14 +70,9 @@ describe("requestIdLink", () => {
     const spy = captureContext();
     await runQuery(spy.client, { headers: { "x-request-id": "preset-xyz" } });
 
-    // The case-insensitive guard must prevent generating a new ID.
-    // The original lowercase key is preserved as-is by setContext since no
-    // new header object is merged over it.
     const headers = spy.ctx.headers ?? {};
     const allValues = Object.values(headers);
-    // "preset-xyz" must appear somewhere in the headers — the original value is kept.
     expect(allValues).toContain("preset-xyz");
-    // No freshly generated UUID v7 must be present on top of the preserved value.
     const freshIds = allValues.filter((v) => typeof v === "string" && UUID_V7_REGEX.test(v));
     expect(freshIds).toHaveLength(0);
   });

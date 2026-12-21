@@ -16,15 +16,7 @@ export type MergeFromCatalogOutcome = MutationOutcome<
   { status: "not_found" }
 >;
 
-/**
- * Wraps `mergeMasterCardgroup` and, on success, refetches the cards connection
- * for the destination cardgroup so the destination cardgroup immediately
- * reflects the merged cards.
- *
- * No `optimisticResponse`: the mutation can resolve to a typed
- * `MasterNotFoundError`, and Apollo does not reliably roll back optimistic
- * writes for typed GraphQL errors.
- */
+// Apollo may not roll back optimistic writes for typed errors like MasterNotFoundError.
 export function useMergeFromCatalog(targetCardgroupId: string) {
   const apollo = useApolloClient();
   const refetchVariables = useMemo(() => cardsDefaultVars(targetCardgroupId), [targetCardgroupId]);
@@ -59,15 +51,11 @@ export function useMergeFromCatalog(targetCardgroupId: string) {
                 if (!variables || variables.cardgroupId !== refetchVariables.cardgroupId) {
                   return false;
                 }
-                // Refetch with the query's own current variables so an active
-                // search filter / page is preserved.
+                // Keep the active search filter and page.
                 return true;
               },
             });
           } catch (refetchErr) {
-            // The merge already succeeded on the server; only the post-success
-            // cache refresh failed. The cards list may be stale until the next
-            // navigation. Do NOT downgrade the outcome to "rejected".
             console.warn("[useMergeFromCatalog] refetch after successful merge failed", {
               targetCardgroupId,
               name: refetchErr instanceof Error ? refetchErr.name : "unknown",
@@ -80,7 +68,6 @@ export function useMergeFromCatalog(targetCardgroupId: string) {
           };
         }
 
-        // Null payload, partial-response null bubble, or a future union variant.
         console.warn("[useMergeFromCatalog] unexpected mergeMasterCardgroup payload", {
           typename,
           targetCardgroupId,

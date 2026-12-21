@@ -1,21 +1,14 @@
 import type { SwipeDirection } from "./types";
 
-// Direction-lock threshold. Movement under this many pixels is treated as
-// pre-drag jitter and reports no direction / zero progress so the overlay
-// does not paint and `scale` does not jump on micro-movements.
+// Tiny movements would otherwise flash the overlay and make the scale jump.
 export const DIRECTION_LOCK_PX = 14;
 
-// A horizontal swipe commits when EITHER:
-//   - travel distance exceeds HORIZONTAL_COMMIT_PX (slow but committed swipe), or
-//   - travel >= HORIZONTAL_FLICK_MIN_PX AND velocity > HORIZONTAL_COMMIT_VX (flick).
-// The flick minimum distance prevents a fast finger twitch (~20px at high
-// velocity) from registering as an intentional swipe.
+// A fast finger twitch can exceed the velocity threshold without an intentional swipe.
 export const HORIZONTAL_COMMIT_PX = 160;
 export const HORIZONTAL_COMMIT_VX = 0.9;
 export const HORIZONTAL_FLICK_MIN_PX = 40;
 
-// Vertical (down) commit thresholds — unchanged from the original tuning.
-// "Hard" / unsure-of-answer gesture stays forgiving on purpose.
+// The Hard gesture is intentionally forgiving when the learner is unsure.
 const DOWN_COMMIT_PY = 96;
 const DOWN_COMMIT_VY = 0.35;
 const DOWN_COMMIT_YDIR = 0.9;

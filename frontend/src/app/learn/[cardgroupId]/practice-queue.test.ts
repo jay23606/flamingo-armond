@@ -3,10 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { RatingTone } from "@/components/learn/types";
 import { advancePracticeQueue } from "./practice-queue";
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
 type Card = { id: string; front: string };
 
 function makeCards(count: number): Card[] {
@@ -16,11 +12,6 @@ function makeCards(count: number): Card[] {
   }));
 }
 
-// ---------------------------------------------------------------------------
-// advancePracticeQueue — laws (property)
-// ---------------------------------------------------------------------------
-
-/** A queue of 1..12 cards with unique ids, plus the id of one of them. */
 const queueWithTarget = fc
   .integer({ min: 1, max: 12 })
   .chain((n) => fc.record({ queue: fc.constant(makeCards(n)), i: fc.integer({ min: 1, max: n }) }))
@@ -62,10 +53,6 @@ describe("advancePracticeQueue laws (property)", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Single-card queue
-// ---------------------------------------------------------------------------
 
 describe("single-card queue with again", () => {
   it("keeps the card as the only element (offset clamps to 0)", () => {

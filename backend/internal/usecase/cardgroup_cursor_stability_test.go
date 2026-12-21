@@ -14,8 +14,6 @@ import (
 	"backend/internal/repository"
 )
 
-// cursorWalkRepo pages in (updated_at DESC, id DESC) order.
-// FindByID sees edits made between page requests.
 type cursorWalkRepo struct {
 	rows []*domain.Cardgroup
 }
@@ -29,8 +27,6 @@ func (r *cursorWalkRepo) FindByID(_ context.Context, id string) (*domain.Cardgro
 	return nil, repository.ErrNotFound
 }
 
-// afterInDescTuple reports whether row sorts strictly after cur under the
-// (updated_at DESC, id DESC) total order the repository emits.
 func afterInDescTuple(row *domain.Cardgroup, curKey time.Time, curID string) bool {
 	if row.UpdatedAt.Equal(curKey) {
 		return string(row.ID) < curID
@@ -104,12 +100,8 @@ func (r *cursorWalkRepo) Update(_ context.Context, _ string, _ repository.Cardgr
 
 func (r *cursorWalkRepo) Delete(_ context.Context, _ string) error { return nil }
 
-// walkBase is a fixed instant so the fixture timestamps are deterministic.
 var walkBase = time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
 
-// newCursorWalkFixture builds five owned rows whose UPDATED_AT DESC order is
-// cg-a, cg-b, cg-c, cg-d, cg-e, plus one row owned by a different user so the
-// owner filter and the cross-tenant cursor guard have something to reject.
 func newCursorWalkFixture() *cursorWalkRepo {
 	mk := func(id string, minutesAgo int) *domain.Cardgroup {
 		return &domain.Cardgroup{
@@ -127,7 +119,6 @@ func newCursorWalkFixture() *cursorWalkRepo {
 	}}
 }
 
-// walkIDs lists the cardgroup ids of a page in order.
 func walkIDs(out *Connection[*domain.Cardgroup]) []string {
 	ids := make([]string, 0, len(out.Items))
 	for _, cg := range out.Items {
@@ -136,7 +127,6 @@ func walkIDs(out *Connection[*domain.Cardgroup]) []string {
 	return ids
 }
 
-// fetchWalkPage runs one forward page of size two, optionally after a cursor.
 func fetchWalkPage(t *testing.T, uc CardgroupUsecase, after *string) *Connection[*domain.Cardgroup] {
 	t.Helper()
 	first := 2
@@ -154,9 +144,6 @@ func newWalkUsecase(repo *cursorWalkRepo) CardgroupUsecase {
 	return NewCardgroupUsecase(nil, repo, &mockAdminRoleTxReader{isAdmin: true})
 }
 
-// TestCardgroupCursorWalk_OrderKeysCoverEveryReturnedRow verifies the usecase
-// output carries the ordering metadata the resolver needs to emit a v2 cursor
-// for every edge, not just the page boundaries.
 func TestCardgroupCursorWalk_OrderKeysCoverEveryReturnedRow(t *testing.T) {
 	t.Parallel()
 
@@ -180,11 +167,7 @@ func TestCardgroupCursorWalk_OrderKeysCoverEveryReturnedRow(t *testing.T) {
 	}
 }
 
-// TestResolveCardgroupCursor_V2ForeignOwner_ReturnsCursorNotFound verifies the
-// cross-tenant guard is not bypassed by a v2 cursor. A v2 cursor can hydrate
-// its ordering column without the repository, but the ownership lookup must
-// still run or the endpoint becomes an existence oracle over other users'
-// cardgroup ids.
+// Skipping the ownership check for v2 cursors would reveal whether other users' cardgroups exist.
 func TestResolveCardgroupCursor_V2ForeignOwner_ReturnsCursorNotFound(t *testing.T) {
 	t.Parallel()
 
@@ -205,9 +188,6 @@ func TestResolveCardgroupCursor_V2ForeignOwner_ReturnsCursorNotFound(t *testing.
 	assertValidationError(t, err, "after", "cursor not found")
 }
 
-// TestApplyCardgroupOrderKey_UpdatedAt covers the decode half of the ordering
-// key: a well-formed key hydrates UpdatedAt, a malformed one is
-// errCursorKeyMalformed so the caller maps it to BAD_USER_INPUT.
 func TestApplyCardgroupOrderKey_UpdatedAt(t *testing.T) {
 	t.Parallel()
 

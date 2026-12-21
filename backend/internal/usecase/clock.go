@@ -2,9 +2,7 @@ package usecase
 
 import "time"
 
-// Clock provides the current time to usecases. Only usecases read the current
-// time, and they must do so through Clock. Repositories and domain code receive
-// time as an argument.
+// Only usecases may read the current time, and only through Clock.
 type Clock interface {
 	Now() time.Time
 }

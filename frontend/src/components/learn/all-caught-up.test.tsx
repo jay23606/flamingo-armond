@@ -29,7 +29,6 @@ describe("<AllCaughtUp>", () => {
 
     expect(screen.getByRole("heading", { name: "Practice complete" })).toBeInTheDocument();
     expect(screen.getByText("Another round awaits.")).toBeInTheDocument();
-    // The back link is always present regardless of custom copy.
     expect(screen.getByRole("link", { name: "Back to cardgroups" })).toHaveAttribute(
       "href",
       "/cardgroups",

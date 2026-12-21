@@ -6,29 +6,15 @@ import { useEffect, useRef } from "react";
 import { SearchInput } from "@/components/search/search-input";
 
 interface SearchTakeoverBarProps {
-  /** Whether the bar is shown. When false the component renders nothing. */
   open: boolean;
-  /** Current (immediate) input value. */
   value: string;
-  /** Called on every keystroke with the new value. */
   onChange: (value: string) => void;
-  /** Clears the field (resets the underlying query). */
   onClear: () => void;
-  /** Closes the bar (back button / Escape). */
   onClose: () => void;
-  /** Field placeholder — caller-specific copy. */
   placeholder: string;
-  /** Field aria-label — caller-specific copy. */
   ariaLabel: string;
 }
 
-/**
- * Full-width search bar that slides over the mobile global header
- * ("header takeover"). Mobile only (`md:hidden`). Presentational: it owns no
- * filter state — the caller wires `value`/`onChange` to its
- * `useDebouncedSearch` instance. Used by `/cardgroups`; built to extend to
- * other list screens.
- */
 export function SearchTakeoverBar({
   open,
   value,
@@ -41,13 +27,11 @@ export function SearchTakeoverBar({
   const t = useTranslations("Search");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Move focus into the field when the bar opens.
   useEffect(() => {
     if (open) inputRef.current?.focus();
   }, [open]);
 
-  // Close on Escape even if focus has left the input (e.g. user scrolled
-  // results). Window-level so the key works regardless of focus target.
+  // Listen on window so Escape still works after focus leaves the input.
   useEffect(() => {
     if (!open) return;
     function onKeyDown(e: KeyboardEvent) {

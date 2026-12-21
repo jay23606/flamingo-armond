@@ -5,10 +5,8 @@ import { SESSION_INVALID_REASON } from "@/lib/auth/session-invalid";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { VerifySessionQuery } from "./queries";
 
-// /login forwards a locally-authenticated visitor here instead of straight to `/`.
-// Signing out unconditionally would let any cross-site link log the user out; this
-// handler clears only a session the backend already rejects, so `/` <-> `/login`
-// cannot loop on a deleted account.
+// Deleted accounts can loop between / and /login.
+// Unconditional sign-out would let a cross-site link log the user out.
 export async function GET(request: NextRequest) {
   const origin = new URL(request.url).origin;
   try {
@@ -16,8 +14,7 @@ export async function GET(request: NextRequest) {
   } catch (err) {
     if (isUnauthenticatedGraphQLError(err)) {
       const supabase = await createSupabaseServerClient();
-      // `local`, not `global`: only this device's cookie is known to be dead; a global
-      // revoke would also sign out the learner's other devices on one backend verdict.
+      // Only this device's session is known to be invalid.
       const { error } = await supabase.auth.signOut({ scope: "local" });
       if (error) {
         console.warn("[auth/verify-session] signOut failed:", { name: error.name });

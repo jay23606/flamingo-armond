@@ -10,8 +10,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// indexIsUnique returns true if an index with the given name exists on
-// public.cards AND pg_indexes reports it as a UNIQUE INDEX.
 func indexIsUnique(t *testing.T, ctx context.Context, sqlDB *sql.DB, indexName string) bool {
 	t.Helper()
 	var indexdef string
@@ -26,14 +24,9 @@ func indexIsUnique(t *testing.T, ctx context.Context, sqlDB *sql.DB, indexName s
 	if err != nil {
 		t.Fatalf("query pg_indexes for %q: %v", indexName, err)
 	}
-	// pg_indexes.indexdef for a unique index contains "UNIQUE INDEX".
-	// Example: "CREATE UNIQUE INDEX uq_cards_cardgroup_front ON public.cards USING btree (cardgroup_id, front)"
 	return strings.Contains(indexdef, "UNIQUE INDEX")
 }
 
-// setupUpsertFixture inserts an auth.users row and a cardgroup owned by that
-// user, returning the cardgroup UUID. The public.users row is created by the
-// handle_new_user trigger.
 func setupUpsertFixture(t *testing.T, ctx context.Context, sqlDB *sql.DB) string {
 	t.Helper()
 	ownerID := uuid.NewString()
@@ -51,8 +44,6 @@ func setupUpsertFixture(t *testing.T, ctx context.Context, sqlDB *sql.DB) string
 	return groupID
 }
 
-// TestCardsUpsertIndex_UniqueIndexExists asserts that after baseline migration
-// the index uq_cards_cardgroup_front exists on public.cards and is unique.
 func TestCardsUpsertIndex_UniqueIndexExists(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)
@@ -66,9 +57,6 @@ func TestCardsUpsertIndex_UniqueIndexExists(t *testing.T) {
 	}
 }
 
-// TestCardsUpsertIndex_OnConflictUpdatesRow verifies that an INSERT with
-// ON CONFLICT (cardgroup_id, front) DO UPDATE updates the existing row
-// in place rather than inserting a duplicate or returning an error.
 func TestCardsUpsertIndex_OnConflictUpdatesRow(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)
@@ -81,7 +69,6 @@ func TestCardsUpsertIndex_OnConflictUpdatesRow(t *testing.T) {
 	const backFirst = "back-v1"
 	const backSecond = "back-v2"
 
-	// First INSERT — creates the row.
 	if _, err := sqlDB.ExecContext(ctx, `
 		INSERT INTO public.cards (id, cardgroup_id, front, back)
 		VALUES ($1, $2, $3, $4)
@@ -90,8 +77,6 @@ func TestCardsUpsertIndex_OnConflictUpdatesRow(t *testing.T) {
 		t.Fatalf("first insert: %v", err)
 	}
 
-	// Second INSERT with the same (cardgroup_id, front) key but a different back.
-	// Must update the existing row, not insert a new one.
 	if _, err := sqlDB.ExecContext(ctx, `
 		INSERT INTO public.cards (id, cardgroup_id, front, back)
 		VALUES ($1, $2, $3, $4)
@@ -100,7 +85,6 @@ func TestCardsUpsertIndex_OnConflictUpdatesRow(t *testing.T) {
 		t.Fatalf("second insert (on conflict): %v", err)
 	}
 
-	// Assert exactly one row exists for the key.
 	var count int
 	if err := sqlDB.QueryRowContext(ctx,
 		`SELECT count(*) FROM public.cards WHERE cardgroup_id = $1 AND front = $2`,
@@ -112,7 +96,6 @@ func TestCardsUpsertIndex_OnConflictUpdatesRow(t *testing.T) {
 		t.Fatalf("expected 1 card row after upsert, got %d", count)
 	}
 
-	// Assert the back column reflects the second value.
 	var gotBack string
 	if err := sqlDB.QueryRowContext(ctx,
 		`SELECT back FROM public.cards WHERE cardgroup_id = $1 AND front = $2`,
@@ -125,10 +108,6 @@ func TestCardsUpsertIndex_OnConflictUpdatesRow(t *testing.T) {
 	}
 }
 
-// TestCardsUpsertIndex_DistinctCardgroupsAllowSameFront verifies that the
-// unique index is scoped to (cardgroup_id, front), not just front alone.
-// A regression to UNIQUE (front) only would cause the second INSERT below to
-// conflict, proving that both columns are part of the constraint.
 func TestCardsUpsertIndex_DistinctCardgroupsAllowSameFront(t *testing.T) {
 	ctx := context.Background()
 	db := openMigratedDB(t)

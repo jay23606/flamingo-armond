@@ -120,8 +120,6 @@ describe("AdminUserProfileSheet", () => {
     await user.clear(screen.getByLabelText(/display name/i));
     await user.click(screen.getByRole("button", { name: /save changes/i }));
 
-    // The field is now validated through the shared schema via form.Field, so the
-    // message renders in the inline FieldError rather than the save ErrorBanner.
     expect(await screen.findByText("Display name is required")).toBeInTheDocument();
   });
 
@@ -169,7 +167,7 @@ describe("AdminUserProfileSheet", () => {
   it("sends an empty bio string to clear a stored bio, not null", async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
-    // The mock only matches "": null means "unchanged", so it would leave the bio in place.
+    // The API treats null as unchanged, so clearing a bio requires an empty string.
     const mocks = [
       {
         request: {
@@ -229,7 +227,6 @@ describe("AdminUserProfileSheet", () => {
   it("preserves leading U+FEFF in a display name like Go strings.TrimSpace, not native trim", async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
-    // Native .trim() would send "a" and miss the mock.
     const mocks = [
       {
         request: {
@@ -351,9 +348,7 @@ describe("AdminUserProfileSheet", () => {
     });
     expect(onReloadRequested).toHaveBeenCalledTimes(1);
 
-    // The parent refetch resolves: a fresh user object (bumped version, server
-    // values) swaps into the form. The banner must survive that swap so the
-    // admin still understands why their staged edits were replaced.
+    // The banner explains why the server values replaced the admin’s staged edits.
     rerender(renderTree(makeUser({ version: 99, displayName: "Server Name" })));
 
     await waitFor(() => {
@@ -363,9 +358,7 @@ describe("AdminUserProfileSheet", () => {
       "This user was changed by someone else. Reload and try again.",
     );
 
-    // In production both the list refetch and the detail reload rewrite the
-    // shared user cache entity, so the same-id user object can swap more than
-    // once. The banner must survive every such swap, not just the first.
+    // List and detail refetches can each replace the same cached user.
     rerender(renderTree(makeUser({ version: 100, displayName: "Server Name 2" })));
 
     await waitFor(() => {
@@ -576,8 +569,7 @@ describe("AdminUserProfileSheet", () => {
       expect.stringContaining("adminEditUser rejected"),
       expect.objectContaining({ codes: ["UNAUTHENTICATED"] }),
     );
-    // Mirror the FORBIDDEN test's negative assertion: err.message must not
-    // leak into structured logs per the redact-err-message rule.
+    // The redact-err-message rule forbids logging err.message.
     expect(warnSpy).not.toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ message: expect.anything() }),
@@ -697,7 +689,6 @@ describe("AdminUserProfileSheet", () => {
     await waitFor(() => {
       expect(screen.getByTestId("admin-delete-user-error")).toHaveTextContent(/cannot be deleted/i);
     });
-    // The confirm button is still present — the dialog did not auto-close.
     expect(screen.getByTestId("admin-delete-user-confirm")).toBeInTheDocument();
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("adminDeleteUser rejected"),

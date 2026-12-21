@@ -101,20 +101,6 @@ function CreateCardgroupSheetContent({
   );
 }
 
-/**
- * Client component for the /cardgroups listing page.
- *
- * Wires:
- *  - Debounced search (300ms; searchInput → searchQuery), passed as the
- *    `search` variable on MyCardgroupsConnectionQuery.
- *  - Infinite scroll via IntersectionObserver, with an in-flight guard via
- *    useRef<boolean>.
- *  - fetchMoreError halt gate — observer short-circuits while an error banner
- *    is showing; user must click Retry to resume.
- *  - SSR seed: writes initialConnection into the cache once at mount via
- *    cache.writeQuery so useQuery (cache-first) renders immediately without
- *    a network round-trip.
- */
 export default function CardgroupsClient({ initialConnection }: CardgroupsClientProps) {
   const t = useTranslations("Cardgroups");
   const tCommon = useTranslations("Common");
@@ -124,11 +110,6 @@ export default function CardgroupsClient({ initialConnection }: CardgroupsClient
   const { isDeleting } = useUndoDelete();
   const { deleteCardgroup } = useDeleteCardgroup();
 
-  // Create-cardgroup drawer (FormSheet → bottom drawer on mobile, right panel
-  // on desktop). Opened by the nav-header "+" button via the
-  // flamingo:add-cardgroup event, by the desktop "New cardgroup" button, and
-  // by the empty-state CTA. The full-page /cardgroups/new route stays for the
-  // onboarding (welcome) and returnTo flows.
   const {
     submit: submitCreateCardgroup,
     loading: creating,
@@ -141,9 +122,6 @@ export default function CardgroupsClient({ initialConnection }: CardgroupsClient
   const [addOpen, setAddOpen] = useState(false);
   const [addDirty, setAddDirty] = useState(false);
 
-  // Translate the hook's structured error state to display copy. The drawer is
-  // modal, so surface a banner for both an unparseable payload ("unexpected")
-  // and a transport failure ("rejected") rather than failing silently.
   const addLimitError = limitError ? formatCardgroupLimit(t, limitError) : null;
   const addUnexpectedError = unexpectedError ? tCommon("somethingWentWrong") : null;
 
@@ -154,8 +132,6 @@ export default function CardgroupsClient({ initialConnection }: CardgroupsClient
   }, [resetCreateForm]);
 
   useEffect(() => {
-    // Cancel any default navigation to /cardgroups/new and open the drawer in
-    // place instead.
     return subscribeFlamingo(FLAMINGO_EVENT.addCardgroup, (_detail, event) => {
       event.preventDefault();
       openAddSheet();
@@ -166,8 +142,6 @@ export default function CardgroupsClient({ initialConnection }: CardgroupsClient
     const outcome = await submitCreateCardgroup(values);
 
     if (outcome.status === "success") {
-      // The connection cache is updated inside useCreateCardgroup, so the new
-      // row appears in the list without a refetch. Just close the drawer.
       setAddDirty(false);
       setAddOpen(false);
     }
@@ -185,9 +159,7 @@ export default function CardgroupsClient({ initialConnection }: CardgroupsClient
     };
   });
 
-  // Seed the SSR connection into the cache synchronously before useQuery runs.
-  // CARDGROUPS_DEFAULT_VARS keeps the cache key identical to the SSR seed and the
-  // client useQuery — any mismatch silently splits the cache.
+  // Mismatched SSR and client query variables silently split the cache.
   useSeedConnectionCache({
     document: MyCardgroupsConnectionDocument,
     variables: CARDGROUPS_DEFAULT_VARS,

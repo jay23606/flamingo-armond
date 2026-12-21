@@ -48,8 +48,6 @@ export function CardgroupHeader({ cardgroup, totalCount }: Props) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {/* Rename — the only editable attribute of a cardgroup, hosted as the
-            top menu item. */}
         <DropdownMenuItem
           onSelect={() => setRenameOpen(true)}
           className="gap-2"
@@ -58,11 +56,6 @@ export function CardgroupHeader({ cardgroup, totalCount }: Props) {
           <Pencil className="h-4 w-4" />
           {t("rename")}
         </DropdownMenuItem>
-        {/* Separator divides the constructive Rename action from the
-            destructive Delete action. Both Batch import and Merge are now
-            hosted in the global "+" Add menu on mobile and in the desktop
-            split-button menu in the cards section, so the overflow is
-            lifecycle-only: Rename + Delete. */}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => setDeleteDialogOpen(true)}
@@ -77,11 +70,6 @@ export function CardgroupHeader({ cardgroup, totalCount }: Props) {
 
   return (
     <>
-      {/* Shared detail-page header: inline back (left), centered card-count
-          meta, and the overflow menu as the trailing action cluster, with the
-          deck name as the centered title one tier below. The 1fr/auto/1fr
-          app-bar grid keeps the count truly centered regardless of the
-          back/action cluster widths. */}
       <DetailPageHeader
         backHref="/cardgroups"
         backLabel={t("backLink")}

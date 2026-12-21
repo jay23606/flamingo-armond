@@ -7,8 +7,6 @@ import type { UseHeaderTakeoverSearchResult } from "@/hooks/use-header-takeover-
 import { renderWithIntl } from "@/test/render-with-intl";
 import { PaginatedListScreen } from "./paginated-list-screen";
 
-// A minimal useHeaderTakeoverSearch stand-in — the shell only reads query, searchOpen,
-// input and the three callbacks off it, so the fake covers the full shape.
 function makeSearch(
   overrides: Partial<UseHeaderTakeoverSearchResult> = {},
 ): UseHeaderTakeoverSearchResult {
@@ -126,7 +124,6 @@ describe("<PaginatedListScreen>", () => {
     const sentinel = screen.getByTestId("demo-sentinel");
     expect(sentinel).toBeInTheDocument();
     expect(sentinelRef.current).toBe(sentinel);
-    // fetchMoreError drives the prefixed error banner.
     expect(screen.getByTestId("demo-fetch-more-error")).toHaveTextContent("boom");
   });
 
@@ -195,7 +192,6 @@ describe("<PaginatedListScreen>", () => {
       firstLoad: { mode: "page", skeleton: <div data-testid="skeleton" /> },
     });
     const list = screen.getByTestId("demo-list");
-    // During a refetch the hook can lose cached edges while initialLoading stays false.
     rerender(<PaginatedListScreen {...props} connection={{ ...props.connection, edges: [] }} />);
     expect(screen.getByTestId("demo-list")).toBe(list);
     expect(screen.queryByTestId("skeleton")).toBeNull();

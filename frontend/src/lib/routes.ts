@@ -36,7 +36,7 @@ export function newCardPath(opts?: {
   return creationPath("/cards/new", params, opts?.returnTo);
 }
 
-/** Append the cardgroup to a sanitized return path, before any fragment. */
+// The return path must already be sanitized.
 export function withCardgroupParam(path: string, cardgroupId: string): string {
   const hashIndex = path.indexOf("#");
   const end = hashIndex === -1 ? path.length : hashIndex;

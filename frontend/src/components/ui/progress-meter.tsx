@@ -4,19 +4,7 @@ export type ProgressMeterProps = {
   label: string;
 };
 
-/**
- * Presentation-only horizontal progress meter used by the `/stats` per-deck
- * acquisition rows (`PerDeckList`). A coral fill (`bg-brand-primary`) advances over
- * a muted track (`bg-muted`). The rendered percentage is derived once from
- * `value / max` and defensively clamped to `[0, 100]`: a non-positive `max`
- * (division by zero) and a non-finite or negative `value` all collapse to an
- * empty bar, so `aria-valuenow` and the fill width are always a valid
- * percentage — never `NaN`, which the CSSOM would silently drop and leave the
- * block-level fill at full container width (a misleading "100%" bar). The outer
- * track carries the `progressbar` a11y roles (`aria-label` / `aria-valuenow` /
- * `aria-valuemin` / `aria-valuemax`). It is a pure stateless
- * component (no hooks), so it intentionally omits `"use client"`.
- */
+// CSS ignores NaN% widths, leaving the fill at full width and falsely indicating 100%.
 export function ProgressMeter({ value, max, label }: ProgressMeterProps) {
   const safeValue = Number.isFinite(value) ? value : 0;
   const pct = max > 0 ? Math.min(100, Math.max(0, (safeValue / max) * 100)) : 0;

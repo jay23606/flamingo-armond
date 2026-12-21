@@ -8,10 +8,6 @@ interface CardgroupsToolbarProps {
   onSearchInputChange: (value: string) => void;
 }
 
-/**
- * Toolbar for the /cardgroups listing page.
- * Renders a search input that filters cardgroups by name (case-insensitive).
- */
 export function CardgroupsToolbar({ searchInput, onSearchInputChange }: CardgroupsToolbarProps) {
   const t = useTranslations("Cardgroups");
 

@@ -1,7 +1,5 @@
 import { graphql } from "@/generated";
 
-// Cardgroup queries
-
 export const CardgroupQuery = graphql(`
   query Cardgroup($id: ID!) {
     cardgroup(id: $id) {
@@ -11,8 +9,6 @@ export const CardgroupQuery = graphql(`
     }
   }
 `);
-
-// Cardgroup mutations
 
 export const CreateCardgroupMutation = graphql(`
   mutation CreateCardgroup($input: NewCardgroupInput!) {

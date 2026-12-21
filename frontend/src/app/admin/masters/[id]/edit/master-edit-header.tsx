@@ -67,7 +67,6 @@ export function MasterEditHeader({ master, cardCount }: Props) {
       switch (outcome.status) {
         case "validation":
         case "success":
-          // `run` stored the field error / fired `onSettingsSaved` respectively.
           return;
         case "auth":
           showAuthToast(outcome.kind);
@@ -160,20 +159,12 @@ export function MasterEditHeader({ master, cardCount }: Props) {
   const publishLabel = published ? t("unpublish") : t("publish");
   const statusLabel = published ? t("statusPublished") : t("statusDraft");
 
-  // App-bar meta: the muted card count only. The publish-status indicator moved
-  // out to the title-row `status` slot below, so the count is breakpoint-agnostic
-  // and renders once.
   const meta = (
     <span className="text-sm text-muted-foreground">{t("cardCount", { count: cardCount })}</span>
   );
 
-  // Status indicator centered directly below the deck title, reading as an
-  // attribute of it. Mobile gets the interactive chip (the only publish
-  // affordance there); desktop gets the read-only badge, since the publish
-  // action lives in the app-bar split button.
   const status = (
     <>
-      {/* Mobile: interactive status chip doubles as the publish trigger. */}
       <div className="md:hidden">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -207,8 +198,6 @@ export function MasterEditHeader({ master, cardCount }: Props) {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {/* Desktop: read-only display badge; the publish action lives in the
-          app-bar split button. */}
       <MasterStatusBadge
         published={published}
         data-testid="master-edit-status-badge"
@@ -219,7 +208,6 @@ export function MasterEditHeader({ master, cardCount }: Props) {
 
   const actions = (
     <>
-      {/* Mobile overflow: deck-lifecycle only (settings + delete). */}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -253,7 +241,6 @@ export function MasterEditHeader({ master, cardCount }: Props) {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* Desktop split button: publish primary + settings/delete dropdown. */}
       <div className="hidden shrink-0 items-center md:flex">
         <Button
           type="button"

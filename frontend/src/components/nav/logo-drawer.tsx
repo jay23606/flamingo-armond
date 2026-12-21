@@ -24,9 +24,7 @@ import { LogoutButton } from "./logout-button";
 import { ADMIN_NAV_ITEMS, CORE_NAV_ITEMS, FOOTER_NAV_ITEMS } from "./nav-items";
 
 interface LogoDrawerProps {
-  /** Required user record. Callers must pass a value or explicit null. */
   user: { email: string | null } | null;
-  /** Required admin flag — callers must explicitly pass false for non-admins. */
   isAdmin: boolean;
 }
 
@@ -39,10 +37,7 @@ export function LogoDrawer({ user, isAdmin }: LogoDrawerProps) {
   const tCardgroups = useTranslations("Cardgroups");
   const pathname = usePathname();
   const router = useRouter();
-  // Hooks must run unconditionally (Rules of Hooks); only `open(...)` is called
-  // conditionally inside the role branch of the click handler below.
   const { open } = useSheetSearchParam();
-  // Anonymous users get no '+'; the resolver returns null for unknown routes too.
   const createAction = user ? resolveHeaderCreateAction(pathname) : null;
 
   const showSearch = user ? shouldShowHeaderSearch(pathname) : false;
@@ -51,10 +46,6 @@ export function LogoDrawer({ user, isAdmin }: LogoDrawerProps) {
   const [searchActive, setSearchActive] = useState(false);
   const [searchVisible, setSearchVisible] = useState(false);
 
-  // The page owns the search bar + filter state; it reports back the active
-  // (filter applied) and visible (bar open) flags so the trigger can show the
-  // active dot and reflect aria-expanded. When the bar closes, return focus to
-  // the trigger.
   useEffect(() => {
     return subscribeFlamingo(FLAMINGO_EVENT.searchState, (detail) => {
       if (!detail) return;
@@ -67,14 +58,8 @@ export function LogoDrawer({ user, isAdmin }: LogoDrawerProps) {
     });
   }, []);
 
-  // The '+' affordance dispatches a cancelable event so an in-context drawer can
-  // claim the action (LearnAddCardSheet / cardgroup / card sheets listen and call
-  // preventDefault). When no listener is mounted the event is uncancelled and we
-  // fall back to the full-page route. The role and master actions write URL
-  // state directly.
   function handleCreate() {
     if (!createAction) return;
-    // The menu kind is rendered as a dropdown, not a click-to-dispatch button.
     if (createAction.kind === "deck-add-menu") return;
     switch (createAction.kind) {
       case "cardgroup": {
@@ -90,15 +75,10 @@ export function LogoDrawer({ user, isAdmin }: LogoDrawerProps) {
             detail: { cardgroupId: createAction.cardgroupId },
           })
         ) {
-          // `href` is already single-encoded by the resolver, including the
-          // returnTo param on learn routes — push it as-is.
           router.push(createAction.href);
         }
         return;
       }
-      // Both role and master have no separate-page target: they open the
-      // create sheet by writing ?new=true to the current path. The page's own
-      // useSheetSearchParam picks it up and renders its create FormSheet.
       case "role":
       case "master": {
         open({ mode: "new" });

@@ -7,12 +7,7 @@ import (
 	"backend/internal/database"
 )
 
-// TestStabilityBeforeDownUpRoundtrip proves that the target migration drops and
-// restores swipe_records.stability_before without leaving the schema behind the
-// latest migration version.
-//
-// t.Parallel() is intentionally absent: the test runs a global migration
-// down/up that would race other tests in the package.
+// Global migrations would race other tests if run in parallel.
 func TestStabilityBeforeDownUpRoundtrip(t *testing.T) {
 	const (
 		beforeStabilityBefore uint = 20260719000000
@@ -41,12 +36,10 @@ func TestStabilityBeforeDownUpRoundtrip(t *testing.T) {
 		}
 	}()
 
-	// Reapply only stability_before below; t.Cleanup restores the rest.
 	if err := m.Migrate(beforeStabilityBefore); err != nil {
 		t.Fatalf("migrate to version %d: %v", beforeStabilityBefore, err)
 	}
 	requireColumnMissing(t, ctx, sqlDB, "swipe_records", "stability_before")
-	// The sibling snapshot columns from the earlier migration must survive.
 	requireColumnExists(t, ctx, sqlDB, "swipe_records", "phase_before")
 	requireColumnExists(t, ctx, sqlDB, "swipe_records", "scheduled_days_before")
 

@@ -32,8 +32,7 @@ describe("learnDayKey", () => {
   });
 
   it("defaults to the current system time when called with no argument", () => {
-    // Bracket the no-argument call so the assertion holds even if the clock
-    // crosses the JST boundary mid-test.
+    // The clock may cross the JST boundary mid-test.
     const before = learnDayKey(new Date());
     const actual = learnDayKey();
     const after = learnDayKey(new Date());

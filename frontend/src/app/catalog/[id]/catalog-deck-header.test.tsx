@@ -94,7 +94,6 @@ describe("<CatalogDeckHeader>", () => {
   it("renders the import CTA below the deck description, not in the app-bar", () => {
     renderHeader(FULL_DECK);
     const btn = screen.getByTestId("catalog-deck-import-deck-1");
-    // It follows the description in document order (below the header content).
     const description = screen.getByTestId("catalog-deck-description");
     expect(
       description.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING,

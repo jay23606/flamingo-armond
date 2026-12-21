@@ -6,13 +6,6 @@ import { cn } from "@/lib/utils";
 
 type Mastery = MyLearningStatsQuery["myLearningStats"]["mastery"];
 
-/**
- * Hero card for `/stats`: the acquired-words headline plus a three-tier mastery
- * funnel (in-progress → learned → mature). The funnel segments are weighted by
- * `flexGrow` so their widths encode the tier counts; a zero-count tier collapses
- * to nothing. A legend row under the bar restates each tier's colour, label, and
- * count. Only rendered when the learner has studied at least one card.
- */
 export function MasterySummary({ mastery }: { mastery: Mastery }) {
   const t = useTranslations("Stats");
   const format = useFormatter();

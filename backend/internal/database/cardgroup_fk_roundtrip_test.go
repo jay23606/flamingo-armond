@@ -7,13 +7,7 @@ import (
 	"backend/internal/database"
 )
 
-// TestSwipeRecordsCardgroupFKDownUpRoundtrip proves that the target migration
-// drops and restores both the swipe_records.cardgroup_id foreign key and the
-// single-column index that backs it, without leaving the schema behind the latest
-// migration version.
-//
-// t.Parallel() is intentionally absent: the test runs a global migration
-// down/up that would race other tests in the package.
+// Running global migrations in parallel would race other tests in the package.
 func TestSwipeRecordsCardgroupFKDownUpRoundtrip(t *testing.T) {
 	const (
 		beforeCardgroupFK uint = 20260720000000
@@ -47,7 +41,6 @@ func TestSwipeRecordsCardgroupFKDownUpRoundtrip(t *testing.T) {
 		}
 	}()
 
-	// Reapply only the cardgroup FK below; t.Cleanup restores the rest.
 	if err := m.Migrate(beforeCardgroupFK); err != nil {
 		t.Fatalf("migrate to version %d: %v", beforeCardgroupFK, err)
 	}

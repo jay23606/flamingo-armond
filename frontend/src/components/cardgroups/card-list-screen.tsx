@@ -93,10 +93,8 @@ export type SectionHeaderArgs = {
   onBatchImport: () => void;
 };
 
-/** A connection edge as the screen consumes it (CardRow needs only id/front/back). */
 type CardListEdge = { cursor: string; node: { id: string; front: string; back: string } };
 
-/** The connection-hook result the screen reads (a structural subset of UseConnectionPaginationResult). */
 interface CardListConnection {
   edges: CardListEdge[];
   pageInfo: { hasNextPage: boolean };
@@ -108,7 +106,6 @@ interface CardListConnection {
   queryError: unknown;
 }
 
-/** The card mutations the screen drives (the shape of useEntityCardMutations' return). */
 interface CardListMutations {
   createCard: (values: CardFormValues) => Promise<CreateCardOutcome>;
   overwriteBack: (id: string, back: string) => Promise<CardMutationOutcome>;
@@ -127,38 +124,17 @@ interface CardListMutations {
 }
 
 export interface CardListScreenProps {
-  /** Header-takeover search state (owned by the wrapper; drives the search UI). */
   search: ReturnType<typeof useHeaderTakeoverSearch>;
-  /** Pagination/connection result from the entity's connection hook. */
   connection: CardListConnection;
-  /** The entity's card mutations (from useEntityCardMutations via the wrapper). */
   mutations: CardListMutations;
-  /** Owner id (cardgroupId / masterId) — for the add-card event match and bulk-delete log. */
   ownerId: string;
-  /**
-   * Global add-card event wiring. `name` is the FLAMINGO_EVENT key; `matches`
-   * stays a per-wrapper closure (it reads the entity-specific `detail` field).
-   */
   addCardEvent: { name: FlamingoEventName; matches: (detail: unknown) => boolean };
-  /** Bulk-delete rejection log shape: scope tag + the owner-id key name. */
   bulkDeleteLog: { scope: string; ownerKey: string };
-  /** Renders the section header with the live totalCount and sheet openers. */
   sectionHeader: (args: SectionHeaderArgs) => ReactNode;
-  /** Batch-import sheet title (cards: ellipsis span; master: plain deck name). */
   importSheetTitle: ReactNode;
-  /** Batch-import form slot; receives the shared close handlers. */
   renderImportForm: (args: { onImported: () => void; onCancel: () => void }) => ReactNode;
 }
 
-/**
- * Shared orchestration for the cards (`/cardgroups/[id]/edit`) and master-cards
- * (`/admin/masters/[id]/edit/cards`) list screens. Owns the presentational state
- * (sheets, editing row, row refs, bulk selection), the add/update/bulk-delete
- * handlers, and the full render (search bar, error banners, list, three
- * FormSheets, and the ConnectionListFooter). The two per-entity wrappers supply
- * the connection + mutation hook results, section header, add-card event,
- * and batch-import sheet as props.
- */
 export function CardListScreen({
   search,
   connection,
@@ -201,7 +177,6 @@ export function CardListScreen({
   } = mutations;
 
   const [batchImportOpen, setBatchImportOpen] = useState(false);
-  // Per-card SwipeableRow handles; lets a row close any half-open sibling.
   const rowRefs = useRef<Map<string, RefObject<SwipeableRowHandle | null>>>(new Map());
   const selection = useBulkSelection<string>();
 
@@ -217,7 +192,6 @@ export function CardListScreen({
 
   const queryBannerError = getBackendErrorBanner(queryError);
   const bulkDeleteBannerError = getBackendErrorBanner(bulkDeleteError);
-  // Raw per-row delete error → localized banner copy (server message or fallback).
   const deleteRowBannerError =
     deleteRowError !== null ? (getBackendErrorBanner(deleteRowError) ?? t("deleteError")) : null;
 
@@ -227,10 +201,7 @@ export function CardListScreen({
     }
   }, []);
 
-  // Stable, id-parameterized row handlers so every CardRow receives the same
-  // callback identity across renders. Combined with `memo` on CardRow, a search
-  // keystroke (which re-renders this screen via the immediate `search.input`)
-  // re-renders only the search input, not the N accumulated gesture rows.
+  // Stable row callbacks keep search keystrokes from re-rendering all accumulated gesture rows.
   const cardDeletedLabel = t("cardDeleted");
   const getRowRef = useCallback((id: string): RefObject<SwipeableRowHandle | null> => {
     let ref = rowRefs.current.get(id);
@@ -265,8 +236,6 @@ export function CardListScreen({
     });
   }, [addCardEvent, sheet.openAddSheet]);
 
-  // The header "+" Add menu opens batch import via a global event (mobile path);
-  // the desktop split-button calls onBatchImport directly. Both end at openBatchImport.
   useEffect(() => {
     return subscribeFlamingo(FLAMINGO_EVENT.batchImport, (detail) => {
       if (detail?.ownerId !== ownerId) return;

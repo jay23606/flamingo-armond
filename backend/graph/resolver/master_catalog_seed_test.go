@@ -10,8 +10,6 @@ import (
 	"backend/internal/domain"
 )
 
-// TestMutationResolver_SeedDefaultStarterCardgroups_Success verifies that the
-// resolver maps seeded cardgroups to the wire payload and returns no error.
 func TestMutationResolver_SeedDefaultStarterCardgroups_Success(t *testing.T) {
 	t.Parallel()
 

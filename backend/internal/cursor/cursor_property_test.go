@@ -13,15 +13,11 @@ import (
 	"backend/internal/cursor"
 )
 
-// genField draws valid UTF-8 including the JSON and base64 delimiter characters.
 var genField = rapid.OneOf(
 	rapid.String(),
 	rapid.StringOf(rapid.RuneFrom([]rune(`"\:,{}[]/+= `+"\x00\n\u2028\U0001F600"))),
 )
 
-// TestEncode_Property_V1RoundTrip: for any byte string id, Decode(Encode(id))
-// returns id with HasOrdering=false, and the envelope is "v1:" + unpadded
-// URL-safe base64.
 func TestEncode_Property_V1RoundTrip(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -37,8 +33,6 @@ func TestEncode_Property_V1RoundTrip(t *testing.T) {
 	})
 }
 
-// TestEncodeV2_Property_RoundTrip: for any valid-UTF-8 payload, Decode(EncodeV2(p))
-// returns p with HasOrdering=true regardless of the input flag.
 func TestEncodeV2_Property_RoundTrip(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -57,8 +51,6 @@ func TestEncodeV2_Property_RoundTrip(t *testing.T) {
 	})
 }
 
-// TestDecode_Property_V2RejectsTrailingData: a valid v2 body followed by any
-// suffix that is not pure JSON whitespace is rejected.
 func TestDecode_Property_V2RejectsTrailingData(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -76,9 +68,6 @@ func TestDecode_Property_V2RejectsTrailingData(t *testing.T) {
 	})
 }
 
-// FuzzDecode: Decode never panics, a bare (unprefixed) input passes through as
-// the id, and an accepted v2 cursor re-encodes to a cursor that decodes to the
-// same payload.
 func FuzzDecode(f *testing.F) {
 	for _, s := range []string{"", "v1:", "v2:", "v1:c2hvcnQ", cursor.EncodeV2(cursor.Payload{ID: "a", OrderBy: "name", Direction: "ASC", OrderKey: "k"}), "f47ac10b-58cc-4372-a567-0e02b2c3d479"} {
 		f.Add(s)

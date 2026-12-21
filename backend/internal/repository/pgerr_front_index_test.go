@@ -1,9 +1,5 @@
 package repository
 
-// White-box tests for classifyFrontIndexRowTooLarge. It is unexported, so the
-// tests live in the same package; every case fabricates its error, mirroring
-// pgerr_text_length_test.go, so no live DB is required.
-
 import (
 	"errors"
 	"testing"

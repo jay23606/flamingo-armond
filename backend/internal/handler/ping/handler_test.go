@@ -132,7 +132,6 @@ func TestHandler_RateLimiter_429(t *testing.T) {
 	repo := &fakePingRepo{}
 	h := New(repo, testToken)
 
-	// Register route with rate limiter to get real middleware chain.
 	e.POST("/internal/ping", h.Handle, h.RateLimiter())
 
 	got200 := false
@@ -140,7 +139,6 @@ func TestHandler_RateLimiter_429(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		req := httptest.NewRequest(http.MethodPost, "/internal/ping", nil)
 		req.Header.Set("Authorization", "Bearer "+testToken)
-		// Use a fixed IP so all requests share the same rate-limiter bucket.
 		req.Header.Set("X-Real-IP", "192.0.2.1")
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, req)

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// redirect() throws in the Next.js server runtime; the mock reproduces that so
-// requireAuthenticated's control flow is exercised the same way in tests.
+// The mock must throw because redirect() throws in the Next.js server runtime.
 const REDIRECT_PREFIX = "REDIRECT:";
 
 vi.mock("next/navigation", () => ({

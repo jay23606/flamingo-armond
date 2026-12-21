@@ -1,10 +1,5 @@
 package usecase
 
-// White-box tests for translateTextLengthViolation, the usecase-side half of the
-// 23514 CHECK and 54000 index-row backstops. The function is unexported so the
-// tests live in the same package; no DB is required because the repository error
-// is constructed directly.
-
 import (
 	"context"
 	"errors"
@@ -63,10 +58,6 @@ func TestTranslateTextLengthViolation(t *testing.T) {
 	}
 }
 
-// TestTranslateTextLengthViolation_PassesThroughUnrelatedErrors pins the
-// pre-filter contract: a nil return means the caller falls through to its own
-// eris.Wrap, so an unrelated infrastructure failure keeps classifying as
-// INTERNAL rather than being mislabelled as bad user input.
 func TestTranslateTextLengthViolation_PassesThroughUnrelatedErrors(t *testing.T) {
 	t.Parallel()
 
@@ -75,10 +66,6 @@ func TestTranslateTextLengthViolation_PassesThroughUnrelatedErrors(t *testing.T)
 	assert.Nil(t, translateTextLengthViolation(repository.ErrCardDuplicateFront))
 }
 
-// TestCardgroupUsecase_Create_TextLengthViolation_SurfacesAsValidationOutcome
-// pins the deck-name half of the wiring: the repository classifies the 23514
-// CHECK violation and the usecase must lift it into the outcome's Validation
-// variant (BAD_USER_INPUT on "name"), not wrap it into an internal error.
 func TestCardgroupUsecase_Create_TextLengthViolation_SurfacesAsValidationOutcome(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{
@@ -98,10 +85,6 @@ func TestCardgroupUsecase_Create_TextLengthViolation_SurfacesAsValidationOutcome
 	assert.Contains(t, outcome.Validation.Message, "too long")
 }
 
-// TestCopyMasterToUser_TextLengthViolation_BecomesValidationError covers the
-// master-deck copy path, which reaches cardgroupRepo.CreateTx (the deck name is
-// copied verbatim from the master) and cardRepo.UpsertManyTx (the card bodies).
-// Both classified errors must survive the tx-level wrap as BAD_USER_INPUT.
 func TestCopyMasterToUser_TextLengthViolation_BecomesValidationError(t *testing.T) {
 	t.Parallel()
 
@@ -145,10 +128,6 @@ func TestCopyMasterToUser_TextLengthViolation_BecomesValidationError(t *testing.
 	})
 }
 
-// TestCardImportUsecase_TextLengthViolation_BecomesValidationError pins the bulk
-// half: cardRepo.UpsertManyTx is the batch-import writer, and its classified
-// 23514 error must reach the caller as BAD_USER_INPUT on the offending column
-// rather than being swallowed by the tx-level eris.Wrap into an internal error.
 func TestCardImportUsecase_TextLengthViolation_BecomesValidationError(t *testing.T) {
 	t.Parallel()
 
@@ -171,9 +150,6 @@ func TestCardImportUsecase_TextLengthViolation_BecomesValidationError(t *testing
 	}
 }
 
-// TestCardgroupUsecase_Update_TextLengthViolation_SurfacesAsValidationOutcome is
-// the rename sibling: the GORM Updates statement wraps a distinct error branch,
-// so it needs its own assertion.
 func TestCardgroupUsecase_Update_TextLengthViolation_SurfacesAsValidationOutcome(t *testing.T) {
 	t.Parallel()
 	repo := &mockCardgroupRepository{

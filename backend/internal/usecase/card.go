@@ -26,7 +26,6 @@ type CardgroupRepositoryForCard interface {
 	FindByID(ctx context.Context, id string) (*domain.Cardgroup, error)
 }
 
-// CardUsecase is the card CRUD and paginated-list surface.
 type CardUsecase interface {
 	Create(ctx context.Context, in CreateCardInput) (CreateCardOutcome, error)
 	Update(ctx context.Context, id string, in UpdateCardInput) (UpdateCardOutcome, error)
@@ -64,21 +63,11 @@ type CreateCardInput struct {
 	Back        string
 }
 
-// CreateCardOutcome is the usecase-level result returned by Create. Exactly one
-// of Card or Duplicate is non-nil. The duplicate-front case is surfaced as a
-// typed value (not an `error`) so the resolver maps it to the
-// model.CardDuplicateFrontError union variant rather than placing it in the
-// errors array; model.CreateCardSuccess carries the happy-path result.
 type CreateCardOutcome struct {
-	// Card is the newly persisted card on the happy path. Non-nil iff Duplicate is nil.
-	Card *domain.Card
-	// Duplicate carries the existing card's identity when the (cardgroup_id, front)
-	// unique index is violated. Non-nil iff Card is nil.
+	Card      *domain.Card
 	Duplicate *DuplicateCardInfo
 }
 
-// DuplicateCardInfo identifies the existing card that collided with a create
-// attempt on the (cardgroup_id, front) unique index.
 type DuplicateCardInfo struct {
 	ExistingID   string
 	ExistingBack string
@@ -89,11 +78,6 @@ type UpdateCardInput struct {
 	Back  *string
 }
 
-// UpdateCardOutcome is the result of CardUsecase.Update. Exactly one of Card
-// or Validation is non-nil on a nil-error return: a successful patch carries
-// the updated Card; a front/back that fails validation surfaces via Validation
-// so the resolver maps it to the UpdateCardResult union's InputValidationError
-// variant.
 type UpdateCardOutcome struct {
 	Card       *domain.Card
 	Validation *InputValidationInfo
@@ -101,15 +85,11 @@ type UpdateCardOutcome struct {
 
 var cardOrdering = cursorOrderingOf(repository.CardPageOrder)
 
-// CardConnectionInput captures the GraphQL pagination arguments. Pointer
-// fields preserve "absent" semantics from the schema.
 type CardConnectionInput struct {
 	CardgroupID string
 	First       *int
-	After       *string // raw GraphQL ID string (cursor = card UUID)
-	// Search is optional; nil disables the filter. The usecase normalizes
-	// whitespace-only strings to nil before reaching the repository.
-	Search *string
+	After       *string
+	Search      *string
 }
 
 const (
@@ -118,11 +98,6 @@ const (
 	maxBulkDelete   = 100
 )
 
-// Create persists a new card and returns a CreateCardOutcome that signals the
-// duplicate-front case as data (via outcome.Duplicate) rather than as an error.
-// Real failures — unauthenticated caller, validation, infrastructure — are still
-// returned as the second return value so the resolver can wrap them via
-// gqlerr.FromUsecaseError into the wire-format GraphQL error.
 func (u *cardUsecase) Create(ctx context.Context, in CreateCardInput) (CreateCardOutcome, error) {
 	user := auth.UserFrom(ctx)
 	if err := requireCallerSub(user); err != nil {
@@ -151,9 +126,7 @@ func (u *cardUsecase) Create(ctx context.Context, in CreateCardInput) (CreateCar
 			}
 			return CreateCardOutcome{Duplicate: dup}, nil
 		}
-		// A cardgroup deleted between authorizeCardgroupOrBadInput and the insert
-		// surfaces as an FK violation; map it to the gate's own message rather
-		// than INTERNAL.
+		// A concurrent cardgroup deletion after authorization can cause a foreign key violation on insert.
 		if translated := translateCardCardgroupNotFound(err); translated != nil {
 			return CreateCardOutcome{}, translated
 		}
@@ -165,10 +138,7 @@ func (u *cardUsecase) Create(ctx context.Context, in CreateCardInput) (CreateCar
 	return CreateCardOutcome{Card: card}, nil
 }
 
-// Update applies a front/back patch to a card the caller owns. An unknown id
-// and a card in another user's cardgroup both return ucerr.ErrUnauthenticated,
-// so the mutation cannot be used as an existence oracle over other users' card
-// ids.
+// Distinguishing missing cards from foreign cards would expose other users’ card IDs.
 func (u *cardUsecase) Update(ctx context.Context, id string, in UpdateCardInput) (UpdateCardOutcome, error) {
 	user := auth.UserFrom(ctx)
 	if err := requireCallerSub(user); err != nil {
@@ -185,7 +155,6 @@ func (u *cardUsecase) Update(ctx context.Context, id string, in UpdateCardInput)
 		return UpdateCardOutcome{}, err
 	}
 
-	// Stage edits on the card loaded for authorization.
 	frontPatch, backPatch, info, err := stageCardFacePatch(existing, in.Front, in.Back, "usecase: card")
 	if err != nil {
 		return UpdateCardOutcome{}, err
@@ -201,9 +170,7 @@ func (u *cardUsecase) Update(ctx context.Context, id string, in UpdateCardInput)
 	return UpdateCardOutcome{Card: updated}, nil
 }
 
-// Delete removes a card the caller owns. An unknown id and a card in another
-// user's cardgroup both return ucerr.ErrUnauthenticated, so the mutation cannot
-// be used as an existence oracle over other users' card ids.
+// Distinguishing missing cards from foreign cards would expose other users’ card IDs.
 func (u *cardUsecase) Delete(ctx context.Context, id string) error {
 	user := auth.UserFrom(ctx)
 	if err := requireCallerSub(user); err != nil {
@@ -225,8 +192,6 @@ func (u *cardUsecase) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// ListCardsByCardgroupConnection paginates a cardgroup's cards using
-// Relay-style forward-only (first/after) cursors.
 func (u *cardUsecase) ListCardsByCardgroupConnection(
 	ctx context.Context, in CardConnectionInput,
 ) (*Connection[*domain.Card], error) {
@@ -250,9 +215,6 @@ func (u *cardUsecase) ListCardsByCardgroupConnection(
 		return nil, err
 	}
 
-	// Normalize: nil and whitespace-only both mean "no filter". After this,
-	// a non-nil search pointer is guaranteed to hold a non-empty, trimmed
-	// string — the repository can rely on this invariant.
 	search := normalizeSearch(in.Search)
 
 	return buildConnection(first, after != nil, connectionSpec[*domain.Card]{
@@ -275,8 +237,7 @@ func (u *cardUsecase) ListCardsByCardgroupConnection(
 	})
 }
 
-// resolveCardCursor skips FindByID because ID ordering needs no hydration.
-// The page query already scopes the ID boundary to the authorized cardgroup.
+// ID ordering needs no lookup because the page query scopes the cursor to the authorized cardgroup.
 func (u *cardUsecase) resolveCardCursor(cursorStr *string, ordering PageOrdering, field string) (*repository.CardCursor, error) {
 	p, present, err := decodeCursorOrBadInput(cursorStr, field)
 	if err != nil {
@@ -291,13 +252,7 @@ func (u *cardUsecase) resolveCardCursor(cursorStr *string, ordering PageOrdering
 	return &repository.CardCursor{ID: p.ID}, nil
 }
 
-// BulkDelete removes the cards in `ids` whose cardgroup is owned by the
-// authenticated caller. Ownership is enforced exclusively by the SQL subselect
-// in DeleteByIDs (one DELETE scoped to cardgroups owned by the caller);
-// foreign-owned ids are silently skipped at the SQL layer. Malformed (non-UUID)
-// ids cannot exist and are silently dropped before the SQL runs. Returns the
-// number of rows actually deleted. At most maxBulkDelete ids may be supplied
-// per call; exceeding the cap returns BAD_USER_INPUT.
+// The SQL subquery is the only ownership check for bulk deletes.
 func (u *cardUsecase) BulkDelete(ctx context.Context, ids []string) (int64, error) {
 	user := auth.UserFrom(ctx)
 	if err := requireCallerSub(user); err != nil {

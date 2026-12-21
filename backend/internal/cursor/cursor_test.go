@@ -7,15 +7,13 @@ import (
 	"backend/internal/cursor"
 )
 
-// TestDecode_MalformedV1_ReturnsError verifies that a "v1:" prefix with an
-// invalid base64 payload returns a hard error.
 func TestDecode_MalformedV1_ReturnsError(t *testing.T) {
 	t.Parallel()
 
 	cases := []string{
 		"v1:!!!not-base64!!!",
-		"v1:====",     // standard padding that RawURL rejects
-		"v1:\x00\x01", // non-printable bytes
+		"v1:====",
+		"v1:\x00\x01",
 	}
 	for _, c := range cases {
 		t.Run(c, func(t *testing.T) {
@@ -28,13 +26,6 @@ func TestDecode_MalformedV1_ReturnsError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// v2 envelope
-// ---------------------------------------------------------------------------
-
-// TestDecode_MalformedV2_ReturnsError verifies that a "v2:" prefix whose
-// payload is not valid base64, or whose decoded bytes are not the expected
-// JSON body, returns a hard error the usecase maps to BAD_USER_INPUT.
 func TestDecode_MalformedV2_ReturnsError(t *testing.T) {
 	t.Parallel()
 
@@ -54,13 +45,6 @@ func TestDecode_MalformedV2_ReturnsError(t *testing.T) {
 	}
 }
 
-// TestDecode_StructurallyIncompleteV2_ReturnsError pins the hand-crafted-body
-// cases that a plain-string v2Body would have accepted. A missing or null "k"
-// used to decode to "" — a legal ordering-key value for the ID orderings — so
-// the body was served as a real bookmark whose text boundary was the empty
-// string, silently returning the wrong page. Every field is now required to be
-// present and non-null, unknown keys are rejected, and a second JSON value
-// after the object is rejected.
 func TestDecode_StructurallyIncompleteV2_ReturnsError(t *testing.T) {
 	t.Parallel()
 

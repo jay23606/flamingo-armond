@@ -15,15 +15,10 @@ import (
 	"backend/internal/repository"
 )
 
-// mcWalkDeckID is the master deck every walk pages through.
 const mcWalkDeckID = "deck-1"
 
-// mcWalkForeignDeckID owns the one fixture row that must never surface: it backs
-// the cross-deck cursor guard.
 const mcWalkForeignDeckID = "deck-2"
 
-// masterCardWalkRepo pages in (position ASC, id ASC) order.
-// FindByID sees edits made between page requests.
 type masterCardWalkRepo struct {
 	panicMasterCardRepo
 
@@ -39,9 +34,6 @@ func (r *masterCardWalkRepo) FindByID(_ context.Context, id string) (*domain.Mas
 	return nil, repository.ErrNotFound
 }
 
-// mcWalkCursorKey extracts the position boundary the ordering compares against.
-// A cursor that reaches the repository without its position populated is a
-// usecase bug, so it is surfaced rather than defaulted to a zero key.
 func mcWalkCursorKey(c *repository.MasterCardCursor) (int, error) {
 	if c.Position == nil {
 		return 0, eris.New("masterCardWalkRepo: cursor is missing the position column")
@@ -49,8 +41,6 @@ func mcWalkCursorKey(c *repository.MasterCardCursor) (int, error) {
 	return *c.Position, nil
 }
 
-// mcAfterInAscTuple reports whether a row sorts strictly after the cursor under
-// the (orderKey ASC, id ASC) total order the repository emits.
 func mcAfterInAscTuple(rowKey int, rowID string, curKey int, curID string) bool {
 	if rowKey == curKey {
 		return rowID > curID
@@ -107,12 +97,8 @@ func (r *masterCardWalkRepo) CountByMasterCardgroup(ctx context.Context, masterC
 	return total, nil
 }
 
-// mcWalkBase is a fixed instant so the fixture timestamps are deterministic.
 var mcWalkBase = time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
 
-// newMasterCardWalkFixture builds five rows in mcWalkDeckID whose position ASC
-// order is mc-a, mc-b, mc-c, mc-d, mc-e, plus one row in a different deck so the
-// deck filter and the cross-deck cursor guard have something to reject.
 func newMasterCardWalkFixture() *masterCardWalkRepo {
 	mk := func(id string, pos int) *domain.MasterCard {
 		return &domain.MasterCard{
@@ -134,9 +120,6 @@ func newMasterCardWalkFixture() *masterCardWalkRepo {
 	}}
 }
 
-// newMasterCardWalkUsecase wires the walk repo behind an admin-gated usecase.
-// The deck repo answers FindPublishedByID so the public listing's published-only
-// gate passes; the admin listing never touches it.
 func newMasterCardWalkUsecase(repo *masterCardWalkRepo) MasterCardUsecase {
 	deckRepo := &mockMasterCardgroupReadRepo{
 		findPublishedByIDFn: func(id string) (*domain.MasterCardgroup, error) {
@@ -146,7 +129,6 @@ func newMasterCardWalkUsecase(repo *masterCardWalkRepo) MasterCardUsecase {
 	return NewMasterCardUsecase(nil, repo, deckRepo, newTestAdminGate(true), newTestLogger())
 }
 
-// mcWalkIDs lists the master card ids of a page in order.
 func mcWalkIDs(out *Connection[*domain.MasterCard]) []string {
 	ids := make([]string, 0, len(out.Items))
 	for _, c := range out.Items {
@@ -155,7 +137,6 @@ func mcWalkIDs(out *Connection[*domain.MasterCard]) []string {
 	return ids
 }
 
-// mcFetchWalkPage runs one forward page of size two, optionally after a cursor.
 func mcFetchWalkPage(t *testing.T, uc MasterCardUsecase, after *string) *Connection[*domain.MasterCard] {
 	t.Helper()
 	first := 2
@@ -170,9 +151,6 @@ func mcFetchWalkPage(t *testing.T, uc MasterCardUsecase, after *string) *Connect
 	return out
 }
 
-// TestMasterCardCursorWalk_OrderKeysCoverEveryReturnedRow verifies the usecase
-// output carries the ordering metadata the resolver needs to emit a v2 cursor
-// for every edge, not just the page boundaries.
 func TestMasterCardCursorWalk_OrderKeysCoverEveryReturnedRow(t *testing.T) {
 	t.Parallel()
 
@@ -192,10 +170,7 @@ func TestMasterCardCursorWalk_OrderKeysCoverEveryReturnedRow(t *testing.T) {
 	}
 }
 
-// TestResolveMasterCardCursor_V2ForeignDeck_ReturnsCursorNotFound verifies the
-// cross-deck guard is not bypassed by a v2 cursor. A v2 cursor can hydrate its
-// ordering column without the repository, but the deck lookup must still run or
-// the endpoint becomes an existence oracle over other decks' card ids.
+// Skipping the deck check would reveal whether card IDs exist in other decks.
 func TestResolveMasterCardCursor_V2ForeignDeck_ReturnsCursorNotFound(t *testing.T) {
 	t.Parallel()
 
@@ -215,11 +190,7 @@ func TestResolveMasterCardCursor_V2ForeignDeck_ReturnsCursorNotFound(t *testing.
 	assertValidationError(t, err, "after", "cursor not found")
 }
 
-// TestApplyMasterCardOrderKey_Position covers the decode half of the ordering
-// key. A malformed key must return errCursorKeyMalformed (so
-// resolveMasterCardCursor maps it to BAD_USER_INPUT) AND leave Position
-// unhydrated: a zero position written into the cursor would pass the
-// repository's nil-gate and become a bound that silently mis-pages.
+// A zero position would pass the repository's nil check and silently shift the page boundary.
 func TestApplyMasterCardOrderKey_Position(t *testing.T) {
 	t.Parallel()
 
@@ -240,8 +211,6 @@ func TestApplyMasterCardOrderKey_Position(t *testing.T) {
 	}
 }
 
-// TestMasterCardConnectionOrderKeys_Position checks the serialized position
-// in the connection output.
 func TestMasterCardConnectionOrderKeys_Position(t *testing.T) {
 	t.Parallel()
 

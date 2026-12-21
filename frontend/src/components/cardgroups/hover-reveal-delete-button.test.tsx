@@ -42,13 +42,8 @@ describe("<HoverRevealDeleteButton>", () => {
   });
 
   it("carries the base reveal classes so reduced-motion users always see it", () => {
-    // motion-reduce:opacity-100 is the load-bearing partner to SwipeableRow's
-    // reduced-motion early-return: when the swipe layer is absent this is the
-    // only delete affordance, so it must reveal under prefers-reduced-motion.
-    // Every opacity arm must carry a matching pointer-events arm ("visible iff
-    // tappable"): opacity-0 alone leaves the hidden button clickable, so a
-    // consumer relying on the base alone would ship an invisible mobile tap
-    // target without the guard here.
+    // This button is the only delete affordance when reduced motion disables the swipe layer.
+    // Every opacity class needs a matching pointer-events class because opacity-0 alone leaves the hidden button clickable.
     render(<HoverRevealDeleteButton ariaLabel="Delete widget" onDelete={vi.fn()} />);
     const cls = screen.getByRole("button", { name: "Delete widget" }).className;
     expect(cls).toContain("opacity-0");

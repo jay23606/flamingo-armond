@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-// next/navigation mock — redirect throws so the RSC aborts the same way
-// Next.js's server runtime does.
+// Next.js throws on redirect to stop server rendering.
 const REDIRECT_PREFIX = "REDIRECT:";
 
 vi.mock("next/navigation", () => ({
@@ -18,9 +17,6 @@ vi.mock("@/lib/apollo/server", () => ({
   gqlFetch: vi.fn(),
 }));
 
-// Stub StatsClient — it is a "use client" component with its own dedicated test
-// file. The RSC page test only needs to verify the auth/error routing and that
-// the fetched stats are forwarded.
 vi.mock("./stats-client", () => ({
   StatsClient: ({ stats }: { stats: unknown }) => (
     <div data-testid="stats-client" data-has-stats={stats != null ? "true" : "false"}>
@@ -33,10 +29,6 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import StatsPage from "@/app/stats/page";
 import { gqlFetch } from "@/lib/apollo/server";
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function makeStatsData() {
   return {
@@ -97,10 +89,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---------------------------------------------------------------------------
-// Auth branches
-// ---------------------------------------------------------------------------
-
 describe("StatsPage — auth branches", () => {
   test("anonymous → redirect /login, gqlFetch not called", async () => {
     setAuthStatus("anonymous");
@@ -131,10 +119,6 @@ describe("StatsPage — auth branches", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// gqlFetch error branches
-// ---------------------------------------------------------------------------
-
 describe("StatsPage — gqlFetch error branches", () => {
   test("UNAUTHENTICATED from gqlFetch → redirect /login, no console.error", async () => {
     vi.mocked(gqlFetch).mockRejectedValueOnce(
@@ -142,7 +126,6 @@ describe("StatsPage — gqlFetch error branches", () => {
     );
     await expect(StatsPage()).rejects.toThrow(`${REDIRECT_PREFIX}/login`);
     expect(redirect).toHaveBeenCalledWith("/login");
-    // The redirect path swallows the error cleanly — no log.
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 
@@ -151,16 +134,12 @@ describe("StatsPage — gqlFetch error branches", () => {
     vi.mocked(gqlFetch).mockRejectedValueOnce(otherErr);
     await expect(StatsPage()).rejects.toBe(otherErr);
     expect(redirect).not.toHaveBeenCalled();
-    // PII redaction: only the error name is logged, never the message/object.
+    // Logging the error object or message risks exposing PII.
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("[stats]"), {
       name: "Error",
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Data guard + happy path
-// ---------------------------------------------------------------------------
 
 describe("StatsPage — data guard + happy path", () => {
   test("myLearningStats null → throws server-invariant error", async () => {
@@ -182,16 +161,8 @@ describe("StatsPage — data guard + happy path", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// JSX tree helper
-// ---------------------------------------------------------------------------
-
 type StatsClientProps = { stats: unknown };
 
-/**
- * Recursively search a React element tree for the StatsClient stub element so
- * the test can inspect the props forwarded from the page.
- */
 function findStatsClientElement(node: unknown): { props: StatsClientProps } | null {
   if (node == null || typeof node !== "object") return null;
   const el = node as Record<string, unknown>;

@@ -4,9 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { CardgroupManagementClient } from "./cardgroup-management-client";
 
-// Stub the children so this test focuses on layout chrome.
-// CardgroupHeader mutation behaviour is covered by cardgroup-header.test.tsx.
-// CardgroupCardsSection behaviour is covered by cardgroup-cards-section.test.tsx.
 vi.mock("@/app/cardgroups/[id]/edit/_components/cardgroup-header", () => ({
   CardgroupHeader: ({
     cardgroup,
@@ -76,8 +73,6 @@ describe("<CardgroupManagementClient>", () => {
         }}
       />,
     );
-    // The stub invokes renderPageHeader with the initial connection count,
-    // and the CardgroupHeader stub renders it as data-testid="header-total".
     expect(screen.getByTestId("header-total")).toHaveTextContent("5");
     expect(screen.getByTestId("cards-section-id")).toHaveTextContent("cg-1");
   });

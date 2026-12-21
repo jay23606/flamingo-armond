@@ -16,10 +16,8 @@ export async function createSupabaseServerClient() {
             cookieStore.set(name, value, options);
           }
         } catch {
-          // next/headers cookies() is read-only when called from Server Component renders
-          // (Next.js restriction). Middleware handles token refresh in its own mutable
-          // response context. Route Handlers should not throw here; if they do this
-          // catch hides a real failure — diagnose via the route's own error path.
+          // Next.js Server Components have read-only cookies. Middleware can write cookies during token refresh.
+          // Cookie write failures in Route Handlers are unexpected.
         }
       },
     },

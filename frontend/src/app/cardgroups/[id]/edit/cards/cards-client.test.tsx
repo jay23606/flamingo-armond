@@ -20,12 +20,6 @@ import {
 } from "../../../../../../__tests__/utils/mock-apollo-paginated";
 import jaMessages from "../../../../../../messages/ja.json";
 
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-// Mock sonner so the Snackbar's Undo action callback can be invoked
-// programmatically. This mirrors the pattern in undo-delete.test.ts.
 let lastUndoAction: (() => void) | undefined;
 vi.mock("sonner", () => ({
   toast: vi.fn((_label: string, opts?: { action?: { onClick?: () => void } }) => {
@@ -33,13 +27,11 @@ vi.mock("sonner", () => ({
   }),
 }));
 
-// usePathname can be flipped per-test via mockUsePathname.
 const mockUsePathname = vi.fn(() => "/cardgroups/cg-1/edit");
 vi.mock("next/navigation", () => ({
   usePathname: () => mockUsePathname(),
 }));
 
-// next/link → plain anchor in jsdom.
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -56,11 +48,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// Mock SwipeableRow as a plain div so integration tests stay free of gesture
-// library internals. The `disabled` prop is forwarded as a data attribute so
-// tests can assert its value. The `close` imperative handle is wired via
-// forwardRef so closeOtherRows() calls in the production code work without
-// throwing. swipeable-row.test.tsx is the canonical test for gesture behaviour.
+// Simulating pointer events for a half-swipe is unreliable.
 vi.mock("@/components/cardgroups/swipeable-row", async () => {
   const { forwardRef } = await import("react");
   return {
@@ -88,10 +76,6 @@ vi.mock("@/components/cardgroups/swipeable-row", async () => {
 });
 
 import { CardsClient } from "./cards-client";
-
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
 
 const CG_ID = "cg-1";
 const PAGE_SIZE = 20;
@@ -164,7 +148,6 @@ function connection(
   };
 }
 
-// Default vars shape — must match cardsDefaultVars(CG_ID).
 const DEFAULT_VARS = { cardgroupId: CG_ID, first: PAGE_SIZE, search: null };
 
 function makeUpdateMock(id: string, input: { front: string; back: string }, card = CARD_1) {
@@ -268,11 +251,6 @@ function addButtonHeader({
   );
 }
 
-// ---------------------------------------------------------------------------
-// IntersectionObserver stub — capture the most recent observer's callback so
-// individual tests can fire intersection events.
-// ---------------------------------------------------------------------------
-
 let ioCallbacks: IntersectionObserverCallback[] = [];
 
 class FakeIntersectionObserver {
@@ -293,10 +271,6 @@ function fireIntersect() {
   cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
 }
 
-// ---------------------------------------------------------------------------
-// Lifecycle
-// ---------------------------------------------------------------------------
-
 let leakSpy: ApolloMockLeakSpyResult;
 
 beforeEach(() => {
@@ -314,10 +288,6 @@ afterEach(() => {
   leakSpy.assertNoLeaks();
   leakSpy.teardown();
 });
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 function Harness({ initialConn }: { initialConn: ReturnType<typeof connection> }) {
   return (
@@ -408,7 +378,6 @@ describe("<CardsClient>", () => {
 
     expect(await screen.findByText("New front")).toBeInTheDocument();
     expect(screen.getByText("Cards (3)")).toBeInTheDocument();
-    // Sheet stays open: counter increments and front field clears for the next card.
     expect(await screen.findByTestId("add-card-added-count")).toBeInTheDocument();
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByLabelText(/front/i)).toHaveValue("");
@@ -451,12 +420,10 @@ describe("<CardsClient>", () => {
     await user.type(screen.getByLabelText(/back/i), "Cebra");
     await user.click(screen.getByRole("button", { name: /^add$/i }));
 
-    // Sheet stays open (continuous add) — counter is visible; search filter still active.
     expect(await screen.findByTestId("add-card-added-count")).toBeInTheDocument();
     expect(screen.queryByText("Zebra")).not.toBeInTheDocument();
     expect(screen.getByText("Cards (1)")).toBeInTheDocument();
 
-    // Close the sheet before interacting with the search input outside the dialog.
     const dialog = screen.getByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: /cancel/i }));
 
@@ -566,7 +533,6 @@ describe("<CardsClient>", () => {
     expect(screen.queryByRole("button", { name: /^add$/i })).toBeNull();
   });
 
-  // Row click opens the edit sheet while keeping the list visible.
   it("clicking the row text opens edit mode in a sheet and Cancel reverts to view", async () => {
     const user = userEvent.setup();
     renderClient([]);
@@ -586,7 +552,6 @@ describe("<CardsClient>", () => {
     expect(screen.getByText("Hello")).toBeInTheDocument();
   });
 
-  // Keyboard activates edit mode via the Enter key.
   it("keyboard Enter on the row text enters edit mode", async () => {
     const user = userEvent.setup();
     renderClient([]);
@@ -598,7 +563,6 @@ describe("<CardsClient>", () => {
     expect(screen.getByLabelText(/front/i)).toBeInTheDocument();
   });
 
-  // Clicking the row checkbox does NOT enter edit mode.
   it("clicking the checkbox toggles selection without entering edit mode", async () => {
     const user = userEvent.setup();
     renderClient([]);
@@ -609,8 +573,6 @@ describe("<CardsClient>", () => {
     expect(screen.queryByLabelText(/^front$/i)).toBeNull();
   });
 
-  // Clicking the per-row Delete icon does NOT enter edit mode and does not
-  // surface an AlertDialog; per-row delete uses scheduleDelete + Undo instead.
   it("clicking the Delete icon does not enter edit mode and does not open AlertDialog", async () => {
     const user = userEvent.setup();
     const cache = new InMemoryCache();
@@ -624,9 +586,7 @@ describe("<CardsClient>", () => {
 
     await user.click(screen.getByTestId("card-delete-c-1"));
 
-    // Edit mode not entered.
     expect(screen.queryByLabelText(/^front$/i)).toBeNull();
-    // No AlertDialog confirmation appears for per-row delete.
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -705,8 +665,6 @@ describe("<CardsClient>", () => {
     expect(screen.getByRole("button", { name: /^save$/i })).toBeInTheDocument();
   });
 
-  // Per-row delete via scheduleDelete — row disappears immediately,
-  // 5-second timer fires real DELETE mutation.
   it("delete via Snackbar: row disappears immediately, mutation fires after 5s", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
@@ -731,13 +689,11 @@ describe("<CardsClient>", () => {
 
     await user.click(screen.getByTestId("card-delete-c-1"));
 
-    // Optimistic remove must be immediate.
     await waitFor(() => {
       expect(screen.queryByText("Hello")).not.toBeInTheDocument();
     });
     expect(mutationFired).toBe(false);
 
-    // Advance past the 5-second undo window.
     await vi.advanceTimersByTimeAsync(5000);
 
     await waitFor(() => {
@@ -745,7 +701,6 @@ describe("<CardsClient>", () => {
     });
   });
 
-  // Undo within 5s restores the row and prevents the DELETE mutation.
   it("delete then Undo within 5s restores the row and does NOT fire DELETE", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
@@ -774,23 +729,17 @@ describe("<CardsClient>", () => {
       expect(screen.queryByText("Hello")).not.toBeInTheDocument();
     });
 
-    // Click Undo before the timer elapses.
     expect(lastUndoAction).toBeDefined();
     if (lastUndoAction) lastUndoAction();
 
-    // Advance past the original window — mutation must NOT fire because the
-    // timer was cancelled.
     await vi.advanceTimersByTimeAsync(6000);
 
     expect(mutationFired).toBe(false);
 
-    // Row should be back.
     await waitFor(() => {
       expect(screen.getByText("Hello")).toBeInTheDocument();
     });
-    // Note: deleteMock is intentionally unconsumed here. MockedProvider does
-    // not warn about unused mocks, only about unmatched requests, so the leak
-    // spy stays clean and the unused entry is harmless.
+    // MockedProvider warns about unmatched requests but allows unused mocks.
   });
 
   function renderOverlappingDeletes(mocks: unknown[] = []) {
@@ -850,8 +799,6 @@ describe("<CardsClient>", () => {
     expectRows(CARD_2, CARD_3);
   });
 
-  // Pathname change triggers flushPendingDeletes — DELETE fires
-  // immediately even though the 5s window has not elapsed.
   it("pathname change flushes pending delete, firing DELETE immediately", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
@@ -887,12 +834,8 @@ describe("<CardsClient>", () => {
     await waitFor(() => {
       expect(screen.queryByText("Hello")).not.toBeInTheDocument();
     });
-    // Mutation has not fired yet — we are still inside the 5s window.
     expect(mutationFired).toBe(false);
 
-    // Flip the pathname; the Provider's useEffect body detects
-    // previousPathnameRef.current !== pathname and calls flushPendingDeletes,
-    // which commits the DELETE immediately.
     mockUsePathname.mockReturnValue("/cardgroups");
     rerender(
       <MockedProvider mocks={[deleteMock] as never} cache={cache}>
@@ -907,7 +850,6 @@ describe("<CardsClient>", () => {
     });
   });
 
-  // Search debounce — only one fetch fires after 300ms.
   it("search debounces by 300ms and fires exactly one network request", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
@@ -934,10 +876,8 @@ describe("<CardsClient>", () => {
     renderClient([searchMock], [CARD_1, CARD_2], { cache });
 
     const input = screen.getByTestId("cards-search-input");
-    // Type "hello" rapidly — debounce should collapse this into one fetch.
     await user.type(input, "hello");
 
-    // Within the debounce window, no fetch yet.
     expect(searchCalls).toBe(0);
 
     await vi.advanceTimersByTimeAsync(300);
@@ -947,10 +887,6 @@ describe("<CardsClient>", () => {
     });
   });
 
-  // searchQuery change resets the in-flight guard ref AND
-  // fetchMoreError. We verify by triggering the IO sentinel after a search
-  // change and observing that fetchMore is allowed to proceed (the guard was
-  // reset). The leak spy in afterEach catches any unmatched leaked request.
   it("searchQuery change resets fetchingRef and fetchMoreError", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
@@ -963,13 +899,11 @@ describe("<CardsClient>", () => {
       data: { cardsByCardgroupConnection: page1 },
     });
 
-    // Initial query mock (cache-served, kept defensively).
     const initialMock = {
       request: { query: CardsByCardgroupConnectionDocument, variables: DEFAULT_VARS },
       result: { data: { cardsByCardgroupConnection: page1 } },
     };
 
-    // Search "hello" → emits one card, hasNextPage=false (no fetchMore needed).
     const searchMock = {
       request: {
         query: CardsByCardgroupConnectionDocument,
@@ -980,7 +914,6 @@ describe("<CardsClient>", () => {
 
     renderClient([initialMock, searchMock], [CARD_1, CARD_2], { cache });
 
-    // Type → debounce → search mock consumed.
     const input = screen.getByTestId("cards-search-input");
     await user.type(input, "hello");
     await vi.advanceTimersByTimeAsync(300);
@@ -989,12 +922,8 @@ describe("<CardsClient>", () => {
       expect(screen.queryByText("Bye")).not.toBeInTheDocument();
       expect(screen.getByText("Hello")).toBeInTheDocument();
     });
-    // No leaks: leakSpy.assertNoLeaks() in afterEach proves the cache key
-    // matched cleanly between SSR seed, useQuery, and the search refetch.
   });
 
-  // Empty state — search yields zero matches, Clear search
-  // resets searchInput AND searchQuery.
   it("renders no-hits state with Clear search button when search has zero matches", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
@@ -1025,21 +954,17 @@ describe("<CardsClient>", () => {
     });
     expect(screen.getByText(/No cards match "xyz"/)).toBeInTheDocument();
 
-    // Clear search resets both searchInput and searchQuery.
     await user.click(screen.getByTestId("cards-clear-search"));
 
     await waitFor(() => {
       expect(input.value).toBe("");
     });
-    // After clearing, the original cards re-appear from the cache.
     await waitFor(() => {
       expect(screen.getByText("Hello")).toBeInTheDocument();
       expect(screen.getByText("Bye")).toBeInTheDocument();
     });
   });
 
-  // Empty state — zero cards, no search, shows the prompt copy. The Add card
-  // CTA lives in the section toolbar (top-right), not inside the empty state.
   it("renders no-cards empty state copy when totalCount is 0", () => {
     renderClient([], []);
 
@@ -1047,7 +972,6 @@ describe("<CardsClient>", () => {
     expect(screen.getByText("Add some new cards to get started.")).toBeInTheDocument();
   });
 
-  // Bulk delete uses AlertDialog (per-row delete uses scheduleDelete instead).
   it("bulk delete still requires AlertDialog confirmation (not scheduleDelete)", async () => {
     const user = userEvent.setup();
 
@@ -1060,18 +984,14 @@ describe("<CardsClient>", () => {
 
     renderClient([], [CARD_1, CARD_2], { cache });
 
-    // Select a card so the bulk action bar is shown.
     await user.click(screen.getByTestId("card-select-c-1"));
 
-    // The bulk action bar's Delete selected button opens an AlertDialog.
     await user.click(screen.getByTestId("cards-bulk-delete-button"));
 
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
-    // The dialog body is the bulk-delete confirmation copy.
     expect(screen.getByText(/Delete 1 cards\?/)).toBeInTheDocument();
   });
 
-  // UNAUTHENTICATED on per-row delete surfaces a banner via the deleteCommitError state.
   it("UNAUTHENTICATED on delete (after timer) surfaces banner via cards-delete-error", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
@@ -1094,7 +1014,6 @@ describe("<CardsClient>", () => {
 
     await user.click(screen.getByTestId("card-delete-c-1"));
 
-    // Advance past the undo window so commitDelete fires.
     await vi.advanceTimersByTimeAsync(5000);
 
     await waitFor(() => {
@@ -1103,7 +1022,6 @@ describe("<CardsClient>", () => {
     expect(screen.getByText("Your session expired. Please sign in again.")).toBeInTheDocument();
   });
 
-  // useQuery error surfaces a banner via the cards-query-error testid.
   it("useQuery error renders banner with cards-query-error testid", async () => {
     const queryErrorMock = {
       request: {
@@ -1121,42 +1039,33 @@ describe("<CardsClient>", () => {
     expect(banner).toHaveTextContent("boom");
   });
 
-  // Each non-editing row is wrapped in SwipeableRow.
   it("wraps each card row in SwipeableRow", () => {
     renderClient([]);
     const wrappers = screen.getAllByTestId("swipeable-row-mock");
-    // One SwipeableRow per card (CARD_1 and CARD_2).
     expect(wrappers).toHaveLength(2);
   });
 
-  // Selection mode disables swipe on all rows.
   it("disables SwipeableRow when selection mode is active", async () => {
     const user = userEvent.setup();
     renderClient([]);
 
-    // Before selection mode, disabled should be false.
     const wrappersBefore = screen.getAllByTestId("swipeable-row-mock");
     for (const w of wrappersBefore) {
       expect(w).toHaveAttribute("data-disabled", "false");
     }
 
-    // Enter selection mode by checking a card.
     await user.click(screen.getByTestId("card-select-c-1"));
 
-    // All SwipeableRow wrappers should be disabled now.
     const wrappersAfter = screen.getAllByTestId("swipeable-row-mock");
     for (const w of wrappersAfter) {
       expect(w).toHaveAttribute("data-disabled", "true");
     }
   });
 
-  // Editing a row disables swipe on that row only.
   it("disables SwipeableRow for the row currently in edit mode", async () => {
     const user = userEvent.setup();
     renderClient([]);
 
-    // Enter edit mode for CARD_1 (the mocked SwipeableRow renders children
-    // unconditionally, so the edit target remains accessible).
     await user.click(screen.getByTestId("card-edit-target-c-1"));
 
     const editingRow = screen
@@ -1170,16 +1079,10 @@ describe("<CardsClient>", () => {
     expect(idleRow).toHaveAttribute("data-disabled", "false");
   });
 
-  // T1: Issue 1 regression — per-row delete must work under active search.
-  // Before the fix, handleDeleteRow called readQuery / writeQuery with
-  // cardsDefaultVars (search: null) while useQuery was keyed on
-  // { ...cardsDefaultVars, search: searchQuery }. Under active search,
-  // readQuery returned null and the optimistic remove never happened.
   it("optimistic per-row delete works under active search filter", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
 
-    // Two cards both matching "apple" — front/back fields contain "apple".
     const APPLE_1 = {
       __typename: "Card" as const,
       id: "c-apple-1",
@@ -1204,8 +1107,6 @@ describe("<CardsClient>", () => {
       data: { cardsByCardgroupConnection: connection([APPLE_1, APPLE_2]) },
     });
 
-    // Search "apple" returns both cards. Counter proves the search refetch
-    // actually completed before we click delete.
     let searchCalls = 0;
     const searchMock = {
       request: {
@@ -1218,7 +1119,6 @@ describe("<CardsClient>", () => {
       },
     };
 
-    // The DELETE mutation for APPLE_1.
     const deleteMock = {
       request: { query: DeleteCardDocument, variables: { id: APPLE_1.id } },
       result: { data: { deleteCard: true } },
@@ -1226,18 +1126,14 @@ describe("<CardsClient>", () => {
 
     renderClient([searchMock, deleteMock], [APPLE_1, APPLE_2], { cache });
 
-    // Drive the search input → debounced searchQuery="apple".
     const input = screen.getByTestId("cards-search-input");
     await user.type(input, "apple");
     await vi.advanceTimersByTimeAsync(300);
 
-    // Wait for the search refetch to actually complete. Without this gate,
-    // the test races the debounced setSearchQuery against the click below
-    // and the optimistic remove targets the wrong cache key.
+    // Deleting before the debounced search settles can target the wrong cache key.
     await waitFor(() => {
       expect(searchCalls).toBe(1);
     });
-    // And wait for Apollo to have written the result under the search vars.
     await waitFor(() => {
       const entry = cache.readQuery({
         query: CardsByCardgroupConnectionDocument,
@@ -1246,16 +1142,8 @@ describe("<CardsClient>", () => {
       expect(entry?.cardsByCardgroupConnection.edges).toHaveLength(2);
     });
 
-    // Click delete on APPLE_1 — the optimistic remove must fire IMMEDIATELY,
-    // not after the 5s timer. Before the queryVariables fix, this assertion
-    // would fail because readQuery returned null under active search and the
-    // optimistic write never happened.
     await user.click(screen.getByTestId(`card-delete-${APPLE_1.id}`));
 
-    // Direct cache assertion: the search-keyed variant must now show ONE edge.
-    // This is the core regression assertion — the cache value under
-    // `{...DEFAULT_VARS, search: "apple"}` proves the optimistic writeQuery
-    // landed on the correct key.
     await waitFor(() => {
       const searchKeyAfter = cache.readQuery({
         query: CardsByCardgroupConnectionDocument,
@@ -1266,8 +1154,6 @@ describe("<CardsClient>", () => {
     });
   });
 
-  // T2: Issue 1 regression for bulk delete — same root cause, same fix.
-  // The bulk-delete `update` callback must read/write under queryVariables.
   it("bulk delete works under active search filter", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
@@ -1323,26 +1209,19 @@ describe("<CardsClient>", () => {
       expect(screen.getByText("apple pie")).toBeInTheDocument();
     });
 
-    // Select both cards.
     await user.click(screen.getByTestId(`card-select-${APPLE_1.id}`));
     await user.click(screen.getByTestId(`card-select-${APPLE_2.id}`));
 
-    // Open the bulk delete confirm dialog.
     await user.click(screen.getByTestId("cards-bulk-delete-button"));
     await user.click(screen.getByTestId("cards-bulk-confirm"));
 
-    // Both rows must disappear from the active-search list. Before the
-    // queryVariables fix, the bulk-delete `update` callback's readQuery
-    // returned null under active search and the cache never lost the edges.
     await waitFor(() => {
       expect(screen.queryByText("apple")).not.toBeInTheDocument();
     });
     expect(screen.queryByText("apple pie")).not.toBeInTheDocument();
   });
 
-  // T2b: bulk-delete rejection emits a structured console.error and the
-  // payload must NOT carry `err.message` (PII redaction).
-  // See .claude/rules/frontend-rsc-error-handling.md.
+  // Error messages can contain PII. See .claude/rules/frontend-rsc-error-handling.md.
   it("bulk delete rejection logs structured payload without err.message", async () => {
     const user = userEvent.setup();
 
@@ -1389,17 +1268,12 @@ describe("<CardsClient>", () => {
     );
     expect(errorCall?.[1]).not.toHaveProperty("message");
 
-    // The user-facing error banner must be visible after the rejection settles.
     expect(await screen.findByTestId("cards-bulk-delete-error")).toBeInTheDocument();
 
     consoleErrorSpy.mockRestore();
   });
 
-  // T3: beforeunload handler invokes flushPendingDeletes, committing the
-  // pending DELETE mutation immediately.
-  // The DELETE mutation may not actually reach the server in production
-  // (browsers cancel pending fetch on beforeunload), but the mutation firing
-  // is the observable contract we can assert here.
+  // Browsers may cancel pending fetches on beforeunload, so delivery is uncertain.
   it("beforeunload event triggers flushPendingDeletes", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
@@ -1422,7 +1296,6 @@ describe("<CardsClient>", () => {
 
     renderClient([deleteMock], [CARD_1, CARD_2], { cache });
 
-    // Schedule a delete — row disappears optimistically.
     await user.click(screen.getByTestId("card-delete-c-1"));
 
     await waitFor(() => {
@@ -1430,28 +1303,21 @@ describe("<CardsClient>", () => {
     });
     expect(mutationFired).toBe(false);
 
-    // Install the outer spy WITHOUT mockImplementation so the leak spy still
-    // receives all console.warn calls.
+    // Keep console.warn calls visible to the leak spy.
     const consoleWarnSpy = vi.spyOn(console, "warn");
 
-    // Dispatch beforeunload — the handler calls flushPendingDeletes which
-    // immediately fires commitDelete.
     window.dispatchEvent(new Event("beforeunload"));
 
-    // The mutation should fire.
     await waitFor(() => {
       expect(mutationFired).toBe(true);
     });
 
-    // The beforeunload handler emits a warn for operator triage.
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       "[UndoDeleteProvider] flushPendingDeletes on beforeunload — may be cancelled by browser",
     );
     consoleWarnSpy.mockRestore();
   });
 
-  // T3b: beforeunload handler does NOT warn or flush when nothing is pending.
-  // Pairs with T3 above which confirms warn IS emitted when a delete is pending.
   it("beforeunload event does nothing when no pending deletes exist", async () => {
     const cache = new InMemoryCache();
     cache.writeQuery({
@@ -1465,7 +1331,6 @@ describe("<CardsClient>", () => {
 
     window.dispatchEvent(new Event("beforeunload"));
 
-    // No pending deletes — warn must not fire.
     expect(consoleWarnSpy).not.toHaveBeenCalledWith(
       "[UndoDeleteProvider] flushPendingDeletes on beforeunload — may be cancelled by browser",
     );
@@ -1473,7 +1338,6 @@ describe("<CardsClient>", () => {
     consoleWarnSpy.mockRestore();
   });
 
-  // T4: fetchMore errors show a banner and log a redacted structured warning.
   it("fetchMore error shows a banner and logs a redacted structured warn", async () => {
     const cache = new InMemoryCache();
     const page1 = connection([CARD_1, CARD_2], true);
@@ -1488,7 +1352,6 @@ describe("<CardsClient>", () => {
       result: { data: { cardsByCardgroupConnection: page1 } },
     };
 
-    // First fetchMore attempt → network error.
     const errorMock = {
       request: {
         query: CardsByCardgroupConnectionDocument,
@@ -1500,19 +1363,15 @@ describe("<CardsClient>", () => {
 
     expect(await screen.findByText("Hello")).toBeInTheDocument();
 
-    // Install the outer spy WITHOUT mockImplementation so the leak spy still
-    // receives all console.warn calls.
+    // Keep console.warn calls visible to the leak spy.
     const consoleWarnSpy = vi.spyOn(console, "warn");
 
-    // Trigger first fetchMore → fails.
     fireIntersect();
 
     await waitFor(() => {
       expect(screen.getByTestId("cards-fetch-more-error")).toBeInTheDocument();
     });
 
-    // fetchMore failure emits a structured warn for operator triage.
-    // The `endCursor` key discriminates against a bare Error regression.
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       "[cards-client] fetchMore failed",
       expect.objectContaining({
@@ -1521,9 +1380,7 @@ describe("<CardsClient>", () => {
       }),
     );
 
-    // PII redaction contract.
-    // Forcing assertion: a future contributor that adds `err.message` "for
-    // debugging" must trip this check.
+    // Error messages can contain PII.
     const warnCall = consoleWarnSpy.mock.calls.find(
       (call) => call[0] === "[cards-client] fetchMore failed",
     );
@@ -1532,11 +1389,7 @@ describe("<CardsClient>", () => {
     consoleWarnSpy.mockRestore();
   });
 
-  // T4b: localized fetchMore fallback. A field-level-only error is the one
-  // shape getBackendErrorBanner returns undefined for, so the hook falls back
-  // to the caller-supplied `t("fetchMoreFailed")`. Rendered under the ja locale
-  // to prove the consumer wires the localized string (a plain network error
-  // would hit getBackendErrorBanner's own mapping and never reach the fallback).
+  // A network error would bypass the localized fallback.
   it("renders the localized fetchMore-failure banner under the ja locale", async () => {
     const cache = new InMemoryCache();
     const page1 = connection([CARD_1, CARD_2], true);
@@ -1580,30 +1433,14 @@ describe("<CardsClient>", () => {
 
     expect(await screen.findByText("Hello")).toBeInTheDocument();
 
-    // Drive the sentinel into view → fetchMore fires and fails field-only.
     fireIntersect();
 
     const banner = await screen.findByTestId("cards-fetch-more-error");
-    // The localized ja copy now flows through next-intl rather than the old
-    // hardcoded English literal. Reference the catalog string to keep CJK out
-    // of source (language-policy), and assert the old English literal is absent.
+    // The language policy keeps CJK literals in the message catalog.
     expect(banner).toHaveTextContent(jaMessages.Cards.fetchMoreFailed);
     expect(banner).not.toHaveTextContent("Could not load more cards");
   });
 
-  // T5: closeOtherRows is the parent-side wiring; the SwipeableRow mock
-  // renders children unconditionally and replaces the imperative close()
-  // handle with a no-op. The end-to-end behaviour (half-swipe one row, tap
-  // a different row's edit target, assert the half-open row's delete button
-  // gets tabIndex=-1) requires a live SwipeableRow with pointer events,
-  // which jsdom does not simulate reliably. The imperative close() API is
-  // covered in swipeable-row.test.tsx (T10). Limitation documented here.
-
-  // Union-data path: server returns InputValidationError as data (not errors[]).
-  // The sheet must stay open and display the validation message inline.
-  // Fix #1 (sibling agent) wires a `validationError` prop from CardsClient into
-  // CardForm so the union-data path surfaces the message the same way the
-  // error-channel path does.
   it("keeps the row in edit mode and surfaces a field error when updateCard returns InputValidationError", async () => {
     const user = userEvent.setup();
 
@@ -1625,38 +1462,28 @@ describe("<CardsClient>", () => {
 
     renderClient([mock], [CARD_1]);
 
-    // Enter edit mode for CARD_1.
     await user.click(screen.getByTestId("card-edit-target-c-1"));
     expect(screen.getByRole("heading", { name: /edit card/i })).toBeInTheDocument();
 
-    // Clear the front field so it submits an empty value.
     const editFrontInput = screen.getByLabelText(/front/i) as HTMLElement;
     await user.clear(editFrontInput);
 
     await user.click(screen.getByRole("button", { name: /^save$/i }));
 
-    // Row must remain in edit mode (editingId is not cleared for InputValidationError).
     await waitFor(() => {
       expect(screen.getByText("front is required")).toBeInTheDocument();
     });
 
-    // The sheet is still mounted — both the field input and the Save button remain.
     expect(screen.getByRole("heading", { name: /edit card/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/front/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^save$/i })).toBeInTheDocument();
-    // No spinner — the mutation has resolved, not pending.
     expect(screen.queryByText(/saving/i)).not.toBeInTheDocument();
   });
 });
 
-// ---------------------------------------------------------------------------
-// Mobile search takeover — flamingo:open-search
-// ---------------------------------------------------------------------------
-
 describe("<CardsClient> mobile search takeover", () => {
   it("opens the takeover on flamingo:open-search and renders the input", async () => {
     renderClient([]);
-    // Flush the SSR seed render.
     await screen.findByText("Hello");
 
     expect(screen.queryByTestId("search-takeover")).not.toBeInTheDocument();
