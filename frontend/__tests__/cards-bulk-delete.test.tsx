@@ -6,12 +6,9 @@ import userEvent from "@testing-library/user-event";
 import { GraphQLError } from "graphql";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// CardsClient reads usePathname for its pending-delete flush effect. Stub it
-// here because this test file only exercises bulk delete, not navigation.
 vi.mock("next/navigation", () => ({
   usePathname: () => "/cardgroups/cg-bulk-1/edit",
 }));
-// next/link → plain anchor in jsdom (the empty-state CTA renders a Link).
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -88,7 +85,7 @@ function makeConnection(cards: Card[], hasNextPage = false) {
   };
 }
 
-// Stub IntersectionObserver so pagination hooks don't interfere.
+// The pagination hooks would otherwise interfere with bulk deletion.
 class FakeIntersectionObserver {
   observe() {}
   unobserve() {}
@@ -106,15 +103,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// Helper: render CardsClient with a seeded cache and given MockedProvider mocks.
 function renderCardsClient(cards: Card[], mocks: object[]) {
   const connection = makeConnection(cards);
   const cache = new InMemoryCache();
   cache.writeQuery({
     query: CardsByCardgroupConnectionDocument,
-    // Variables shape MUST match cardsDefaultVars(CG_ID) — cardgroupId, first,
-    // and `search: null`. Omitting `search` silently splits the cache key and
-    // the bulk-delete update callback's readQuery returns null.
+    // Omitting search: null creates a separate cache key, so the bulk-delete readQuery misses.
     variables: { cardgroupId: CG_ID, first: PAGE_SIZE, search: null },
     data: { cardsByCardgroupConnection: connection },
   });
@@ -136,7 +130,6 @@ function renderCardsClient(cards: Card[], mocks: object[]) {
 }
 
 describe("CardsClient — bulk delete", () => {
-  // T1: no selection → bulk action bar is not rendered.
   it("does not show the bulk action bar on initial render", () => {
     const cards = [makeCard(1), makeCard(2), makeCard(3)];
     renderCardsClient(cards, []);
@@ -144,7 +137,6 @@ describe("CardsClient — bulk delete", () => {
     expect(screen.queryByTestId("cards-bulk-action-bar")).not.toBeInTheDocument();
   });
 
-  // T2: selecting two cards shows the bulk action bar with "2 selected".
   it("shows the bulk action bar with correct count after selecting two cards", async () => {
     const user = userEvent.setup();
     const cards = [makeCard(1), makeCard(2), makeCard(3)];
@@ -161,7 +153,6 @@ describe("CardsClient — bulk delete", () => {
     expect(bar).toHaveTextContent("2 selected");
   });
 
-  // T3: clicking "Delete selected" opens the confirmation dialog.
   it("opens the confirmation dialog when Delete selected is clicked", async () => {
     const user = userEvent.setup();
     const cards = [makeCard(1), makeCard(2)];
@@ -172,13 +163,11 @@ describe("CardsClient — bulk delete", () => {
 
     await user.click(screen.getByTestId("cards-bulk-delete-button"));
 
-    // The AlertDialog renders into a portal; role=alertdialog is the accessible role.
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
     expect(screen.getByText("Delete 2 cards?")).toBeInTheDocument();
     expect(screen.getByText("This action cannot be undone.")).toBeInTheDocument();
   });
 
-  // T3b: the bulk-delete trigger is a low-emphasis ghost while the confirm stays filled.
   it("renders the bulk-delete trigger as a ghost while the confirm stays filled", async () => {
     const user = userEvent.setup();
     const cards = [makeCard(1), makeCard(2)];
@@ -196,7 +185,6 @@ describe("CardsClient — bulk delete", () => {
     expect(screen.getByTestId("cards-bulk-confirm")).toHaveClass("bg-destructive");
   });
 
-  // T4: confirming the dialog fires the mutation; rows are removed and totalCount decrements.
   it("fires the mutation on confirm; rows disappear and totalCount decrements", async () => {
     const user = userEvent.setup();
     const cards = [makeCard(1), makeCard(2), makeCard(3)];
@@ -210,7 +198,6 @@ describe("CardsClient — bulk delete", () => {
         },
         result: () => {
           mutationCalled = true;
-          // Backend deleted 2 rows.
           return { data: { deleteCards: 2 } };
         },
       },
@@ -218,57 +205,46 @@ describe("CardsClient — bulk delete", () => {
 
     renderCardsClient(cards, mocks);
 
-    // Select two cards.
     await user.click(screen.getByTestId("card-select-c-1"));
     await user.click(screen.getByTestId("card-select-c-2"));
 
-    // Open confirmation dialog.
     await user.click(screen.getByTestId("cards-bulk-delete-button"));
     await screen.findByRole("alertdialog");
 
-    // Confirm deletion.
     await user.click(screen.getByTestId("cards-bulk-confirm"));
 
     await waitFor(() => {
       expect(mutationCalled).toBe(true);
     });
 
-    // Deleted rows are gone from the list.
     await waitFor(() => {
       expect(screen.queryByText("front-1")).not.toBeInTheDocument();
       expect(screen.queryByText("front-2")).not.toBeInTheDocument();
     });
 
-    // Surviving card still present.
     expect(screen.getByText("front-3")).toBeInTheDocument();
 
-    // totalCount decremented from 3 → 1 (backend reported 2 deleted).
     expect(screen.getByText("Cards (1)")).toBeInTheDocument();
 
-    // Bulk action bar is cleared after a successful delete.
     expect(screen.queryByTestId("cards-bulk-action-bar")).not.toBeInTheDocument();
   });
 
-  // T5: clicking Cancel clears the selection without firing the mutation.
   it("clears selection when the Cancel button in the action bar is clicked", async () => {
     const user = userEvent.setup();
     const cards = [makeCard(1), makeCard(2)];
 
-    // Provide no mutation mock; if the mutation fires it will warn.
+    // An unexpected mutation triggers a warning without a matching mock.
     renderCardsClient(cards, []);
 
     await user.click(screen.getByTestId("card-select-c-1"));
     await user.click(screen.getByTestId("card-select-c-2"));
     expect(screen.getByTestId("cards-bulk-action-bar")).toBeInTheDocument();
 
-    // Click the Cancel button in the bulk action bar.
     await user.click(screen.getByRole("button", { name: /^cancel$/i }));
 
-    // Bulk action bar disappears; no mutation was fired.
     expect(screen.queryByTestId("cards-bulk-action-bar")).not.toBeInTheDocument();
   });
 
-  // T7: backend returns deleteCards === 0 → no-op; cards and count are unchanged.
   it("leaves cards and count unchanged when backend returns deleteCards 0", async () => {
     const user = userEvent.setup();
     const cards = [makeCard(1), makeCard(2), makeCard(3)];
@@ -308,32 +284,26 @@ describe("CardsClient — bulk delete", () => {
       </MockedProvider>,
     );
 
-    // Select two cards and confirm deletion.
     await user.click(screen.getByTestId("card-select-c-1"));
     await user.click(screen.getByTestId("card-select-c-2"));
     await user.click(screen.getByTestId("cards-bulk-delete-button"));
     await screen.findByRole("alertdialog");
     await user.click(screen.getByTestId("cards-bulk-confirm"));
 
-    // Action bar is cleared on success (clearSelection was called after mutation resolves).
     await waitFor(() => {
       expect(screen.queryByTestId("cards-bulk-action-bar")).not.toBeInTheDocument();
     });
 
-    // All three cards are still present and count is unchanged.
     expect(screen.getByText("Cards (3)")).toBeInTheDocument();
     expect(screen.getByText("front-1")).toBeInTheDocument();
     expect(screen.getByText("front-2")).toBeInTheDocument();
     expect(screen.getByText("front-3")).toBeInTheDocument();
 
-    // No error banner.
     expect(screen.queryByTestId("cards-bulk-delete-error")).not.toBeInTheDocument();
 
-    // cache.evict must NOT have been called — the bug fix ensures this.
     expect(evictSpy).not.toHaveBeenCalled();
   });
 
-  // T6: backend error → banner appears; selection remains intact.
   it("shows error banner on mutation failure and preserves the selection", async () => {
     const user = userEvent.setup();
     const cards = [makeCard(1), makeCard(2)];
@@ -359,16 +329,13 @@ describe("CardsClient — bulk delete", () => {
     await screen.findByRole("alertdialog");
     await user.click(screen.getByTestId("cards-bulk-confirm"));
 
-    // Error banner appears.
     const banner = await screen.findByTestId("cards-bulk-delete-error");
     expect(banner).toBeInTheDocument();
 
-    // Selection persists (action bar still visible with 2 selected).
     await waitFor(() => {
       expect(screen.getByTestId("cards-bulk-action-bar")).toHaveTextContent("2 selected");
     });
 
-    // Both cards still rendered.
     expect(screen.getByText("front-1")).toBeInTheDocument();
     expect(screen.getByText("front-2")).toBeInTheDocument();
   });

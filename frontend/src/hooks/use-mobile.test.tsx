@@ -4,8 +4,6 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useIsMobile } from "./use-mobile";
 
-// Helpers to configure the jsdom matchMedia stub and window.innerWidth.
-
 function stubMatchMedia(matches: boolean) {
   const listeners = new Set<() => void>();
 
@@ -88,7 +86,6 @@ describe("useIsMobile", () => {
       const { result, rerender } = renderHook(() => useIsMobile());
       expect(result.current).toBe(false);
 
-      // Simulate a resize into mobile territory.
       setInnerWidth(375);
       act(() => {
         triggerChange();
@@ -110,7 +107,6 @@ describe("useIsMobile", () => {
         return useIsMobile();
       });
 
-      // useSyncExternalStore must not trigger a second synchronous render.
       expect(renderCount).toBe(1);
       expect(result.current).toBe(false);
     });

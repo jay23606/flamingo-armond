@@ -29,7 +29,7 @@ type AuthCookie = {
   options: CookieOptions;
 };
 
-// These three env vars are required at module load; missing any aborts test discovery, not the individual test. See docs/e2e.md "Local Run".
+// Missing credentials abort test discovery. See docs/e2e.md, “Local Run”.
 const supabaseUrl = requireEnv("E2E_SUPABASE_URL");
 const anonKey = requireEnv("E2E_SUPABASE_ANON_KEY");
 const serviceRoleKey = requireEnv("E2E_SUPABASE_SERVICE_ROLE_KEY");
@@ -50,7 +50,7 @@ function requireEnv(name: string): string {
 }
 
 function projectRef(): string {
-  // Match @supabase/supabase-js cookie name: sb-${hostname.split(".")[0]}-auth-token. For 127.0.0.1 that's sb-127-..., for localhost it's sb-localhost-...
+  // Supabase derives the auth cookie name from the first hostname segment.
   const { hostname } = new URL(supabaseUrl);
   return hostname.split(".")[0] ?? hostname;
 }
@@ -63,7 +63,6 @@ async function findUserByEmail(email: string) {
     if (error) throw error;
     const user = data.users.find((candidate) => candidate.email?.toLowerCase() === target);
     if (user) return user;
-    // supabase-js admin listUsers returns up to perPage rows; a short page means we are past the last user.
     if (data.users.length < 100) return null;
     page += 1;
   }
@@ -118,16 +117,15 @@ async function createAuthUser(email: string, password: string, displayName: stri
   return data.user;
 }
 
-/** Deletes the auth user; the FK cascade removes its public.users row with it. */
+// The foreign key cascades deletion to public.users.
 export async function deleteAuthUser(id: string) {
   const { error } = await adminClient.auth.admin.deleteUser(id);
   if (error) throw error;
 }
 
 export async function seedCardgroup({ ownerId, name }: SeedCardgroupInput) {
-  // cardgroups has no UNIQUE on (owner_id, name); upsert with that onConflict raises
-  // "no unique or exclusion constraint matching". Callers randomize name via runId,
-  // so a duplicate is a real test bug worth surfacing.
+  // cardgroups lacks a unique constraint on (owner_id, name), so upsert cannot target that pair.
+  // Run-specific names make duplicates a test bug.
   const { data, error } = await adminClient
     .from("cardgroups")
     .insert({ owner_id: ownerId, name })
@@ -139,8 +137,7 @@ export async function seedCardgroup({ ownerId, name }: SeedCardgroupInput) {
 
 export async function seedCards(cards: SeedCardInput[]) {
   if (cards.length === 0) return [];
-  // FSRS scheduling state lives in user_card_fsrs and is created lazily on the
-  // first swipe; the cards row carries only content + ownership now.
+  // FSRS state is created in user_card_fsrs on the first swipe.
   const rows = cards.map((card) => ({
     cardgroup_id: card.cardgroupId,
     front: card.front,
@@ -238,13 +235,7 @@ type SeedMasterInput = {
   cards?: { front: string; back: string }[];
 };
 
-/**
- * Seeds a master cardgroup (default DRAFT) with optional cards. Publishing one —
- * here via status: "PUBLISHED", or through the admin UI in another spec — makes the
- * catalog non-empty and breaks new-user-onboarding.spec.ts and
- * display-name-onboarding.spec.ts. assertNoPublishedMasters() catches this seed
- * path; the UI path and cross-worker timing it cannot. See docs/e2e.md.
- */
+// Publishing via a seed or the admin UI breaks onboarding tests that require an empty catalog.
 export async function seedMaster({ name, status = "DRAFT", cards = [] }: SeedMasterInput) {
   const { data, error } = await adminClient
     .from("master_cardgroups")
@@ -266,22 +257,15 @@ export async function seedMaster({ name, status = "DRAFT", cards = [] }: SeedMas
   return data;
 }
 
-/**
- * Asserts no PUBLISHED master deck exists — the precondition behind
- * `/onboarding/start`'s fallback to /cardgroups/new?welcome=1, which fires only while
- * masterCatalog.totalCount === 0. Deliberately stricter than that gate, which also
- * requires the deck to hold cards. Sampled once in beforeAll, so it catches a bad seed
- * rather than locking out a concurrently-running worker. See docs/e2e.md.
- */
+// Another worker can publish through the UI after this one-time check. See docs/e2e.md.
 export async function assertNoPublishedMasters() {
   const { count, error } = await adminClient
     .from("master_cardgroups")
     .select("id", { count: "exact", head: true })
     .eq("status", "published");
   if (error) throw error;
-  // postgrest-js leaves `count` null when the response carries no parseable
-  // content-range, and leaves `error` null with it; `count ?? 0` would turn that
-  // into a silently passing guard.
+  // postgrest-js can report a null count without an error if it cannot parse Content-Range.
+  // Treating a missing count as zero would let the guard pass silently.
   if (typeof count !== "number") {
     throw new Error(
       "assertNoPublishedMasters: Supabase returned no row count for master_cardgroups",

@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 
 export interface UseDebouncedSearchInput {
-  delayMs?: number; // default 300
+  delayMs?: number;
 }
 
 export interface UseDebouncedSearchResult {
-  input: string; // raw input (immediate)
-  query: string | null; // debounced + trimmed; null when input.trim() is empty
+  input: string;
+  query: string | null;
   setInput: (next: string) => void;
   clear: () => void;
 }
 
-// Hook that splits raw input (updated synchronously) from the debounced,
-// trimmed query value. The "immediate-reset" effect for caller-side IO state
-// (fetchingRef, fetchMoreError) belongs in the caller hook, not here.
 export function useDebouncedSearch(opts?: UseDebouncedSearchInput): UseDebouncedSearchResult {
   const delayMs = opts?.delayMs ?? 300;
 

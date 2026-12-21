@@ -1,4 +1,4 @@
-// Mirrors backend/internal/domain. limits.test.ts checks these values against Go.
+// These limits must match backend/internal/domain.
 export const CARD_TEXT_MAX = 500;
 export const CARDGROUP_NAME_MAX = 100;
 export const DESCRIPTION_MAX = 500;

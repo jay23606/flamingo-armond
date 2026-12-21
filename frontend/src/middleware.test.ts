@@ -2,9 +2,7 @@ import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { describe, expect, it } from "vitest";
 import { config } from "./middleware";
 
-// Route Handlers that write their own auth cookies and the /api GraphQL proxy
-// must stay outside the matcher: refreshed middleware cookies would race the
-// handler's writes on the same response.
+// Middleware cookie refreshes would race with handler writes on the same response.
 describe("middleware matcher", () => {
   it.each([
     "/auth/callback",

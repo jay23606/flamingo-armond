@@ -3,17 +3,7 @@
 import { cookies } from "next/headers";
 import { LOCALE_COOKIE, type Locale, toLocale } from "./config";
 
-/**
- * Persists the user's explicit language choice in the `NEXT_LOCALE` cookie. The
- * cookie is read by `next-intl`'s request config on the next render to resolve
- * the active locale. A one-year `maxAge` keeps the choice across sessions; the
- * `lax` SameSite policy keeps the cookie scoped to first-party navigations.
- *
- * A `"use server"` action compiles to a network-reachable POST endpoint, so the
- * compile-time `Locale` parameter is not a runtime guarantee — the value is
- * re-narrowed via `toLocale` and an unsupported value is ignored rather than
- * written verbatim into the cookie.
- */
+// Server actions accept POST requests, so the Locale type cannot guarantee valid input.
 export async function setUserLocale(locale: Locale): Promise<void> {
   const safeLocale = toLocale(locale);
   if (safeLocale === null) {

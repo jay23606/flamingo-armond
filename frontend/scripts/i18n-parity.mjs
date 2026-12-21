@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Asserts that en.json and ja.json have exactly the same flattened key set.
- * Exits 0 when they match; exits 1 and prints diffs when they diverge.
- * Run: node scripts/i18n-parity.mjs
- */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -10,10 +10,6 @@ import { UpdateProfileDocument } from "@/generated/graphql";
 import enMessages from "../../../messages/en.json";
 import { useUpdateProfileSubmit } from "./use-update-profile-submit";
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 const INPUT = { displayName: "Alice" };
 const REQUEST = { query: UpdateProfileDocument, variables: { input: INPUT } };
 
@@ -53,10 +49,6 @@ async function runSubmit(result: RenderResult): Promise<{ threw: boolean; error?
   });
   return { threw, error };
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 describe("useUpdateProfileSubmit", () => {
   afterEach(() => {
@@ -201,7 +193,6 @@ describe("useUpdateProfileSubmit", () => {
 
     expect(threw).toBe(true);
     expect((error as Error).message).toBe(REJECTION_LABEL);
-    // getBackendErrorBanner maps a raw transport error to the connectivity copy.
     expect(result.current.bannerMessage).toBe("Could not reach the server. Please try again.");
     expect(warnSpy).toHaveBeenCalled();
     expect(JSON.stringify(warnSpy.mock.calls)).not.toContain("network down");

@@ -1,69 +1,17 @@
-/**
- * Helpers for asserting MockedProvider leak warnings in Apollo pagination tests.
- *
- * When MockedProvider cannot match a request, it logs
- * `"No more mocked responses for the query: <Op>"` via `console.warn`.
- * `installApolloMockLeakSpy` captures those warnings so the caller can
- * assert no leaks occurred. Failure requires
- * an explicit call to `assertNoLeaks()`; the spy alone does not fail the
- * test.
- *
- * Canonical usage:
- *
- * ```ts
- * const leak = installApolloMockLeakSpy();
- * afterEach(() => {
- *   leak.assertNoLeaks();
- *   leak.teardown();
- * });
- * ```
- */
-
 import { vi } from "vitest";
 
 export type ApolloMockLeakSpyOptions = {
-  /**
-   * Restrict the leak detector to a single operation (or a list) — useful when
-   * a test deliberately exercises an unmatched fallback for some other query.
-   * Match is substring-based on each `console.warn` argument.
-   */
+  // Some tests intentionally leave other queries unmatched.
   operationNames?: string[];
-  /**
-   * If `true`, the spy still swallows the warning so it does not pollute test
-   * output. Default `true`. Set to `false` to also surface the warning to the
-   * real console for local debugging.
-   */
   silent?: boolean;
 };
 
 export type ApolloMockLeakSpyResult = {
-  /** Tear down the spy (e.g. in `afterEach`). Idempotent. */
   teardown: () => void;
-  /**
-   * Assertion helper. Throws (failing the test) if any unmatched-mock warning
-   * matching `operationNames` was emitted since install. Tests that prefer
-   * `expect(...).toEqual([])` can introspect `getLeakedCalls()` instead.
-   */
   assertNoLeaks: () => void;
-  /**
-   * Returns the `console.warn` calls that look like MockedProvider leak
-   * warnings (filtered by `operationNames` when provided).
-   */
   getLeakedCalls: () => unknown[][];
 };
 
-/**
- * Install a `console.warn` spy that records calls matching the leak needle
- * `"No more mocked responses for the query"` — emitted by MockedProvider when
- * a request leaked past the in-flight guard or a fixture forgot to mock a
- * fetchMore page.
- *
- * Returns `{ teardown, assertNoLeaks, getLeakedCalls }`. The spy alone does
- * NOT fail the test; callers must invoke `assertNoLeaks()` (which throws if
- * any matching warnings were captured) — typically in `afterEach` before
- * `teardown()`. Restoring the original `console.warn` is the responsibility
- * of the caller via `teardown`.
- */
 export function installApolloMockLeakSpy(
   options: ApolloMockLeakSpyOptions = {},
 ): ApolloMockLeakSpyResult {

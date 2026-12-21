@@ -1,18 +1,4 @@
-/**
- * gen-ios-splash.mjs
- *
- * Generates apple-touch-startup-image PNG splash screens for iOS PWA support.
- *
- * Run once manually from the repo root:
- *   node frontend/scripts/gen-ios-splash.mjs
- *
- * The output PNGs are committed to frontend/public/splash/.
- * This script is NOT wired into the prebuild or any CI step.
- *
- * Requirements:
- *   - rsvg-convert (librsvg) at /opt/homebrew/bin/rsvg-convert
- *   - Node.js built-ins only (no npm dependencies)
- */
+// Commit the generated PNGs because prebuild and CI skip splash generation.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
@@ -22,8 +8,6 @@ import { fileURLToPath } from "node:url";
 
 const RSVG_CONVERT = "/opt/homebrew/bin/rsvg-convert";
 
-// Physical pixel dimensions for each target device (portrait orientation only).
-// Output file name per device: splash-<physW>x<physH>.png
 const DEVICES = [
   { w: 1320, h: 2868 }, // iPhone 16 Pro Max
   { w: 1206, h: 2622 }, // iPhone 16 Pro
@@ -41,15 +25,9 @@ const DEVICES = [
   { w: 1620, h: 2160 }, // iPad 9th/10th gen
 ];
 
-// Colors from the flamingo brand palette.
 const CORAL = "#FF6F79";
 
-// The flamingo logo paths extracted from frontend/src/app/icon.svg.
-// The source SVG has viewBox="0 0 1024 1024". We skip the rounded-rect background
-// (rx/ry="153") so the logo renders cleanly against the full-bleed coral splash background.
-// Path 1: main flamingo body silhouette in #FDFAF6 (cream white), origin at translate(344,155).
-// Path 2: decorative wing accent in #FF6F79, origin at translate(334,482).
-// Path 3: decorative neck/beak accent in #FF6F79, origin at translate(351,178).
+// The full-bleed splash background replaces the rounded rectangle in frontend/src/app/icon.svg.
 const FLAMINGO_PATHS_SVG = `
   <g>
     <path
@@ -70,33 +48,16 @@ const FLAMINGO_PATHS_SVG = `
   </g>
 `;
 
-// The flamingo paths above are drawn in a 1024x1024 coordinate space.
-// Bounding box of the combined mark (estimated from path coords + transforms):
-//   x: 344 + (-78) = 266  to  344 + 414 = 758   => width ~492
-//   y: 155 + 0    = 155   to  155 + 737 = 892    => height ~737
-// We use the full 1024x1024 viewBox so scale() works predictably.
 const LOGO_VIEWBOX_SIZE = 1024;
 
-/**
- * Build a wrapper SVG string for the given physical dimensions.
- * The flamingo logo is scaled so its height is ~40% of min(w, h), centered.
- *
- * @param {number} w - physical pixel width
- * @param {number} h - physical pixel height
- * @returns {string} SVG markup
- */
 function buildSplashSvg(w, h) {
   const shorter = Math.min(w, h);
-  // Target logo size in output pixels (the logo occupies roughly 737/1024 of the viewBox height).
   const targetLogoHeight = shorter * 0.4;
-  // Scale factor: map 1024 source units to targetLogoHeight output pixels,
-  // accounting for the fact that the logo mark is ~737/1024 tall in the source.
+  // The visible mark spans y=155 to y=892 in the source SVG.
   const logoMarkHeightFraction = 737 / LOGO_VIEWBOX_SIZE;
   const scale = targetLogoHeight / (LOGO_VIEWBOX_SIZE * logoMarkHeightFraction);
-  // Scaled logo dimensions in output pixels.
   const scaledW = LOGO_VIEWBOX_SIZE * scale;
   const scaledH = LOGO_VIEWBOX_SIZE * scale;
-  // Center the logo in the splash.
   const tx = (w - scaledW) / 2;
   const ty = (h - scaledH) / 2;
 

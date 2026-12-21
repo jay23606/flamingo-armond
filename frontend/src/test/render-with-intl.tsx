@@ -17,11 +17,6 @@ function Wrapper(
   );
 }
 
-/**
- * Renders a component inside NextIntlClientProvider with the English catalog so
- * `t(...)` resolves to the original English copy. Existing string assertions
- * stay valid. Pass `locale="ja"` + `messages` to test Japanese rendering.
- */
 export function renderWithIntl(
   ui: ReactElement,
   {

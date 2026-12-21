@@ -3,9 +3,7 @@ import { toLowerLikeGo, trimLikeGo } from "./go-text";
 import { graphemeCount } from "./grapheme";
 import { ROLE_NAME_MAX } from "./limits";
 
-// Mirrors the backend `ParseRoleName` rules in backend/internal/domain/role_name.go:
-// Check the trimmed name against the ASCII character set before lowercasing.
-// For allowed characters, the grapheme count equals the server's byte count.
+// For allowed ASCII characters, grapheme counts match the server's byte counts.
 const roleNameSchema = z
   .string()
   .transform(trimLikeGo)
@@ -18,9 +16,7 @@ const roleNameSchema = z
   })
   .transform(toLowerLikeGo);
 
-// Single object schema serves both create and edit flows: the rules are
-// identical (the server applies the same `ParseRoleName` for createRole
-// and updateRole), so a parallel "update" schema would be a duplicate.
+// The server applies ParseRoleName to both creation and updates.
 export const roleSchema = z.object({
   name: roleNameSchema,
 });

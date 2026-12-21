@@ -4,14 +4,11 @@ import { hasVisibleText, isStorableText, reservedNameKey, trimLikeGo } from "./g
 import { graphemeCount } from "./grapheme";
 import { BIO_MAX, DISPLAY_NAME_MAX } from "./limits";
 
-// Mirrors UpdateProfileInput in schema/schema.graphql; bio: undefined = unchanged, "" = explicit clear.
-// UAX #29 grapheme cluster counting keeps FE and BE length rules in sync.
-// Native JS trimming and lowercasing differ from domain.ParseDisplayName / domain.ParseBio; use ./go-text.
+// UpdateProfileInput distinguishes an omitted bio (unchanged) from an empty string (clear).
+// JavaScript trimming and case conversion differ from Go's. Lengths must match Go's UAX #29 counts.
 
-// Advisory mirror of backend/internal/domain/display_name.go `reservedDisplayNames`.
-// The backend (`domain.ParseDisplayName`) remains the sole authority; this set only
-// gives instant inline feedback so a reserved name need not cost a server round-trip.
-// Compare whole reservedNameKey values. The role constants are already in key form.
+// The backend enforces reserved names. This copy avoids a round trip for inline feedback.
+// Role constants must already be in reservedNameKey form.
 export const reservedDisplayNames: ReadonlySet<string> = new Set<string>([
   ADMIN_ROLE_NAME,
   "administrator",

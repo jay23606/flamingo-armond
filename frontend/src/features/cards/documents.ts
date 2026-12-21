@@ -47,19 +47,7 @@ export const CardsByCardgroupConnectionQuery = graphql(`
   }
 `);
 
-/**
- * Default variables for {@link CardsByCardgroupConnectionDocument}, scoped by
- * the route's `cardgroupId`. Every read site — RSC seed, client `useQuery`,
- * mutation `update` callbacks — MUST use this factory (or spread its result)
- * so Apollo's cache key is identical across all three. Hard-coding
- * `{ cardgroupId, first: 20 }` in one place and
- * `{ cardgroupId, first: 20, search: null }` in another silently splits the
- * cache and makes SSR seeds dead code.
- *
- * `cardgroupId` is dynamic per-route, so the export is a factory rather than
- * a static object (the cardgroups-list precedent in `features/cardgroups/documents.ts`
- * has no parent scope).
- */
+// Apollo uses different cache keys when search is omitted and when it is explicitly null.
 export function cardsDefaultVars(cardgroupId: string): CardsByCardgroupConnectionQueryVariables {
   return {
     cardgroupId,
@@ -67,8 +55,6 @@ export function cardsDefaultVars(cardgroupId: string): CardsByCardgroupConnectio
     search: null,
   };
 }
-
-// Card mutations
 
 export const CreateCardMutation = graphql(`
   mutation CreateCard($input: NewCardInput!) {

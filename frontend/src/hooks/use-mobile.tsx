@@ -13,7 +13,7 @@ function getSnapshot() {
 }
 
 function getServerSnapshot() {
-  return false; // SSR default — matches the useReducedMotion convention in use-reduced-motion.ts
+  return false;
 }
 
 export function useIsMobile(): boolean {

@@ -2,10 +2,6 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// ---------------------------------------------------------------------------
-// Module mocks — hoisted by Vitest before imports
-// ---------------------------------------------------------------------------
-
 vi.mock("next/headers", () => ({
   headers: vi.fn(async () => new Headers({ "x-auth-status": "authenticated" })),
 }));
@@ -20,8 +16,6 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-// Stub CatalogClient — the RSC-level tests only need to verify what props the
-// server component passes down. The client component has its own test file.
 vi.mock("@/app/catalog/catalog-client", () => ({
   default: ({
     initialConnection,
@@ -43,18 +37,10 @@ vi.mock("@/app/catalog/catalog-client", () => ({
   ),
 }));
 
-// ---------------------------------------------------------------------------
-// Imports — after vi.mock declarations
-// ---------------------------------------------------------------------------
-
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import CatalogPage, { CatalogContent } from "@/app/catalog/page";
 import { gqlFetch } from "@/lib/apollo/server";
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function makeConnection(items: { id: string; name: string; cardCount: number }[] = []): {
   masterCatalog: unknown;
@@ -91,10 +77,6 @@ function mockGqlFetchError(err: Error): void {
   vi.mocked(gqlFetch).mockRejectedValue(err);
 }
 
-// ---------------------------------------------------------------------------
-// Lifecycle
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -103,15 +85,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("CatalogPage", () => {
   it("renders both deck names when the user is logged in", async () => {
-    // Auth gate lives in CatalogPage; data fetch lives in CatalogContent. Call
-    // CatalogContent directly so the test is not blocked by the Suspense boundary
-    // that CatalogPage returns.
+    // Calling CatalogContent directly bypasses CatalogPage's Suspense boundary.
     mockGqlFetch(
       makeConnection([
         { id: "master-001", name: "Business English", cardCount: 42 },
@@ -143,7 +119,6 @@ describe("CatalogPage", () => {
     await expect(CatalogPage()).rejects.toThrow("REDIRECT:/login");
 
     expect(redirect).toHaveBeenCalledWith("/login");
-    // gqlFetch must not be reached when the auth gate already failed.
     expect(gqlFetch).not.toHaveBeenCalled();
   });
 

@@ -2,12 +2,7 @@ import { defaultLocale, type Locale, toLocale } from "./config";
 
 type Ranked = { tag: string; q: number };
 
-/**
- * Pick the best supported Locale from an Accept-Language header value.
- * Parses `tag;q=` weights, drops tags explicitly rejected with `q=0` (RFC 7231),
- * sorts by q desc (stable for ties), and returns the first tag whose primary
- * subtag matches a supported locale. Falls back to the default when nothing matches.
- */
+// RFC 7231 defines q=0 as explicit rejection.
 export function negotiateLocale(acceptLanguage: string | null | undefined): Locale {
   if (!acceptLanguage) return defaultLocale;
 
@@ -30,13 +25,7 @@ export function negotiateLocale(acceptLanguage: string | null | undefined): Loca
   return defaultLocale;
 }
 
-/**
- * Resolve the active locale from the persisted cookie value and the request's
- * Accept-Language header. A valid cookie wins; an absent or unsupported cookie
- * value falls through to Accept-Language negotiation (and ultimately the default).
- * Pure function — no next/headers access — so the precedence is unit-testable
- * without a request context.
- */
+// Keeping next/headers out lets us test locale precedence without a request context.
 export function resolveLocale(
   cookieValue: string | null | undefined,
   acceptLanguage: string | null | undefined,

@@ -1,18 +1,14 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
-// Read BACKEND_URL directly from process.env here (not via src/env.ts) because Next
-// loads this config file at build start, before the app bundle — and therefore before
-// @t3-oss/env-nextjs's createEnv() — is ready. The Zod-validated facade in src/env.ts
-// is for application code; production deploys must set BACKEND_URL explicitly so the
-// localhost fallback below never reaches a real environment.
+// Next loads this config before src/env.ts is available.
+// Production deployments must set BACKEND_URL to avoid routing requests to localhost.
 const backendUrl = process.env.BACKEND_URL ?? "http://localhost:1323";
 
 const htmlSecurityHeaders = [
   {
     key: "Strict-Transport-Security",
-    // Conservative baseline: no preload and no subdomain coverage until deployment
-    // ownership proves that scope is safe.
+    // Preload and subdomain coverage require confirmation that the deployment scope is safe.
     value: "max-age=31536000",
   },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -30,9 +26,7 @@ const htmlSecurityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // Next 16's blockCrossSiteDEV allowlists `localhost` but not `127.0.0.1`,
-  // and Google OAuth requires us to access dev via 127.0.0.1 (see docs/dev-setup.md).
-  // Without this, /_next/webpack-hmr WebSocket upgrades return 403 "Unauthorized".
+  // Google OAuth requires 127.0.0.1 locally, where Next 16 blocks HMR by default (see docs/dev-setup.md).
   allowedDevOrigins: ["127.0.0.1"],
   async rewrites() {
     return [
@@ -42,10 +36,7 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // Serve sw.js with no-cache so the browser revalidates it on every page load and
-  // can byte-compare the response to detect Service Worker updates immediately.
-  // Without no-cache the SW update algorithm throttles re-checks to at most once per
-  // 24 hours (a Service Worker spec rule, independent of any HTTP cache TTL).
+  // Browsers need fresh sw.js bytes to detect service worker updates.
   async headers() {
     return [
       {
@@ -75,8 +66,6 @@ const nextConfig: NextConfig = {
   },
 };
 
-// Points next-intl at src/i18n/request.ts (auto-detected). Preserves all
-// existing rewrites/headers in `nextConfig`.
 const withNextIntl = createNextIntlPlugin();
 
 export default withNextIntl(nextConfig);

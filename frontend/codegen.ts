@@ -1,7 +1,6 @@
 import type { CodegenConfig } from "@graphql-codegen/cli";
 
-// The `Time` scalar is serialized as an ISO-8601 string over JSON. Pin it to
-// `string` so consumers don't get the v6 default of `unknown`.
+// Time is an ISO 8601 string in JSON, but client-preset v6 defaults to unknown.
 const scalars = { Time: "string" } as const;
 
 const config: CodegenConfig = {
@@ -13,24 +12,18 @@ const config: CodegenConfig = {
       config: {
         useTypeImports: true,
         scalars,
-        // client-preset v6 stopped injecting `__typename` unless selected.
-        // Apollo Client auto-requests it on every non-root selection, so add
-        // it back to keep generated result types aligned with the cache.
+        // Apollo requests __typename on non-root selections even when the query omits it.
         nonOptionalTypename: true,
         skipTypeNameForRoot: true,
       },
     },
-    // client-preset v6 only emits operation/input/enum types. Base schema
-    // object types (Card, User, Role, ...) are generated here for test
-    // fixtures that build mock payloads from the full schema shape.
+    // Fixtures need full schema object types that client-preset v6 omits.
     "src/generated/base-types.ts": {
       plugins: ["typescript"],
       config: {
         useTypeImports: true,
         scalars,
-        // Match the operation types: `__typename` is required and nullable
-        // fields are `T | null` (not optional `T | null | undefined`), so
-        // base-type fixtures stay assignable to operation result types.
+        // Fixtures must remain assignable to operation result types.
         nonOptionalTypename: true,
         avoidOptionals: true,
       },

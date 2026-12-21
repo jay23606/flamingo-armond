@@ -1,25 +1,4 @@
 // @vitest-environment happy-dom
-/**
- * Broad page-level integration tests for the integrated cardgroup management
- * page (`/cardgroups/[id]/edit`).
- *
- * Scope: RSC page rendered end-to-end through the real
- * CardgroupManagementClient + CardgroupSettingsCard + CardgroupCardsSection
- * + CardsClient stack inside a MockedProvider. The gqlFetch boundary (SSR
- * seed) is mocked; the client-side Apollo layer uses a seeded InMemoryCache
- * so CardsClient renders from SSR props immediately.
- *
- * Auth is driven by the middleware-forwarded `x-auth-status` header via
- * `readAuthContext(await headers())`. The mock always returns
- * `x-auth-status: authenticated`; the auth-gate matrix is owned by the
- * co-located src/app/cardgroups/[id]/edit/page.test.tsx.
- *
- * NOT covered here (owned by narrow tests):
- *   - IntersectionObserver pagination / fetchMore  → cards-pagination.test.tsx
- *   - Bulk-delete selection + mutation              → cardgroup-settings-card.test.tsx
- *   - Mutation success/error branches               → cardgroup-settings-card.test.tsx
- *   - Section header control assertions             → cardgroup-cards-section.test.tsx
- */
 
 import { InMemoryCache } from "@apollo/client";
 import { MockedProvider } from "@apollo/client/testing/react";
@@ -37,9 +16,6 @@ vi.mock("next/navigation", () => ({
     throw new Error("NOT_FOUND");
   }),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
-  // CardsClient (rendered via the management screen) reads usePathname for
-  // its pending-delete flush effect. The integration test does not exercise
-  // navigation transitions, so a stable stub value is sufficient.
   usePathname: () => "/cardgroups/cg-int-1/edit",
 }));
 
@@ -106,9 +82,7 @@ async function renderPage(
   const cache = new InMemoryCache();
   cache.writeQuery({
     query: CardsByCardgroupConnectionDocument,
-    // Variables shape MUST match cardsDefaultVars(cgId) — cardgroupId, first,
-    // and `search: null`. Omitting `search` silently splits the cache key and
-    // the CardsClient's useQuery returns undefined (falling back to initialConnection.edges).
+    // Omitting search: null creates a different cache key and silently falls back to the initial edges.
     variables: cardsDefaultVars(cgId),
     data: { cardsByCardgroupConnection: connection },
   });
@@ -151,15 +125,10 @@ describe("EditCardgroupPage — broad integration (RSC + management screen)", ()
   });
 
   it("renders the kebab button and card count in the page header", async () => {
-    // Settings and Danger zone were moved into the kebab DropdownMenu.
-    // The count chip was removed from the toolbar; the count now shows as muted
-    // metadata text beneath the h1 title (no Badge pill).
     mockEditPageGql(POPULATED_CONNECTION);
     await renderPage(POPULATED_CONNECTION);
 
-    // The kebab trigger button is present.
     expect(screen.getByRole("button", { name: /cardgroup options/i })).toBeInTheDocument();
-    // The card count metadata is present (3 cards in POPULATED_CONNECTION).
     expect(screen.getByText("3 cards")).toBeInTheDocument();
   });
 

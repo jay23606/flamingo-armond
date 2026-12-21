@@ -8,9 +8,7 @@ import {
 import { DeleteCardMutation, DeleteCardsMutation } from "./documents";
 import { CARD_ADD_CONFIG } from "./use-add-card-mutations";
 
-// Static config: documents, typenames, and the typed classifier/builder
-// callbacks. A module constant so the generic hook's useCallback memoization
-// stays stable across renders.
+// Module scope keeps the config identity stable for memoized callbacks.
 const CARD_MUTATIONS_CONFIG = defineEntityCardMutationsConfig({
   ...CARD_ADD_CONFIG,
   entityTypename: "Card",
@@ -26,20 +24,10 @@ const CARD_MUTATIONS_CONFIG = defineEntityCardMutationsConfig({
 
 export interface UseCardMutationsInput {
   cardgroupId: string;
-  /**
-   * The connection's active query variables (search-filter-aware). MUST be the
-   * same object the live `useQuery` is keyed on so cache reads/writes land on
-   * the right entry under any active search filter.
-   */
+  // Reuse the live useQuery variables object so writes target the active search filter.
   queryVariables: CardsByCardgroupConnectionQueryVariables;
 }
 
-/**
- * Owns the four card mutations (create / update / per-row delete / bulk delete)
- * for the `/cardgroups/[id]/edit` screen, delegating all logic to the generic
- * `useEntityCardMutations`. Thin wrapper: binds the card config and translates
- * the route's `cardgroupId` to the generic hook's `ownerId`.
- */
 export function useCardMutations({ cardgroupId, queryVariables }: UseCardMutationsInput) {
   return useEntityCardMutations(CARD_MUTATIONS_CONFIG, {
     ownerId: cardgroupId,

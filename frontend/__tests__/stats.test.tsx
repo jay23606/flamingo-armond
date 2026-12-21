@@ -2,10 +2,6 @@
 import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// ---------------------------------------------------------------------------
-// Module mocks — hoisted by Vitest before imports
-// ---------------------------------------------------------------------------
-
 vi.mock("next/headers", () => ({
   headers: vi.fn(async () => new Headers({ "x-auth-status": "authenticated" })),
 }));
@@ -20,24 +16,12 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-// ---------------------------------------------------------------------------
-// Imports — after vi.mock declarations
-// ---------------------------------------------------------------------------
-
 import { redirect } from "next/navigation";
 import StatsPage from "@/app/stats/page";
 import type { MyLearningStatsQuery } from "@/generated/graphql";
 import { gqlFetch } from "@/lib/apollo/server";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-// ---------------------------------------------------------------------------
-// Fixtures / helpers
-// ---------------------------------------------------------------------------
-
-// A populated payload (studied > 0). The broad test only asserts page
-// composition (fetch wiring + the rendered "Progress" title); the auth-gate
-// matrix lives in the co-located src/app/stats/page.test.tsx and flow-detail
-// assertions in stats-client.test.tsx.
 const populatedStats: MyLearningStatsQuery["myLearningStats"] = {
   __typename: "LearningStats",
   ownsAnyDeck: true,
@@ -67,7 +51,7 @@ const populatedStats: MyLearningStatsQuery["myLearningStats"] = {
       studyStreak: 9,
       reviewCount: 1430,
       knownReviewCount: 1200,
-      // Served normalized to 0..1 by the backend (rescaled ×10 for display).
+      // The backend normalizes this value to the 0–1 range.
       avgDifficulty: 0.62,
     },
     days30: {
@@ -109,10 +93,6 @@ function mockGqlFetch(data: unknown): void {
   vi.mocked(gqlFetch).mockResolvedValue(data as never);
 }
 
-// ---------------------------------------------------------------------------
-// Lifecycle
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -120,10 +100,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 describe("StatsPage", () => {
   it("renders the Progress title when authenticated with a populated result", async () => {

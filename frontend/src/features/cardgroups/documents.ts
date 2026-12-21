@@ -2,16 +2,7 @@ import { graphql } from "@/generated";
 import type { MyCardgroupsConnectionQueryVariables } from "@/generated/graphql";
 import { LIST_PAGE_SIZE } from "@/lib/pagination/page-size";
 
-// Cardgroup queries
-
-/**
- * Default variables for {@link MyCardgroupsConnectionDocument}. Every read
- * site — RSC seed, client `useQuery`, and cache reads/writes in mutation
- * `update` callbacks — MUST use this object (or spread from it) so Apollo's
- * cache key is identical across all three. Hard-coding `{ first: 20 }` in one
- * place and `{ first: 20, search: null }` in another silently splits the cache
- * and makes SSR seeds dead code.
- */
+// Apollo uses different cache keys when search is omitted and when it is explicitly null.
 export const CARDGROUPS_DEFAULT_VARS: MyCardgroupsConnectionQueryVariables = {
   first: LIST_PAGE_SIZE,
   search: null,

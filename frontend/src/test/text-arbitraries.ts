@@ -1,26 +1,18 @@
 import fc from "fast-check";
 
-/**
- * The 25 code points Go `strings.TrimSpace` strips (`unicode.IsSpace`), one per element.
- * Enumerated independently of `GO_SPACE` / `trimLikeGo` in `src/schemas/go-text.ts`: the
- * schemas trim with `trimLikeGo`, so deriving this list from it would make the property
- * compare the function with itself.
- */
+// Keep Go's unicode.IsSpace list independent of trimLikeGo so the property cannot test itself.
 export const GO_SPACES = Array.from(
   "\t\n\v\f\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006" +
     "\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000",
 );
 
-/** Go spaces allowed inside the core; CR and LF are excluded because CR LF is one grapheme. */
+// CR and LF together form a single grapheme.
 const INNER_SPACES = GO_SPACES.filter((c) => c !== "\r" && c !== "\n");
 
 const ZWJ_FAMILY = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}";
 
-/**
- * Each entry is exactly one UAX #29 grapheme and never merges with a neighbour
- * drawn from this list, INNER_SPACES or GO_SPACES, so a joined core has a known
- * count. No reserved display name can be assembled from them.
- */
+// Each entry must stay one UAX #29 grapheme next to other entries or Go spaces.
+// No combination may form a reserved display name.
 const GRAPHEMES = [
   "a",
   "Z",
@@ -34,11 +26,6 @@ const GRAPHEMES = [
 
 type PaddedText = { raw: string; trimmed: string; graphemes: number };
 
-/**
- * Go-space padding + a core of known grapheme count, biased to 0 and to max +- 2.
- * The core starts and ends with a non-space but may hold Go spaces inside, which
- * the trimmed text keeps.
- */
 export function paddedText(max: number): fc.Arbitrary<PaddedText> {
   const pad = fc.string({ unit: fc.constantFrom(...GO_SPACES), maxLength: 3 });
   const count = fc.oneof(
@@ -61,11 +48,7 @@ export function paddedText(max: number): fc.Arbitrary<PaddedText> {
   });
 }
 
-/**
- * Pins the 0 (padding only), max, and max+1 grapheme boundaries on every run;
- * paddedText hits them only probabilistically. Each core uses ZWJ family emoji,
- * which each count as one grapheme while spanning many code units.
- */
+// Random generation can miss boundaries. Each ZWJ family spans multiple code units but one grapheme.
 export function boundedTextExamples(max: number): [PaddedText][] {
   return [0, max, max + 1].map((graphemes) => {
     const trimmed = ZWJ_FAMILY.repeat(graphemes);
@@ -76,11 +59,6 @@ export function boundedTextExamples(max: number): [PaddedText][] {
 type SafeParse =
   { success: true; data: unknown } | { success: false; error: { issues: { message: string }[] } };
 
-/**
- * Law for a trimmed, bounded text field: accepted iff the Go-trimmed text has
- * 1..max graphemes (0..max when `required` is omitted), the output is the
- * trimmed text, and each rejection carries its exact message.
- */
 export function assertBoundedTextLaw(
   parse: (raw: string) => SafeParse,
   pick: (data: never) => unknown,

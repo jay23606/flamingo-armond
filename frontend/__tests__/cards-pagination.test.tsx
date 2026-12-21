@@ -6,12 +6,9 @@ import userEvent from "@testing-library/user-event";
 import { GraphQLError } from "graphql";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// CardsClient reads usePathname for its pending-delete flush effect. Stub it
-// here because this test file only exercises pagination, not navigation.
 vi.mock("next/navigation", () => ({
   usePathname: () => "/cardgroups/cg-1/edit",
 }));
-// next/link → plain anchor in jsdom (empty-state CTA renders a Link).
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -102,7 +99,6 @@ function makeConnection(
   };
 }
 
-// Capture the most recent IntersectionObserver callback so the test can fire it manually.
 let ioCallbacks: IntersectionObserverCallback[] = [];
 
 class FakeIntersectionObserver {
@@ -113,9 +109,7 @@ class FakeIntersectionObserver {
   }
   observe() {}
   unobserve() {}
-  // Real browsers stop firing the callback after disconnect; mirror that here so
-  // stale-closure observers don't keep firing fetchMore after the production
-  // useEffect cleanup runs.
+  // Browsers stop callbacks after disconnect, so stale observers must not trigger fetchMore.
   disconnect() {
     ioCallbacks = ioCallbacks.filter((cb) => cb !== this.callback);
   }
@@ -127,7 +121,6 @@ class FakeIntersectionObserver {
 function fireIntersect() {
   const cb = ioCallbacks[ioCallbacks.length - 1];
   if (!cb) return;
-  // The component's callback only inspects entries[0].isIntersecting.
   cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
 }
 
@@ -141,7 +134,6 @@ afterEach(() => {
 });
 
 describe("CardsClient pagination via IntersectionObserver", () => {
-  // G2: a fetchMore rejection must surface a banner and halt the observer loop.
   it("fetchMore error stops the observer and shows the retry banner", async () => {
     const firstBatch = Array.from({ length: 20 }, (_, i) => makeCard(i + 1));
 
@@ -158,8 +150,6 @@ describe("CardsClient pagination via IntersectionObserver", () => {
       totalCount: 40,
     };
 
-    // Counter: assert the next-page request is consumed at most once even if the
-    // observer fires multiple times after the failure.
     let nextPageCalls = 0;
     const nextPageResult = vi.fn(() => {
       nextPageCalls += 1;
@@ -221,16 +211,12 @@ describe("CardsClient pagination via IntersectionObserver", () => {
     expect(banner).toBeInTheDocument();
     expect(nextPageCalls).toBe(1);
 
-    // Observer loop must be halted: more intersects after the error should not
-    // re-issue the request.
     fireIntersect();
     fireIntersect();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(nextPageCalls).toBe(1);
   });
 
-  // G3: clicking Retry clears the banner and re-issues the request; on success
-  // the new edges render.
   it("retry button clears the error and re-issues the request", async () => {
     const user = userEvent.setup();
     const firstBatch = Array.from({ length: 20 }, (_, i) => makeCard(i + 1));
@@ -260,7 +246,6 @@ describe("CardsClient pagination via IntersectionObserver", () => {
           data: { cardsByCardgroupConnection: makeConnection(firstBatch, true) },
         },
       },
-      // First fetchMore fails.
       {
         request: {
           query: CardsByCardgroupConnectionDocument,
@@ -276,7 +261,6 @@ describe("CardsClient pagination via IntersectionObserver", () => {
           errors: [new GraphQLError("boom", { extensions: { code: "INTERNAL" } })],
         },
       },
-      // Second fetchMore (after retry) succeeds and appends the second batch.
       {
         request: {
           query: CardsByCardgroupConnectionDocument,
@@ -318,11 +302,8 @@ describe("CardsClient pagination via IntersectionObserver", () => {
 
     fireIntersect();
 
-    // Banner appears after the first failure.
     await screen.findByTestId("cards-fetch-more-error");
 
-    // Click Retry — should clear the banner and re-issue the request, yielding
-    // the second batch.
     await user.click(screen.getByRole("button", { name: /retry/i }));
 
     await waitFor(() => {
@@ -331,7 +312,6 @@ describe("CardsClient pagination via IntersectionObserver", () => {
     expect(screen.queryByTestId("cards-fetch-more-error")).not.toBeInTheDocument();
   });
 
-  // G3 (failure-then-failure cycle): a fresh banner shows after the second failure.
   it("retry on a second failure shows a fresh banner", async () => {
     const user = userEvent.setup();
     const firstBatch = Array.from({ length: 20 }, (_, i) => makeCard(i + 1));
@@ -419,7 +399,6 @@ describe("CardsClient pagination via IntersectionObserver", () => {
 
     await user.click(screen.getByRole("button", { name: /retry/i }));
 
-    // Banner reappears with the second error message.
     await waitFor(() => {
       expect(screen.getByTestId("cards-fetch-more-error")).toHaveTextContent("boom2");
     });

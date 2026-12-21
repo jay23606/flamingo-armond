@@ -1,13 +1,4 @@
 // @vitest-environment happy-dom
-/**
- * Broad page-level test for the MasterManagementClient tree.
- * Exercises the full card-editor integration: SSR-seeded render and
- * live-count propagation from the cards client up to the header badge
- * (MasterCardsClient totalCount → renderPageHeader render-prop → MasterEditHeader).
- *
- * Mirror: frontend/__tests__/admin-masters-edit.test.tsx (provider stack)
- * Mirror: frontend/__tests__/cards-bulk-delete.test.tsx (interaction style)
- */
 
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
@@ -17,7 +8,6 @@ vi.mock("next/navigation", () => ({
     throw new Error("NOT_FOUND");
   }),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
-  // UndoDeleteProvider calls usePathname to detect navigation flushes.
   usePathname: () => "/admin/masters/m-broad-1/edit",
 }));
 vi.mock("next/link", () => ({
@@ -35,7 +25,7 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-// CardRow wraps each card in SwipeableRow; stub it to avoid gesture-lib load.
+// Avoid loading the gesture library.
 vi.mock("@/components/cardgroups/swipeable-row", async () => {
   const { forwardRef } = await import("react");
   return {
@@ -61,10 +51,6 @@ import {
 } from "@/generated/graphql";
 import { UndoDeleteProvider } from "@/lib/undo-delete";
 import enMessages from "../messages/en.json";
-
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
 
 const ID = "m-broad-1";
 const C1 = "c-broad-1";
@@ -106,9 +92,7 @@ const INITIAL_PAGE_INFO = {
   endCursor: C1,
 };
 
-// MockedProvider mock: the connection query fired by useMasterCardsConnection
-// on mount (seeded from the SSR props, no network round-trip needed here — the
-// mock is provided so any background refetch does not generate an unmatched warn).
+// Background refetches would otherwise trigger unmatched mock warnings.
 const connMock = {
   request: {
     query: AdminMasterCardsConnectionDocument,
@@ -126,11 +110,6 @@ const connMock = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Render helper
-// ---------------------------------------------------------------------------
-
-// Stub IntersectionObserver so the IO-driven pagination sentinel is a no-op.
 class FakeIO {
   observe() {}
   unobserve() {}
@@ -168,32 +147,17 @@ function renderClient(mocks: object[] = [connMock]) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("MasterManagementClient — broad page integration", () => {
-  // T1: Seed render — the seeded card's front text is visible and the header
-  // reflects the initial total count (1 card).
   it("renders the seeded card and shows the initial card count in the header", async () => {
     renderClient();
 
-    // The seeded card's front text appears in the card list.
     expect(screen.getByText("apple")).toBeInTheDocument();
 
-    // The header renders the card count once in the app-bar meta cluster (the
-    // publish-status indicator moved to the title-row status slot, so the count
-    // is no longer duplicated across responsive rows). With count=1 the ICU
-    // plural = "1 card".
     await waitFor(() => {
       expect(screen.getAllByText("1 card")).toHaveLength(1);
     });
   });
 
-  // T2: Live count on create — open the add-card sheet, fill front + back,
-  // submit with a mocked AdminCreateMasterCard success. The create's cache write
-  // bumps the connection's totalCount, which flows up through the renderPageHeader
-  // render-prop, and the header updates from "1 card" to "2 cards".
   it("updates the header count from 1 to 2 after a successful card create", async () => {
     const user = userEvent.setup();
     const C2 = "c-broad-2";
@@ -230,29 +194,20 @@ describe("MasterManagementClient — broad page integration", () => {
 
     renderClient([connMock, createMock]);
 
-    // Confirm initial count before mutation. The count renders once in the meta.
     await waitFor(() => {
       expect(screen.getAllByText("1 card")).toHaveLength(1);
     });
 
-    // Open the add-card sheet via the toolbar "Add card" button.
     await user.click(screen.getByRole("button", { name: /add card/i }));
 
-    // The CardForm renders labeled inputs: "Front" and "Back".
     const frontInput = await screen.findByLabelText(/front/i);
     const backInput = screen.getByLabelText(/back/i);
 
     await user.type(frontInput, "banana");
     await user.type(backInput, "banana-back");
 
-    // Submit the form. The label for the create button resolves to "Add" (the
-    // default for mode="create" when no submitLabel prop is passed).
     await user.click(screen.getByRole("button", { name: /^add$/i }));
 
-    // After a successful create the cache is updated (+1 to totalCount). The new
-    // totalCount flows from MasterCardsClient into the renderPageHeader render-prop,
-    // which re-renders MasterEditHeader with count=2. The ICU plural for count=2
-    // resolves to "2 cards", rendered once in the meta.
     await waitFor(() => {
       expect(screen.getAllByText("2 cards")).toHaveLength(1);
     });
