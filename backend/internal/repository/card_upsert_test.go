@@ -15,10 +15,6 @@ import (
 	"backend/internal/repository"
 )
 
-// TestCardRepository_UpsertManyTx covers the four scenarios for UpsertManyTx:
-// pure inserts, mixed insert+update, empty input, and the per-cardgroup
-// uniqueness boundary. The unique index that backs the ON CONFLICT clause is
-// uq_cards_cardgroup_front, defined in 20260430080000_initial_schema.
 func TestCardRepository_UpsertManyTx(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -57,7 +53,6 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 		ownerID := insertAuthUser(t, ctx)
 		cg := insertCardgroup(t, ctx, ownerID)
 
-		// Pre-insert three rows whose fronts will overlap with the upsert batch.
 		pre1 := newCard(cg.ID, "shared-1", "old-back-1")
 		pre2 := newCard(cg.ID, "shared-2", "old-back-2")
 		pre3 := newCard(cg.ID, "shared-3", "old-back-3")
@@ -65,9 +60,6 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 			require.NoError(t, repo.Create(ctx, c))
 		}
 
-		// Upsert batch: 3 same fronts (with new backs) + 2 brand new fronts.
-		// The IDs supplied here for the existing fronts MUST be ignored by the
-		// ON CONFLICT path — the conflict key is (cardgroup_id, front).
 		upsertBatch := []*domain.Card{
 			newCard(cg.ID, "shared-1", "new-back-1"),
 			newCard(cg.ID, "shared-2", "new-back-2"),
@@ -86,9 +78,6 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 		require.Equal(t, int64(2), result.Inserted)
 		require.Equal(t, int64(3), result.Updated)
 
-		// All three existing rows have their `back` text replaced; the row id
-		// (the original PK) stays intact because ON CONFLICT only updates `back`
-		// and `position`; the database trigger advances updated_at.
 		for _, original := range []*domain.Card{pre1, pre2, pre3} {
 			got, err := repo.FindByID(ctx, original.ID)
 			require.NoError(t, err)
@@ -96,7 +85,6 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 			require.NotEqual(t, original.Back, got.Back, "back must be overwritten")
 		}
 
-		// Final cardgroup row count: 3 pre-existing + 2 newly inserted.
 		stored := listCardsByCardgroup(t, ctx, string(cg.ID))
 		require.Len(t, stored, 5)
 	})
@@ -127,7 +115,6 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 		cgA := insertCardgroup(t, ctx, ownerID)
 		cgB := insertCardgroup(t, ctx, ownerID)
 
-		// Insert (group A, "hello").
 		err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			_, txErr := repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), []*domain.Card{
 				newCard(cgA.ID, "hello", "back-A"),
@@ -136,8 +123,6 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		// Upsert (group B, "hello") — must be classified as an INSERT because
-		// the unique key is the (cardgroup_id, front) pair, not just `front`.
 		var result repository.UpsertManyTxResult
 		err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var txErr error
@@ -162,11 +147,6 @@ func TestCardRepository_UpsertManyTx(t *testing.T) {
 	})
 }
 
-// TestCardRepository_UpsertManyTx_UpdatesPositionOnConflict proves the
-// ON CONFLICT DO UPDATE path refreshes `position`. The first batch writes
-// fronts F1,F2,F3 at positions 0,1,2; the second batch re-upserts the SAME
-// fronts at positions 10,11,12. Because cardToDomain carries Position, a read
-// after the second upsert must reflect the new positions.
 func TestCardRepository_UpsertManyTx_UpdatesPositionOnConflict(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -186,7 +166,6 @@ func TestCardRepository_UpsertManyTx_UpdatesPositionOnConflict(t *testing.T) {
 		return batch
 	}
 
-	// First batch: positions 0,1,2.
 	err := testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		_, txErr := repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), makeBatch([]int{0, 1, 2}))
 		return txErr
@@ -199,8 +178,6 @@ func TestCardRepository_UpsertManyTx_UpdatesPositionOnConflict(t *testing.T) {
 		require.Equal(t, i, got.Position, "initial position for %q", front)
 	}
 
-	// Second batch: SAME fronts, DIFFERENT positions 10,11,12. The conflict
-	// path must refresh position.
 	err = testDB.GORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		_, txErr := repo.UpsertManyTx(ctx, repository.NewTxForTest(tx), makeBatch([]int{10, 11, 12}))
 		return txErr
@@ -222,8 +199,7 @@ func TestCardRepository_UpsertManyTx_SpansChunks(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 
-	// Three times bulkStatementChunkRows (5000) + 1: a 1-row final chunk, and 90,006 bind
-	// parameters as one statement, above pgx's 65,535 cap. Not 10,001: that fits in one statement.
+	// This batch exceeds pgx's 65,535-parameter limit in one statement and leaves a one-row final chunk.
 	const count = 15001
 	cards := make([]*domain.Card, count)
 	for i := range cards {
@@ -267,9 +243,7 @@ func TestCardRepository_FoldFrontCaseToTx_SpansChunks(t *testing.T) {
 	ownerID := insertAuthUser(t, ctx)
 	cg := insertCardgroup(t, ctx, ownerID)
 
-	// Not 15,001 fronts alone: that fits in one statement. Lead with 55,000 unmatched fronts
-	// (11 full chunks) so one unchunked statement would bind 70,002 parameters, above pgx's
-	// 65,535 cap. Not matches first: the 1-row final chunk would then hold an unmatched front.
+	// Padding pushes the query past pgx's 65,535-parameter limit. Putting it first leaves a match in the final chunk.
 	const count = 15001
 	const pad = 55000
 	cards := make([]*domain.Card, count)
@@ -431,14 +405,9 @@ func TestCardRepository_FoldFrontCaseToTx(t *testing.T) {
 	})
 }
 
-// TestCardRepository_FoldFrontCaseToTx_ConcurrentExactInsert_ReturnsDuplicateFront stages an
-// uncommitted exact-front insert, lets the fold's rename block on it, then commits it: the fold's
-// NOT EXISTS ran on a snapshot without that row, so the rename collides on uq_cards_cardgroup_front.
-// Waiting is confirmed via pg_blocking_pids, not a sleep: a fold that starts after the commit would
-// see the row, skip the rename and never collide.
+// If the insert commits before the fold takes its snapshot, NOT EXISTS skips the rename and no collision occurs.
 func TestCardRepository_FoldFrontCaseToTx_ConcurrentExactInsert_ReturnsDuplicateFront(t *testing.T) {
-	// Not parallel: stage and the blocked fold hold two connections of the shared test pool while
-	// each poll acquires another, so parallel tests holding the rest would deadlock the pool.
+	// Parallel tests could deadlock the pool because polling needs a third connection while both transactions wait.
 	ctx := context.Background()
 	repo := repository.NewCardRepository(testDB.GORM)
 	ownerID := insertAuthUser(t, ctx)

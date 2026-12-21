@@ -57,9 +57,7 @@ func TestMutationResolver_ImportMasterCardgroup_NotFound_ReturnsTypedError(t *te
 func TestMutationResolver_ImportMasterCardgroup_LimitReached_ReturnsTypedError(t *testing.T) {
 	t.Parallel()
 
-	// The quota rejection is data, mapped to the same CardgroupLimitReachedError
-	// variant createCardgroup returns, carrying limit/current so the client can
-	// localize the copy without a second round-trip.
+	// The client needs both counts to localize the message without another request.
 	stub := &stubMasterCatalogUC{
 		importOut: usecase.ImportMasterOutcome{
 			LimitReached: &usecase.CardgroupLimitInfo{Limit: 5, Current: 5},

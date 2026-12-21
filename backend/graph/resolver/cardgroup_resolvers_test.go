@@ -17,26 +17,17 @@ import (
 	"backend/internal/usecase"
 )
 
-// ---------------------------------------------------------------------------
-// mockCardgroupRepoForResolver — test double for usecase.CardgroupRepository
-// used by the MyCardgroupsConnection resolver tests. Mirrors the test double
-// living in internal/usecase/cardgroup_test.go but kept local because the
-// usecase package's mock is not exported.
-// ---------------------------------------------------------------------------
+// The usecase package does not export its mock.
 
 type mockCardgroupRepoForResolver struct {
-	// FindByID is exercised by cardgroup reads and updates.
 	findByIDResult *domain.Cardgroup
 	findByIDErr    error
 
-	// CountByOwnerMatching supplies the listing total. CountByOwnerTx checks the quota.
 	findPageResult []*domain.Cardgroup
 	findPageTotal  int64
 	countResult    int64
 	countErr       error
 
-	// updateResult / updateErr control the return value of Update.
-	// Used by the TestResolver_UpdateCardgroup_* tests.
 	updateResult *domain.Cardgroup
 	updateErr    error
 }
@@ -79,7 +70,6 @@ func (m *mockCardgroupRepoForResolver) Delete(_ context.Context, _ string) error
 	return nil
 }
 
-// stubAdminRoleTxReaderForResolver supplies role membership for resolver tests.
 type stubAdminRoleTxReaderForResolver struct {
 	isAdmin bool
 }
@@ -88,16 +78,10 @@ func (s stubAdminRoleTxReaderForResolver) HasRoleTx(_ context.Context, _ reposit
 	return s.isAdmin, nil
 }
 
-// newCardgroupSrv builds a gqlgen handler.Server backed by a real
-// CardgroupUsecase wired to the supplied mock repository. The admin stub
-// returns isAdmin: true so the cardgroup-limit guard is bypassed for all
-// tests that do not specifically exercise the limit path.
 func newCardgroupSrv(repo usecase.CardgroupRepository) *handler.Server {
 	return newCardgroupSrvWithAdmin(repo, stubAdminRoleTxReaderForResolver{isAdmin: true})
 }
 
-// newCardgroupSrvWithAdmin builds a gqlgen handler.Server with the supplied
-// role reader so tests can exercise the quota for a non-admin caller.
 func newCardgroupSrvWithAdmin(repo usecase.CardgroupRepository, roles usecase.AdminRoleTxReader) *handler.Server {
 	cgUC := usecase.NewCardgroupUsecase(nil, repo, roles)
 	r := resolver.NewResolver(nil, cgUC, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
@@ -106,22 +90,14 @@ func newCardgroupSrvWithAdmin(repo usecase.CardgroupRepository, roles usecase.Ad
 	return srv
 }
 
-// ---------------------------------------------------------------------------
-// MyCardgroupsConnection resolver tests
-// ---------------------------------------------------------------------------
-
 const myCardgroupsConnectionQuery = `{"query":"{ myCardgroupsConnection(first: 2) { totalCount edges { cursor node { id name } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor } } }"}`
 
-// TestResolver_MyCardgroupsConnection_Authenticated_DelegatesToUsecase
-// verifies the resolver returns the usecase output as a model.CardgroupConnection.
 func TestResolver_MyCardgroupsConnection_Authenticated_DelegatesToUsecase(t *testing.T) {
 	t.Parallel()
 
 	cgs := []*domain.Cardgroup{
 		{ID: domain.CardgroupID("cg1"), OwnerID: "u1", Name: "Alpha"},
 		{ID: domain.CardgroupID("cg2"), OwnerID: "u1", Name: "Beta"},
-		// The third row is the "+1" fetch the usecase requests so it can
-		// detect hasNextPage; the resolver response should NOT include it.
 		{ID: domain.CardgroupID("cg3"), OwnerID: "u1", Name: "Gamma"},
 	}
 	repo := &mockCardgroupRepoForResolver{
@@ -148,9 +124,6 @@ func TestResolver_MyCardgroupsConnection_Authenticated_DelegatesToUsecase(t *tes
 	if len(edges) != 2 {
 		t.Fatalf("expected 2 edges (third row trimmed), got %d", len(edges))
 	}
-	// The cardgroup connection orders by the mutable updated_at column, so it
-	// emits v2 cursors: the ordering the page was served under plus the row's
-	// ordering-key value captured at serve time.
 	assertCardgroupCursor := func(label, got, wantID string) {
 		t.Helper()
 		p, decErr := cursor.Decode(got)
@@ -193,28 +166,17 @@ func TestResolver_MyCardgroupsConnection_Authenticated_DelegatesToUsecase(t *tes
 	}
 }
 
-// ---------------------------------------------------------------------------
-// cardgroup(id:) non-disclosure — a foreign-owned read is byte-indistinguishable
-// from a non-existent id for an authenticated caller (existence is not leaked).
-// ---------------------------------------------------------------------------
-
 const cardgroupByIDQuery = `{"query":"{ cardgroup(id: \"cg1\") { id name } }"}`
 
-// TestResolver_Cardgroup_ForeignOwned_IdenticalToNotFound proves the existence
-// oracle is closed: querying a real cardgroup owned by another user and querying
-// a non-existent id both resolve to data.cardgroup = null with no top-level
-// error, and the two wire responses are byte-identical.
+// Callers must not be able to tell whether another user's cardgroup exists.
 func TestResolver_Cardgroup_ForeignOwned_IdenticalToNotFound(t *testing.T) {
 	t.Parallel()
 
-	// Foreign-owned: FindByID returns a real row owned by someone other than
-	// the caller (u1).
 	foreignRepo := &mockCardgroupRepoForResolver{
 		findByIDResult: &domain.Cardgroup{ID: domain.CardgroupID("cg1"), OwnerID: "u-other", Name: "Not yours"},
 	}
 	foreignResp := gqlRequest(t, newCardgroupSrv(foreignRepo), authedCtx("u1"), cardgroupByIDQuery)
 
-	// Non-existent: FindByID reports ErrNotFound.
 	missingRepo := &mockCardgroupRepoForResolver{findByIDErr: repository.ErrNotFound}
 	missingResp := gqlRequest(t, newCardgroupSrv(missingRepo), authedCtx("u1"), cardgroupByIDQuery)
 
@@ -232,8 +194,7 @@ func TestResolver_Cardgroup_ForeignOwned_IdenticalToNotFound(t *testing.T) {
 		}
 	}
 
-	// json.Marshal sorts map keys, so equal marshaled bytes prove the two wire
-	// responses are byte-indistinguishable.
+	// json.Marshal sorts map keys, making the byte comparison deterministic.
 	foreignJSON, _ := json.Marshal(foreignResp)
 	missingJSON, _ := json.Marshal(missingResp)
 	if string(foreignJSON) != string(missingJSON) {
@@ -241,21 +202,6 @@ func TestResolver_Cardgroup_ForeignOwned_IdenticalToNotFound(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// connection.go — toCardgroupConnectionModel
-// ---------------------------------------------------------------------------
-//
-// This helper lives in package resolver but is package-private. The tests
-// below exercise it indirectly via the MyCardgroupsConnection resolver:
-//
-// - toCardgroupConnectionModel non-empty path: covered by
-//   TestResolver_MyCardgroupsConnection_Authenticated_DelegatesToUsecase.
-// - the empty connection branch: exercised by the empty-result test below.
-
-// TestResolver_MyCardgroupsConnection_Empty_ReturnsEmptyEdges verifies that an
-// empty page result returns edges: [] with no startCursor/endCursor. This
-// exercises the toCardgroupConnectionModel branch where len(out.Items)==0
-// so StartCur/EndCur stay empty and encodeBoundaryCursor maps them to JSON null.
 func TestResolver_MyCardgroupsConnection_Empty_ReturnsEmptyEdges(t *testing.T) {
 	t.Parallel()
 
@@ -291,24 +237,10 @@ func TestResolver_MyCardgroupsConnection_Empty_ReturnsEmptyEdges(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// CreateCardgroup resolver tests
-// ---------------------------------------------------------------------------
-// Error translation and the nil-variant guard are covered by
-// TestRootFields_TranslateUsecaseErrors.
-
-// createCardgroupBody returns a JSON-encoded mutation body that selects both
-// union variants of CreateCardgroupResult. It is the CreateCardgroup analogue
-// of setLastViewedMutation: each call site embeds its own name value but
-// shares the fragment shape so variant coverage is consistent across tests.
-// name must not contain double-quote characters.
 func createCardgroupBody(name string) string {
 	return `{"query":"mutation { createCardgroup(input: {name: \"` + name + `\"}) { __typename ... on CreateCardgroupSuccess { cardgroup { id name } } ... on InputValidationError { field message } } }"}`
 }
 
-// TestResolver_CreateCardgroup_HappyPath verifies that a successful create
-// returns the CreateCardgroupSuccess union variant with a non-nil Cardgroup.
-// This confirms the resolver reaches the success branch, not the nil guard.
 func TestResolver_CreateCardgroup_HappyPath(t *testing.T) {
 	t.Parallel()
 
@@ -336,9 +268,6 @@ func TestResolver_CreateCardgroup_HappyPath(t *testing.T) {
 	}
 }
 
-// TestResolver_CreateCardgroup_ValidationError_EmptyName verifies that an
-// empty name is surfaced as the InputValidationError union variant (errors as
-// data), not as a GraphQL protocol error.
 func TestResolver_CreateCardgroup_ValidationError_EmptyName(t *testing.T) {
 	t.Parallel()
 
@@ -362,22 +291,14 @@ func TestResolver_CreateCardgroup_ValidationError_EmptyName(t *testing.T) {
 	}
 }
 
-// createCardgroupBodyWithLimit returns a mutation body that selects all three
-// union variants of CreateCardgroupResult, including CardgroupLimitReachedError.
 func createCardgroupBodyWithLimit(name string) string {
 	return `{"query":"mutation { createCardgroup(input: {name: \"` + name + `\"}) { __typename ... on CreateCardgroupSuccess { cardgroup { id name } } ... on InputValidationError { field message } ... on CardgroupLimitReachedError { message limit current } } }"}`
 }
 
-// TestResolver_CreateCardgroup_LimitReached verifies that a non-admin caller
-// who already owns domain.GeneralUserCardgroupLimit (5) cardgroups receives the
-// CardgroupLimitReachedError union variant with the correct Limit and Current
-// fields rather than a GraphQL protocol error.
 func TestResolver_CreateCardgroup_LimitReached(t *testing.T) {
 	t.Parallel()
 
-	// CountByOwnerTx returns 5 — the non-admin caller is at the limit.
 	repo := &mockCardgroupRepoForResolver{countResult: 5}
-	// isAdmin: false so the limit check is not bypassed.
 	srv := newCardgroupSrvWithAdmin(repo, stubAdminRoleTxReaderForResolver{isAdmin: false})
 	resp := gqlRequest(t, srv, authedCtx("u1"), createCardgroupBodyWithLimit("Over Limit"))
 
@@ -402,12 +323,6 @@ func TestResolver_CreateCardgroup_LimitReached(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// UpdateCardgroup union mutation tests
-// ---------------------------------------------------------------------------
-
-// updateCardgroupMutation returns a JSON-encoded GraphQL mutation body for
-// updateCardgroup, selecting across both union variants.
 func updateCardgroupMutation(id, name string) string {
 	b, _ := json.Marshal(map[string]any{
 		"query": `mutation($id: ID!, $input: UpdateCardgroupInput!) {
@@ -427,8 +342,6 @@ func updateCardgroupMutation(id, name string) string {
 	return string(b)
 }
 
-// TestResolver_UpdateCardgroup_HappyPath verifies that a successful update
-// returns the UpdateCardgroupSuccess union variant with the updated cardgroup.
 func TestResolver_UpdateCardgroup_HappyPath(t *testing.T) {
 	t.Parallel()
 
@@ -464,9 +377,6 @@ func TestResolver_UpdateCardgroup_HappyPath(t *testing.T) {
 	}
 }
 
-// TestResolver_UpdateCardgroup_InputValidation verifies that an empty name is
-// surfaced as the InputValidationError union variant (errors as data), not as
-// a GraphQL protocol error.
 func TestResolver_UpdateCardgroup_InputValidation(t *testing.T) {
 	t.Parallel()
 
@@ -475,7 +385,6 @@ func TestResolver_UpdateCardgroup_InputValidation(t *testing.T) {
 	}
 	srv := newCardgroupSrv(repo)
 
-	// An empty name triggers domain.ErrCardgroupNameRequired → InputValidationError.
 	resp := gqlRequest(t, srv, authedCtx("u-1"), updateCardgroupMutation("cg-1", ""))
 
 	if _, hasErrs := resp["errors"]; hasErrs {

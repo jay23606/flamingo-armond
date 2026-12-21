@@ -14,7 +14,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// stubMasterCardUC records inputs and returns canned results for mapping tests.
 type stubMasterCardUC struct {
 	gotListInput usecase.MasterCardConnectionInput
 	listOut      *usecase.Connection[*domain.MasterCard]
@@ -74,8 +73,6 @@ func (s *stubMasterCardUC) ImportMasterCards(_ context.Context, in usecase.Impor
 	return s.importOut, nil
 }
 
-// TestAdminMaster_Success verifies the resolver maps the MasterWithCount carrier
-// to *model.MasterCardgroup including the cardCount field.
 func TestAdminMaster_Success(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCatalogUC{adminMaster: &usecase.MasterWithCount{
@@ -97,9 +94,6 @@ func TestAdminMaster_Success(t *testing.T) {
 	assert.Equal(t, 5, got.CardCount)
 }
 
-// TestAdminMasterCardsConnection_Success verifies the resolver maps the model
-// enums to usecase enums on the way in and the usecase output to the wire
-// connection on the way out (edges, totalCount, node fields, cursor encoding).
 func TestAdminMasterCardsConnection_Success(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCardUC{listOut: &usecase.Connection[*domain.MasterCard]{
@@ -119,10 +113,8 @@ func TestAdminMasterCardsConnection_Success(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, conn)
 
-	// Input mapping: the deck id passes through.
 	assert.Equal(t, "m1", stub.gotListInput.MasterCardgroupID)
 
-	// Output mapping: edges, node fields, totalCount, pageInfo.
 	require.Len(t, conn.Edges, 2)
 	assert.Equal(t, 2, mustResolveTotal(t, conn.CountTotal))
 	assert.Equal(t, "c1", conn.Edges[0].Node.ID)
@@ -135,9 +127,6 @@ func TestAdminMasterCardsConnection_Success(t *testing.T) {
 	assert.False(t, conn.PageInfo.HasPreviousPage)
 }
 
-// TestAdminMasterCardsConnection_TranslatesNonNilInputs verifies that non-nil
-// arguments reach the usecase input unchanged. This is the resolver's sole
-// mapping responsibility and is not covered by the usecase-layer tests.
 func TestAdminMasterCardsConnection_TranslatesNonNilInputs(t *testing.T) {
 	t.Parallel()
 
@@ -170,18 +159,7 @@ func TestAdminMasterCardsConnection_TranslatesNonNilInputs(t *testing.T) {
 	assert.Equal(t, afterCur, *in.After, "After must pass through unchanged")
 }
 
-// ---------------------------------------------------------------------------
-// PageInfo cursor single-encode regression (test item 4 / C1 fix guard)
-// ---------------------------------------------------------------------------
-
-// TestAdminMasterCardsConnection_CursorRoundTrip asserts that the resolver
-// applies the connection's encoder exactly once to the raw IDs returned by the
-// usecase (the C1 fix: prevent double-encoding). StartCursor, EndCursor, and
-// each edge.Cursor must all decode back to the original raw ID, and every one of
-// them must carry the v2 envelope with the ordering plus the per-row
-// ordering-key value the usecase captured — the master-card listing defaults to
-// the admin-mutable POSITION column, so an id-only v1 cursor would move whenever
-// a batch import repositions the row it points at.
+// An ID-only cursor would move if a batch import changed the card's position.
 func TestAdminMasterCardsConnection_CursorRoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -205,25 +183,19 @@ func TestAdminMasterCardsConnection_CursorRoundTrip(t *testing.T) {
 	require.NotNil(t, conn)
 	require.Len(t, conn.Edges, 2)
 
-	// StartCursor must decode to "first-id" (singly encoded).
 	require.NotNil(t, conn.PageInfo.StartCursor)
 	startDecoded, decErr := cursor.Decode(*conn.PageInfo.StartCursor)
 	require.NoError(t, decErr, "StartCursor must be a valid cursor envelope")
 	assert.Equal(t, "first-id", startDecoded.ID, "StartCursor must decode to raw ID — double-encode would produce a wrong value")
 
-	// EndCursor must decode to "last-id".
 	require.NotNil(t, conn.PageInfo.EndCursor)
 	endDecoded, decErr := cursor.Decode(*conn.PageInfo.EndCursor)
 	require.NoError(t, decErr, "EndCursor must be a valid cursor envelope")
 	assert.Equal(t, "last-id", endDecoded.ID, "EndCursor must decode to raw ID")
 
-	// PageInfo shares the edges' encoder, so the boundary cursors are
-	// byte-identical to the first/last edge cursor.
 	assert.Equal(t, conn.Edges[0].Cursor, *conn.PageInfo.StartCursor)
 	assert.Equal(t, conn.Edges[1].Cursor, *conn.PageInfo.EndCursor)
 
-	// Each edge cursor must decode to its node's ID and carry the captured
-	// ordering key.
 	wantKeys := []string{"1", "2"}
 	for i, edge := range conn.Edges {
 		assert.True(t, strings.HasPrefix(edge.Cursor, "v2:"),
@@ -240,13 +212,6 @@ func TestAdminMasterCardsConnection_CursorRoundTrip(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// MasterCardsConnection (public, catalog-visible)
-// ---------------------------------------------------------------------------
-
-// TestMasterCardsConnection_Success verifies the public resolver routes through
-// ListPublicMasterCards (NOT the admin ListMasterCards), forwards its inputs, and
-// maps the usecase output to the wire connection.
 func TestMasterCardsConnection_Success(t *testing.T) {
 	t.Parallel()
 	stub := &stubMasterCardUC{publicListOut: &usecase.Connection[*domain.MasterCard]{
@@ -263,8 +228,6 @@ func TestMasterCardsConnection_Success(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, conn)
 
-	// The public resolver must route through ListPublicMasterCards: the admin
-	// list input must stay zero, and the public input must carry the arguments.
 	assert.Equal(t, "", stub.gotListInput.MasterCardgroupID, "admin ListMasterCards must not be called")
 	assert.Equal(t, "m1", stub.gotPublicListInput.MasterCardgroupID)
 

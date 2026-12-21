@@ -9,7 +9,6 @@ import (
 	"backend/internal/domain"
 )
 
-// SortOrder is the sort direction buildOrderClause and buildCursorWhere render.
 type SortOrder string
 
 const (
@@ -17,18 +16,13 @@ const (
 	SortDesc SortOrder = "DESC"
 )
 
-// CardCursor is an ID boundary for paginated card queries.
 type CardCursor struct {
 	ID string
 }
 
-// cardsInGroup keeps page and count filters together so totalCount matches the rows a caller can walk.
 func cardsInGroup(db *gorm.DB, cardgroupID string, search *string) *gorm.DB {
 	base := db.Model(&gormCard{}).Where("cards.cardgroup_id = ?", cardgroupID)
 
-	// searchLikePattern trims, escapes LIKE metacharacters, and drops the
-	// predicate when search is nil or blank, keeping blank-search handling
-	// consistent across every paginated repository.
 	if pattern, ok := searchLikePattern(search); ok {
 		base = base.Where("(cards.front ILIKE ? OR cards.back ILIKE ?)", pattern, pattern)
 	}

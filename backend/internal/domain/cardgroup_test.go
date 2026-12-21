@@ -56,7 +56,6 @@ func TestCardgroup_Rename(t *testing.T) {
 			}
 			require.Equal(t, tc.wantName, cg.Name)
 
-			// Rename must not mutate ID, OwnerID, CreatedAt, or UpdatedAt.
 			require.Equal(t, CardgroupID("cg-id-001"), cg.ID)
 			require.Equal(t, UserID("owner-001"), cg.OwnerID)
 			require.Equal(t, fixedTime, cg.CreatedAt)
@@ -130,17 +129,14 @@ func TestNewCardgroup(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cg)
 
-	// A fresh UUID v7 id is generated and is non-empty.
 	require.NotEmpty(t, cg.ID)
 
-	// OwnerID and Name are carried through verbatim.
 	require.Equal(t, owner, cg.OwnerID)
 	require.Equal(t, name, cg.Name)
 
 	require.Equal(t, now, cg.CreatedAt)
 	require.Equal(t, now, cg.UpdatedAt)
 
-	// Two constructions produce distinct ids.
 	other, err := NewCardgroup(owner, name, now)
 	require.NoError(t, err)
 	require.NotEqual(t, cg.ID, other.ID)

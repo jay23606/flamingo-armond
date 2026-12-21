@@ -2,11 +2,8 @@ package usecase
 
 import "context"
 
-// Connection is one served page of a Relay listing. StartCur and EndCur are raw ids.
-// A zero Ordering means the connection's order key is immutable and its cursors stay on v1.
 type Connection[T any] struct {
-	Items []T
-	// CountTotal counts every row matching the listing's filter. It runs one query per call.
+	Items      []T
 	CountTotal func(ctx context.Context) (int64, error)
 	HasNext    bool
 	HasPrev    bool
@@ -19,7 +16,7 @@ type Connection[T any] struct {
 type connectionSpec[T any] struct {
 	ordering PageOrdering
 	id       func(T) string
-	orderKey func(T) (id, key string, ok bool) // nil when the cursor needs no key
+	orderKey func(T) (id, key string, ok bool)
 }
 
 func buildConnection[T any](

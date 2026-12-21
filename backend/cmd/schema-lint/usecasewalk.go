@@ -12,40 +12,20 @@ import (
 	"github.com/rotisserie/eris"
 )
 
-// UsecaseMethod describes a single method on a usecase type and whether it
-// emits any typed ucerr value in its body.
 type UsecaseMethod struct {
-	// File is the base filename, e.g. "admin_role.go".
-	File string
-	// ReceiverType is the source-form receiver type, e.g. "*adminRoleUsecase"
-	// or "adminRoleUsecase".
-	ReceiverType string
-	// Method is the declared method name, e.g. "Update".
-	Method string
-	// EmitsTypedError is true when the function body contains at least one of:
-	//   - ucerr.NewValidationError(...)
-	//   - ucerr.NewForbiddenError(...)
-	//   - ucerr.ErrUnauthenticated (identifier reference)
+	File            string
+	ReceiverType    string
+	Method          string
 	EmitsTypedError bool
 }
 
-// UsecaseWalk parses every non-test *.go file in usecaseDir (non-recursive:
-// sub-packages such as ucerr/ are intentionally skipped) and returns one
-// UsecaseMethod per declared method.
-//
-// Returns an error when:
-//   - usecaseDir cannot be stat'd (missing, permission denied, etc.) — a
-//     missing directory silently disables enforcement otherwise, because
-//     parser.ParseDir returns (nil, nil) in that case.
-//   - usecaseDir contains no Go packages — likely a wrong path, since the
-//     real usecase directory always has at least one non-test .go file.
+// An incorrect directory could silently disable lint enforcement.
 func UsecaseWalk(usecaseDir string) ([]UsecaseMethod, error) {
 	if _, err := os.Stat(usecaseDir); err != nil {
 		return nil, eris.Wrap(err, "usecasewalk: usecase dir")
 	}
 
 	fset := token.NewFileSet()
-	// Parse only the immediate directory; do not recurse into sub-packages.
 	pkgs, err := parser.ParseDir(fset, usecaseDir, func(info fs.FileInfo) bool {
 		name := info.Name()
 		return strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go")
@@ -80,8 +60,6 @@ func UsecaseWalk(usecaseDir string) ([]UsecaseMethod, error) {
 	return results, nil
 }
 
-// formatReceiverType formats the receiver type as a source-form string.
-// *ast.StarExpr over *ast.Ident → "*Name"; bare *ast.Ident → "Name".
 func formatReceiverType(field *ast.Field) string {
 	switch t := field.Type.(type) {
 	case *ast.StarExpr:
@@ -94,9 +72,6 @@ func formatReceiverType(field *ast.Field) string {
 	return ""
 }
 
-// methodEmitsTypedError returns true if the function body contains any of:
-//   - a call to ucerr.NewValidationError or ucerr.NewForbiddenError
-//   - a reference to ucerr.ErrUnauthenticated (SelectorExpr, not necessarily a call)
 func methodEmitsTypedError(body *ast.BlockStmt) bool {
 	if body == nil {
 		return false
@@ -104,7 +79,7 @@ func methodEmitsTypedError(body *ast.BlockStmt) bool {
 	emits := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		if emits {
-			return false // short-circuit once found
+			return false
 		}
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok {

@@ -33,7 +33,6 @@ func TestNewSwipeRecord(t *testing.T) {
 	require.Equal(t, reviewedAt, first.ReviewedAt)
 	require.Equal(t, stateAfter.Difficulty, first.DifficultyAfter)
 
-	// The pre-swipe snapshot is taken from stateBefore, never from stateAfter.
 	require.Equal(t, FSRSPhaseReview, first.PhaseBefore)
 	require.InDelta(t, 6.6, first.StabilityBefore, 0.000000001)
 	require.Equal(t, stateBefore.Due, first.DueBefore)

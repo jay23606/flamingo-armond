@@ -8,25 +8,12 @@ import (
 	"backend/internal/usecase"
 )
 
-// toLearningStatsModel maps the usecase learning-stats result to the generated
-// GraphQL model, hydrating each deck's Cardgroup and each struggling card's
-// Card from their ids via the existing per-request DataLoader (loaders.Cardgroup
-// and loaders.Card respectively), in a shared two-phase Load-then-resolve
-// pass. A missing loader registry or a Load failure is surfaced as an
-// INTERNAL/CANCELLED wire error. This is resolver field-hydration (DataLoader
-// batching + error classification), not a pure mapping, so it lives here beside
-// its resolver rather than in mapper.go.
 func toLearningStatsModel(ctx context.Context, res *usecase.LearningStatsResult) (*model.LearningStats, error) {
 	loaders, gqlErr := loadersOrInternal(ctx)
 	if gqlErr != nil {
 		return nil, gqlErr
 	}
-	// Two-phase Load-then-resolve: issue every Cardgroup.Load and Card.Load
-	// before invoking any captured thunk. This lets each loader batch its keys
-	// in one window and lets the independent batches run concurrently. Invoking
-	// a thunk inside either Load loop would block on a single-key batch per
-	// iteration; resolving the Cardgroup thunks before issuing Card.Load would
-	// serialize the two batches.
+	// Deferring thunk calls lets each loader batch its keys and both batches run concurrently.
 	thunks := make([]func() (*domain.Cardgroup, error), len(res.Decks))
 	for i, d := range res.Decks {
 		thunks[i] = loaders.Cardgroup.Load(ctx, string(d.CardgroupID))
@@ -36,8 +23,7 @@ func toLearningStatsModel(ctx context.Context, res *usecase.LearningStatsResult)
 		cardThunks[i] = loaders.Card.Load(ctx, sc.CardID)
 	}
 
-	// Resolve decks first to preserve deck-load error precedence, then resolve
-	// struggling cards. Both lists retain the usecase order.
+	// Deck load errors take precedence over card load errors.
 	decks := make([]*model.DeckMastery, 0, len(res.Decks))
 	for i, d := range res.Decks {
 		cg, err := thunks[i]()

@@ -10,8 +10,6 @@ import (
 	"backend/internal/usecase/ucerr"
 )
 
-// AdminRoleUsecase is the admin-only role CRUD surface. Kept separate from
-// AdminUserUsecase: the two share an auth gate but no business state.
 type AdminRoleUsecase interface {
 	List(ctx context.Context) ([]*domain.Role, error)
 	Get(ctx context.Context, id string) (*domain.Role, error)
@@ -20,20 +18,11 @@ type AdminRoleUsecase interface {
 	Delete(ctx context.Context, id string) error
 }
 
-// CreateRoleOutcome is the result of adminRoleUsecase.Create. Exactly one of
-// Role or Validation is non-nil on a nil-error return: a successful insert
-// carries the new Role; a name that fails normalisation/validation or
-// collides with an existing role surfaces via Validation so the resolver
-// maps it to the CreateRoleResult union's InputValidationError variant.
 type CreateRoleOutcome struct {
 	Role       *domain.Role
 	Validation *InputValidationInfo
 }
 
-// adminRoleRepoForCRUD is the narrow repository surface consumed by the
-// AdminRole usecase. Kept separate from adminRoleRepository (used by
-// adminUserUsecase) so test doubles for AdminRole are not forced to implement
-// assignment plumbing they never exercise.
 type adminRoleRepoForCRUD interface {
 	FindByID(ctx context.Context, id string) (*domain.Role, error)
 	Create(ctx context.Context, role *domain.Role) error
@@ -47,7 +36,6 @@ type adminRoleUsecase struct {
 	adminGate *AdminGate
 }
 
-// NewAdminRole accepts the repository operations needed for managing roles.
 func NewAdminRole(roles adminRoleRepoForCRUD, adminGate *AdminGate) AdminRoleUsecase {
 	if adminGate == nil {
 		panic("usecase: admin role: adminGate is required")
@@ -55,7 +43,6 @@ func NewAdminRole(roles adminRoleRepoForCRUD, adminGate *AdminGate) AdminRoleUse
 	return &adminRoleUsecase{roles: roles, adminGate: adminGate}
 }
 
-// List returns every role in the system. Admin-only.
 func (u *adminRoleUsecase) List(ctx context.Context) ([]*domain.Role, error) {
 	if _, err := u.adminGate.Require(ctx, "usecase: admin role: check admin"); err != nil {
 		return nil, err
@@ -67,9 +54,6 @@ func (u *adminRoleUsecase) List(ctx context.Context) ([]*domain.Role, error) {
 	return roles, nil
 }
 
-// Get returns a single role by id. Missing rows resolve to (nil, nil) so the
-// resolver renders the GraphQL field as null without erroring — Query.role(id)
-// is nullable in the schema for this reason.
 func (u *adminRoleUsecase) Get(ctx context.Context, id string) (*domain.Role, error) {
 	if _, err := u.adminGate.Require(ctx, "usecase: admin role: check admin"); err != nil {
 		return nil, err
@@ -84,13 +68,6 @@ func (u *adminRoleUsecase) Get(ctx context.Context, id string) (*domain.Role, er
 	return role, nil
 }
 
-// Create inserts a new role with the supplied name. The name is normalised
-// (trimmed, lowercased) and validated against the role-name character set
-// before reaching the repository. Validation failures and repository-level
-// classified failures (duplicate name) surface via outcome.Validation so the
-// resolver maps them to the CreateRoleResult union's InputValidationError
-// variant; cancellation and infrastructure errors surface via the error
-// return.
 func (u *adminRoleUsecase) Create(ctx context.Context, name string) (CreateRoleOutcome, error) {
 	if _, err := u.adminGate.Require(ctx, "usecase: admin role: check admin"); err != nil {
 		return CreateRoleOutcome{}, err
@@ -117,28 +94,18 @@ func (u *adminRoleUsecase) Create(ctx context.Context, name string) (CreateRoleO
 	return CreateRoleOutcome{Role: role}, nil
 }
 
-// UpdateRoleOutcome is the result of adminRoleUsecase.Update. Exactly one of
-// Role, Validation or SystemRoleConflict is non-nil on a nil-error return.
-// Authorization, cancellation and infrastructure failures use the error return.
 type UpdateRoleOutcome struct {
 	Role               *domain.Role
 	Validation         *InputValidationInfo
 	SystemRoleConflict *SystemRoleConflictInfo
 }
 
-// SystemRoleConflictInfo identifies the system role that an Update call
-// refused to rename.
 type SystemRoleConflictInfo struct {
 	ID   string
 	Name string
 }
 
-// Update renames an existing role. Invalid or duplicate names and missing
-// roles surface via outcome.Validation. System roles ("admin", "general")
-// are immutable and return outcome.SystemRoleConflict.
-//
-// A concurrent deletion between FindByID and roles.Update also surfaces as
-// validation on the "id" field, including during the repository re-fetch.
+// A concurrent delete can remove the role between lookup and update or during the subsequent fetch.
 func (u *adminRoleUsecase) Update(ctx context.Context, id, name string) (UpdateRoleOutcome, error) {
 	if _, err := u.adminGate.Require(ctx, "usecase: admin role: check admin"); err != nil {
 		return UpdateRoleOutcome{}, err
@@ -181,16 +148,10 @@ func (u *adminRoleUsecase) Update(ctx context.Context, id, name string) (UpdateR
 	return UpdateRoleOutcome{Role: role}, nil
 }
 
-// Delete removes a role by id. System roles ("admin", "general") are
-// delete-locked: a missing admin role would lock every operator out of the
-// management API, and a missing general role would orphan deployments that
-// reference it by literal name. The guard matches by name (not by id)
-// because system-role provisioning is idempotent against the name in the
-// migrations.
-//
-// TOCTOU: between FindByID and roles.Delete another admin can delete the row;
-// the resulting ErrRoleNotFound is mapped back to BAD_USER_INPUT(field=id)
-// rather than INTERNAL.
+// Losing admin would lock all operators out of the management API.
+// Deployments may reference general by name.
+// Migrations provision system roles by name, so the guard must use names too.
+// Another admin can delete the role between lookup and deletion.
 func (u *adminRoleUsecase) Delete(ctx context.Context, id string) error {
 	if _, err := u.adminGate.Require(ctx, "usecase: admin role: check admin"); err != nil {
 		return err
@@ -213,11 +174,6 @@ func (u *adminRoleUsecase) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// mapAdminRoleError classifies the role-repository sentinel set into either
-// input-validation data (first slot non-nil) or a propagating error (second
-// slot non-nil) by delegating to classifyRepoErr with the role-specific
-// sentinel mappings. The notFoundField argument lets callers name the request
-// field that was bad (e.g. "id" for Update / Delete / Get-from-Update).
 func mapAdminRoleError(err error, notFoundField, wrap string) (*InputValidationInfo, error) {
 	return classifyRepoErr(err, wrap, []SentinelMapping{
 		{repository.ErrRoleNotFound, notFoundField, "role not found"},
@@ -225,12 +181,6 @@ func mapAdminRoleError(err error, notFoundField, wrap string) (*InputValidationI
 	})
 }
 
-// lowerValidationInfo is the inverse of liftValidationErr for unpromoted
-// callers such as adminRoleUsecase.Delete that keep
-// the legacy error-returning signature. Given the (info, err) tuple returned
-// by mapAdminRoleError, it returns a single error: the propagating error if
-// non-nil, otherwise a *ucerr.ValidationError reconstructed from the info,
-// otherwise nil.
 func lowerValidationInfo(info *InputValidationInfo, err error) error {
 	if err != nil {
 		return err

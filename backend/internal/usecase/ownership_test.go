@@ -11,9 +11,6 @@ import (
 	"backend/internal/repository"
 )
 
-// mockOwnershipFinder is a minimal stub for CardgroupOwnershipFinder used by
-// the ownership helper tests. It returns the configured result/error pair
-// unconditionally so callers can pin a single scenario per test.
 type mockOwnershipFinder struct {
 	result *domain.Cardgroup
 	err    error
@@ -39,7 +36,6 @@ func TestAuthorizeCardgroup_ErrorContract(t *testing.T) {
 		assertInternalChain(t, err, "usecase: authorize cardgroup: find by id")
 		require.EqualError(t, err, "usecase: authorize cardgroup: find by id: db down")
 	}
-	// Cancellation and deadline errors must preserve identity at the usecase boundary.
 	assertContextError := func(want error) func(*testing.T, error) {
 		return func(t *testing.T, err error) {
 			t.Helper()

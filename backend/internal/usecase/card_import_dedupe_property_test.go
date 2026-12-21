@@ -33,7 +33,6 @@ func genImportWords() *rapid.Generator[[]textdic.ParsedWord] {
 	})
 }
 
-// A word survives exactly when no later word has the same conflict key.
 func expectedImportWords(words []textdic.ParsedWord, key func(string) string) (kept []textdic.ParsedWord, droppedLines []int) {
 	for i, word := range words {
 		if slices.ContainsFunc(words[i+1:], func(later textdic.ParsedWord) bool {

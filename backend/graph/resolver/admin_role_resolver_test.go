@@ -13,10 +13,6 @@ import (
 	"backend/internal/usecase"
 )
 
-// ---------------------------------------------------------------------------
-// mockAdminRoleUsecase — stub for AdminRoleUsecase
-// ---------------------------------------------------------------------------
-
 type mockAdminRoleUsecase struct {
 	listResult    []*domain.Role
 	getResult     *domain.Role
@@ -41,9 +37,6 @@ func (m *mockAdminRoleUsecase) Delete(_ context.Context, _ string) error {
 	return nil
 }
 
-// newAdminRoleSrv builds a gqlgen handler.Server backed by a mock
-// AdminRoleUsecase. Other usecase fields are nil — only admin-role resolvers
-// are exercised here.
 func newAdminRoleSrv(roleUC usecase.AdminRoleUsecase) *handler.Server {
 	r := resolver.NewResolver(nil, nil, nil, nil, nil, nil, roleUC, nil, nil, nil, nil, nil, nil, nil, nil)
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: r}))
@@ -51,18 +44,8 @@ func newAdminRoleSrv(roleUC usecase.AdminRoleUsecase) *handler.Server {
 	return srv
 }
 
-// ---------------------------------------------------------------------------
-// Mutation.createRole tests
-// ---------------------------------------------------------------------------
-
-// createRoleMutation selects across both variants of the CreateRoleResult
-// union so a single mutation body covers the success and input-validation
-// cases.
 const createRoleMutation = `{"query":"mutation { createRole(name: \"editor\") { __typename ... on CreateRoleSuccess { role { id name } } ... on InputValidationError { field message } } }"}`
 
-// TestResolver_CreateRole_Success verifies that createRole returns the new
-// role's id and name when the usecase succeeds, via the CreateRoleSuccess
-// union variant.
 func TestResolver_CreateRole_Success(t *testing.T) {
 	t.Parallel()
 
@@ -97,9 +80,6 @@ func TestResolver_CreateRole_Success(t *testing.T) {
 	}
 }
 
-// TestResolver_CreateRole_InputValidation_DuplicateName verifies that an
-// outcome carrying a Validation slot (e.g. duplicate role name) maps to the
-// InputValidationError union variant — surfaced as data, not as an error.
 func TestResolver_CreateRole_InputValidation_DuplicateName(t *testing.T) {
 	t.Parallel()
 
@@ -133,16 +113,8 @@ func TestResolver_CreateRole_InputValidation_DuplicateName(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Mutation.updateRole tests
-// ---------------------------------------------------------------------------
-
-// updateRoleMutation queries every variant of the UpdateRoleResult union so a
-// single mutation body covers success, validation and system-role-conflict cases.
 const updateRoleMutation = `{"query":"mutation { updateRole(id: \"r1\", name: \"reviewer\") { __typename ... on UpdateRoleSuccess { role { id name } } ... on InputValidationError { field message } ... on CannotModifySystemRoleError { message roleId roleName } } }"}`
 
-// TestResolver_UpdateRole_Success verifies that the happy-path outcome maps to
-// the UpdateRoleSuccess union variant carrying the renamed role.
 func TestResolver_UpdateRole_Success(t *testing.T) {
 	t.Parallel()
 
@@ -171,9 +143,6 @@ func TestResolver_UpdateRole_Success(t *testing.T) {
 	}
 }
 
-// TestResolver_UpdateRole_SystemRoleConflict verifies that the system-role
-// refusal outcome maps to the CannotModifySystemRoleError union variant
-// (data, not an error) with the offending role's identity attached.
 func TestResolver_UpdateRole_SystemRoleConflict(t *testing.T) {
 	t.Parallel()
 
@@ -211,8 +180,6 @@ func TestResolver_UpdateRole_SystemRoleConflict(t *testing.T) {
 	}
 }
 
-// TestResolver_UpdateRole_Validation verifies that validation failures are
-// returned as InputValidationError data with no top-level GraphQL errors.
 func TestResolver_UpdateRole_Validation(t *testing.T) {
 	t.Parallel()
 
@@ -238,14 +205,8 @@ func TestResolver_UpdateRole_Validation(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Mutation.deleteRole tests
-// ---------------------------------------------------------------------------
-
 const deleteRoleMutation = `{"query":"mutation { deleteRole(id: \"r-editor\") }"}`
 
-// TestResolver_DeleteRole_Success verifies that deleteRole returns true when
-// the usecase succeeds (no error).
 func TestResolver_DeleteRole_Success(t *testing.T) {
 	t.Parallel()
 
@@ -263,19 +224,10 @@ func TestResolver_DeleteRole_Success(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Query.role tests
-// ---------------------------------------------------------------------------
-
-// TestResolver_Role_NotFound_ReturnsNull verifies that Query.role returns
-// data.role == null with no errors when the usecase returns (nil, nil). This
-// matches the nullable schema field for missing roles.
 func TestResolver_Role_NotFound_ReturnsNull(t *testing.T) {
 	t.Parallel()
 
 	mock := &mockAdminRoleUsecase{
-		// getResult == nil and getErr == nil: usecase found no role but returned
-		// no error (missing row maps to (nil, nil)).
 		getResult: nil,
 		getErr:    nil,
 	}
@@ -290,7 +242,6 @@ func TestResolver_Role_NotFound_ReturnsNull(t *testing.T) {
 	if data == nil {
 		t.Fatalf("expected data field, got nil; response: %v", resp)
 	}
-	// role must be explicitly null, not missing.
 	if _, exists := data["role"]; !exists {
 		t.Fatalf("expected data.role key (null), got absent; response: %v", resp)
 	}
@@ -299,14 +250,8 @@ func TestResolver_Role_NotFound_ReturnsNull(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Query.roles tests
-// ---------------------------------------------------------------------------
-
 const rolesQuery = `{"query":"{ roles { id name } }"}`
 
-// TestResolver_Roles_HappyPath verifies that Query.roles returns the expected
-// role list when the AdminRoleUsecase.List succeeds.
 func TestResolver_Roles_HappyPath(t *testing.T) {
 	t.Parallel()
 

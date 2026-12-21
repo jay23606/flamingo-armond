@@ -9,9 +9,6 @@ import (
 	"pgregory.net/rapid"
 )
 
-// newCardRatioOracle restates ParseNewCardRatio's contract independently:
-// sentinel precedence den<=0, share range, reduced den > max, den does not
-// divide the session, share above 4/5.
 func newCardRatioOracle(num, den int) (int, int, error) {
 	if den <= 0 {
 		return 0, 0, ErrNewCardRatioDenominatorNotPositive
@@ -35,8 +32,7 @@ func newCardRatioOracle(num, den int) (int, int, error) {
 	return rn, rd, nil
 }
 
-// newCardRatioSentinels reports which ParseNewCardRatio sentinels err matches,
-// so a joined error carrying a competing reason fails instead of passing errors.Is.
+// Checking every sentinel detects joined errors carrying competing rejection reasons.
 func newCardRatioSentinels(err error) [5]bool {
 	return [5]bool{
 		errors.Is(err, ErrNewCardRatioDenominatorNotPositive),
@@ -64,8 +60,6 @@ func checkRatioAgainstOracle(t require.TestingT, num, den int) {
 	require.Equal(t, got, again, "an accepted ratio must be a fixed point")
 }
 
-// TestParseNewCardRatio_Property_MatchesOracleExhaustively enumerates every
-// (num, den) in [-5, 120]^2, which covers every reduced denominator up to 120.
 func TestParseNewCardRatio_Property_MatchesOracleExhaustively(t *testing.T) {
 	t.Parallel()
 	for num := -5; num <= 120; num++ {
@@ -75,9 +69,6 @@ func TestParseNewCardRatio_Property_MatchesOracleExhaustively(t *testing.T) {
 	}
 }
 
-// TestParseNewCardRatio_Property_ScaleInvariantAndTotal covers the int range the
-// exhaustive grid cannot: extremes never panic, and k*num/k*den parses exactly
-// like num/den.
 func TestParseNewCardRatio_Property_ScaleInvariantAndTotal(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {

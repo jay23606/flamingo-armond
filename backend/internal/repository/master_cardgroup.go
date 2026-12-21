@@ -12,27 +12,17 @@ import (
 	"backend/internal/domain"
 )
 
-// MasterCatalogCursor carries the cursor entity's id plus its `sort_order`
-// value, the catalog's fixed ordering column. The usecase hydrates SortOrder
-// before calling FindPublishedPage / FindPageAnyStatus; an unset SortOrder is a
-// caller bug.
 type MasterCatalogCursor struct {
 	ID        string
 	SortOrder *int
 }
 
-// MasterCatalogItem bundles a published master cardgroup with the number of
-// master cards it contains. cardCount is derived via a correlated COUNT rather
-// than a denormalized column so it can never drift from the master_cards table.
 type MasterCatalogItem struct {
 	Cardgroup *domain.MasterCardgroup
 	CardCount int64
 }
 
-// gormMasterCardgroup is the row mapping for public.master_cardgroups. Package-
-// private so callers cannot bypass the domain conversion. Do NOT embed this
-// struct in any outer scan target — it declares TableName(), which would hijack
-// the embedding struct's scan target.
+// Embedding gormMasterCardgroup would let TableName() override the outer scan target.
 type gormMasterCardgroup struct {
 	ID               string    `gorm:"column:id;primaryKey;type:uuid"`
 	Name             string    `gorm:"column:name"`
@@ -49,16 +39,12 @@ func (gormMasterCardgroup) TableName() string { return "master_cardgroups" }
 
 const findMasterCardgroupPrefix = "repository: master cardgroup: find by id"
 
-// whereCatalogVisible is the single SQL translation of
-// domain.MasterCardgroup.IsCatalogVisible.
-// Pass only a package-defined literal for alias, using "master_cardgroups"
-// when the query has no alias.
+// Only package-defined literals are safe to interpolate as SQL aliases.
 func whereCatalogVisible(db *gorm.DB, alias string) *gorm.DB {
 	return db.Where(alias+".status = ?", string(domain.MasterStatusPublished)).
 		Where("EXISTS (SELECT 1 FROM master_cards mc WHERE mc.master_cardgroup_id = " + alias + ".id)")
 }
 
-// MasterCardgroupUpdate carries patch fields. nil means "leave untouched".
 type MasterCardgroupUpdate struct {
 	Name             *string
 	Description      *string
@@ -66,106 +52,50 @@ type MasterCardgroupUpdate struct {
 	IsDefaultStarter *bool
 }
 
-// MasterCardgroupRepository provides persistence operations for the
-// MasterCardgroup aggregate — the admin-managed catalog template that is never
-// directly owned by an end user.
 type MasterCardgroupRepository interface {
 	FindByID(ctx context.Context, id string) (*domain.MasterCardgroup, error)
 	EnsureByName(ctx context.Context, name string, now time.Time) (*domain.MasterCardgroup, error)
 	Create(ctx context.Context, m *domain.MasterCardgroup) error
 	Update(ctx context.Context, id string, patch MasterCardgroupUpdate) (*domain.MasterCardgroup, error)
 	Delete(ctx context.Context, id string) error
-	// ListPublishedDefaultStartersTx returns the published, NON-EMPTY default
-	// starter decks on tx, so a holder of the per-owner cardgroup lock needs no
-	// second pooled connection. Starters whose cards have all been deleted are skipped.
 	ListPublishedDefaultStartersTx(ctx context.Context, tx Tx) ([]*domain.MasterCardgroup, error)
-	// FindPublishedPage returns a window of PUBLISHED, NON-EMPTY master
-	// cardgroups ordered by (sort_order ASC, id ASC), each bundled with its card count.
-	// Catalog visibility is
-	// the conjunction `status = published AND at least one master card exists`;
-	// it is enforced in SQL and is never caller-overridable, so a published deck
-	// whose cards have all been deleted is absent from the list and from the
-	// total alike. Paging is forward-only (after, first). An optional
-	// case-insensitive substring search filters by name (ILIKE metacharacters
-	// in the search are escaped so they match literally). CountPublished
-	// applies the same visibility + search filter as the page query.
 	FindPublishedPage(
 		ctx context.Context,
 		after *MasterCatalogCursor,
 		first int,
 		search *string,
 	) ([]*MasterCatalogItem, error)
-	// CountPublished applies the catalog visibility and name filters without a cursor.
 	CountPublished(ctx context.Context, search *string) (int64, error)
-	// CountCards returns the number of master cards belonging to the given
-	// master cardgroup. Used by the admin UI to display a card count per deck.
 	CountCards(ctx context.Context, masterCardgroupID string) (int64, error)
-	// CountCardsTx counts the deck's cards using the caller's transaction.
 	CountCardsTx(ctx context.Context, tx Tx, masterCardgroupID string) (int64, error)
-	// FindPublishedByID returns the PUBLISHED, NON-EMPTY master cardgroup with
-	// the given id, or ErrNotFound. Draft rows return ErrNotFound — they are not
-	// part of the public catalog — and so do published rows with zero master
-	// cards, which the catalog treats as absent. Used by the usecase to hydrate
-	// a pagination cursor.
 	FindPublishedByID(ctx context.Context, id string) (*domain.MasterCardgroup, error)
-	// FindPublishedByIDTx is the transaction-scoped sibling of FindPublishedByID:
-	// identical visibility filter and identical ErrNotFound semantics, but the
-	// read runs on the caller's transaction handle and locks the matched
-	// master_cardgroups row FOR SHARE. UnpublishMaster locks the same row through
-	// FindByIDForUpdateTx, so it blocks until the caller's transaction ends and
-	// can no longer slip between the published verdict and the write that
-	// depends on it. When the unpublish commits first, the blocked read
-	// re-evaluates against the new row version under READ COMMITTED, the
-	// status filter rejects it, and the caller gets ErrNotFound.
-	//
-	// The lock is deliberately narrow: one row in master_cardgroups. The deck's
-	// master cards are NOT locked — write paths derive emptiness from the card
-	// enumeration they actually consume, which no interleaving can defeat.
 	FindPublishedByIDTx(ctx context.Context, tx Tx, id string) (*domain.MasterCardgroup, error)
-	// FindPageAnyStatus returns a window of master cardgroups of ANY status (draft
-	// or published) and ANY card count, each bundled with its card count.
-	// Unlike FindPublishedPage it
-	// applies neither the status filter nor the non-empty filter, so admin users
-	// still see draft decks and published-but-empty decks. All other pagination,
-	// ordering, and search semantics are identical to FindPublishedPage.
-	// CountAnyStatus applies the same filters as FindPageAnyStatus.
 	FindPageAnyStatus(
 		ctx context.Context,
 		after *MasterCatalogCursor,
 		first int,
 		search *string,
 	) ([]*MasterCatalogItem, error)
-	// CountAnyStatus counts matching decks including drafts and empty decks.
 	CountAnyStatus(ctx context.Context, search *string) (int64, error)
-	// FindByIDForUpdateTx locks the row of any status on the caller's transaction.
-	// It returns ErrNotFound when no row matches and requires a non-nil tx.
 	FindByIDForUpdateTx(ctx context.Context, tx Tx, id string) (*domain.MasterCardgroup, error)
-	// SaveLifecycleTx persists only status and version on the caller's transaction.
-	// It returns the refreshed row, or ErrNotFound when no row matches.
 	SaveLifecycleTx(ctx context.Context, tx Tx, m *domain.MasterCardgroup) (*domain.MasterCardgroup, error)
 }
 
 type masterCardgroupRepo struct{ db *gorm.DB }
 
-// NewMasterCardgroupRepository returns a GORM-backed MasterCardgroupRepository.
 func NewMasterCardgroupRepository(db *gorm.DB) MasterCardgroupRepository {
 	return &masterCardgroupRepo{db: db}
 }
 
-// FindByID returns the master cardgroup with the given id, or ErrNotFound.
 func (r *masterCardgroupRepo) FindByID(ctx context.Context, id string) (*domain.MasterCardgroup, error) {
 	return findMasterCardgroupByID(r.db.WithContext(ctx), id, findMasterCardgroupPrefix)
 }
 
-// findMasterCardgroupByID reads one master cardgroup on the supplied session,
-// returning ErrNotFound when no row matches. Taking the session as a parameter
-// lets a transaction-scoped caller re-read the row it just wrote without
-// leaving its transaction (an outer-connection read would not see the
-// uncommitted write).
+// A separate connection cannot see the transaction's uncommitted writes.
 func findMasterCardgroupByID(db *gorm.DB, id, prefix string) (*domain.MasterCardgroup, error) {
 	var row gormMasterCardgroup
 	if err := db.Where("id = ?", id).Take(&row).Error; err != nil {
-		// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.
+		// SQLSTATE 22P02 identifies an invalid ID only if no other client-controlled parameter can cause it.
 		if errors.Is(err, gorm.ErrRecordNotFound) || pgInvalidTextRepresentation(err) {
 			return nil, ErrNotFound
 		}
@@ -174,25 +104,8 @@ func findMasterCardgroupByID(db *gorm.DB, id, prefix string) (*domain.MasterCard
 	return masterCardgroupToDomain(row)
 }
 
-// EnsureByName returns the existing master cardgroup with the given name or
-// creates it when absent. The master_cardgroups table has no UNIQUE(name)
-// constraint, so two concurrent callers could otherwise insert duplicate name
-// rows. This method takes a transaction-scoped advisory lock keyed on the
-// literal 'master' namespace plus the name to serialize lookup-then-insert
-// without adding a DB-level constraint. Master cardgroups have no owner.
-//
-// name is parsed through domain.ParseCardgroupName before anything else, so the
-// domain grapheme cap (domain.CardgroupNameMax) is what bounds a stored master
-// cardgroup name, not the far wider master_cardgroups_name_length CHECK
-// (1..2000 code points). The two previously disagreed: a blank name died on the
-// CHECK's lower bound as an unclassified constraint violation, while an over-cap
-// name between the grapheme cap and the CHECK's upper bound was persisted
-// silently. Both now fail up front as typed domain sentinels
-// (domain.ErrCardgroupNameRequired / domain.ErrCardgroupNameTooLong). The only
-// production caller parses the name itself before calling, so this is defence in
-// depth rather than a reachable behaviour change. The parsed (trimmed) value is
-// what the advisory lock, the lookup and the insert all key on, so the row this
-// method creates is always the row a repeat call finds.
+// Without a unique constraint on name, concurrent lookups could both insert the same deck.
+// The database length check is looser than the domain's grapheme limit.
 func (r *masterCardgroupRepo) EnsureByName(ctx context.Context, name string, now time.Time) (*domain.MasterCardgroup, error) {
 	cgName, err := domain.ParseCardgroupName(name)
 	if err != nil {
@@ -235,10 +148,6 @@ func (r *masterCardgroupRepo) EnsureByName(ctx context.Context, name string, now
 	return out, nil
 }
 
-// Create inserts a new master cardgroup row. The caller is responsible for
-// supplying a fully-formed value (ID and CreatedAt set); build it via
-// domain.NewMasterCardgroup. UpdatedAt is assigned by the database and copied
-// back into m.
 func (r *masterCardgroupRepo) Create(ctx context.Context, m *domain.MasterCardgroup) error {
 	row := masterCardgroupFromDomain(m)
 	if err := r.db.WithContext(ctx).
@@ -253,9 +162,6 @@ func (r *masterCardgroupRepo) Create(ctx context.Context, m *domain.MasterCardgr
 	return nil
 }
 
-// Update applies a partial patch to the master cardgroup identified by id. If
-// the patch is empty (all fields nil) the current row is returned without
-// touching the database. Returns ErrNotFound when no row matches.
 func (r *masterCardgroupRepo) Update(ctx context.Context, id string, patch MasterCardgroupUpdate) (*domain.MasterCardgroup, error) {
 	updates := map[string]any{}
 	if patch.Name != nil {
@@ -271,7 +177,6 @@ func (r *masterCardgroupRepo) Update(ctx context.Context, id string, patch Maste
 		updates["is_default_starter"] = *patch.IsDefaultStarter
 	}
 	if len(updates) == 0 {
-		// No-op patch: return current value rather than touching DB.
 		return r.FindByID(ctx, id)
 	}
 
@@ -282,13 +187,11 @@ func (r *masterCardgroupRepo) Update(ctx context.Context, id string, patch Maste
 		}
 		return nil, eris.Wrap(res.Error, "repository: master cardgroup: update")
 	}
-	// Re-fetch so callers see the trigger-refreshed updated_at.
+	// The database trigger refreshes updated_at.
 	return refetchAfterUpdate(res.RowsAffected, ErrNotFound,
 		func() (*domain.MasterCardgroup, error) { return r.FindByID(ctx, id) }, "")
 }
 
-// Delete removes the master cardgroup identified by id. Returns ErrNotFound
-// when no row matches.
 func (r *masterCardgroupRepo) Delete(ctx context.Context, id string) error {
 	res := r.db.WithContext(ctx).Where("id = ?", id).Delete(&gormMasterCardgroup{})
 	if res.Error != nil {
@@ -300,12 +203,7 @@ func (r *masterCardgroupRepo) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// ListPublishedDefaultStartersTx returns all published, NON-EMPTY master cardgroups
-// flagged as default starters, on tx, ordered by (sort_order, id) so the set is
-// deterministic. The read filters mirror domain.MasterCardgroup.IsCatalogVisible
-// so seeding skips empty decks. Reading on tx keeps the seed, which holds the
-// per-owner cardgroup lock, on the same connection. Returns an empty slice when
-// none are found.
+// The seed holds the per-owner lock and should not need a second pooled connection.
 func (r *masterCardgroupRepo) ListPublishedDefaultStartersTx(ctx context.Context, tx Tx) ([]*domain.MasterCardgroup, error) {
 	var rows []gormMasterCardgroup
 	if err := whereCatalogVisible(tx.conn().WithContext(ctx), "master_cardgroups").
@@ -325,36 +223,24 @@ func (r *masterCardgroupRepo) ListPublishedDefaultStartersTx(ctx context.Context
 	return out, nil
 }
 
-// FindPublishedByID returns the published, NON-EMPTY master cardgroup with the
-// given id, or ErrNotFound. A draft row also returns ErrNotFound because the
-// public catalog never exposes draft decks, and so does a published row whose
-// cards have all been deleted — an empty deck is nothing a learner can import,
-// merge or study, so the catalog treats it as absent.
 func (r *masterCardgroupRepo) FindPublishedByID(ctx context.Context, id string) (*domain.MasterCardgroup, error) {
 	return findPublishedMasterCardgroupByID(r.db.WithContext(ctx), id)
 }
 
-// FindPublishedByIDTx runs the same catalog-visibility read on the caller's
-// transaction handle and takes a FOR SHARE lock on the matched row, so a
-// concurrent unpublish (which loads the row FOR UPDATE) cannot commit until the
-// caller's transaction ends. Callers that snapshot a master deck use this rather
-// than FindPublishedByID so the published verdict and the copy cannot be
-// separated by an unpublish.
+// FOR SHARE prevents an unpublish between the visibility check and the copy.
+// The cards need no lock because writers check for emptiness using the cards they consume.
 func (r *masterCardgroupRepo) FindPublishedByIDTx(ctx context.Context, tx Tx, id string) (*domain.MasterCardgroup, error) {
 	return findPublishedMasterCardgroupByID(
 		tx.conn().WithContext(ctx).Clauses(clause.Locking{Strength: "SHARE"}), id)
 }
 
-// findPublishedMasterCardgroupByID mirrors domain.MasterCardgroup.IsCatalogVisible
-// in the read shared by the pooled and transaction-scoped entry points. The
-// transaction-scoped caller supplies a session with a FOR SHARE locking clause.
 func findPublishedMasterCardgroupByID(db *gorm.DB, id string) (*domain.MasterCardgroup, error) {
 	var row gormMasterCardgroup
 	err := whereCatalogVisible(db, "master_cardgroups").
 		Where("id = ?", id).
 		Take(&row).Error
 	if err != nil {
-		// Do not apply SQLSTATE 22P02 where another client-controlled bind could fail; id is the only one here.
+		// SQLSTATE 22P02 identifies an invalid ID only if no other client-controlled parameter can cause it.
 		if errors.Is(err, gorm.ErrRecordNotFound) || pgInvalidTextRepresentation(err) {
 			return nil, ErrNotFound
 		}
@@ -363,16 +249,13 @@ func findPublishedMasterCardgroupByID(db *gorm.DB, id string) (*domain.MasterCar
 	return masterCardgroupToDomain(row)
 }
 
-// FindByIDForUpdateTx reads a master cardgroup of any status and locks its row
-// FOR UPDATE for the duration of the caller's transaction.
 func (r *masterCardgroupRepo) FindByIDForUpdateTx(ctx context.Context, tx Tx, id string) (*domain.MasterCardgroup, error) {
 	return findMasterCardgroupByID(
 		tx.conn().WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}), id,
 		"repository: master cardgroup: find by id for update")
 }
 
-// SaveLifecycleTx writes the lifecycle fields and refetches the row in the
-// same transaction to return the trigger-refreshed updated_at.
+// The database trigger refreshes updated_at.
 func (r *masterCardgroupRepo) SaveLifecycleTx(ctx context.Context, tx Tx, m *domain.MasterCardgroup) (*domain.MasterCardgroup, error) {
 	const prefix = "repository: master cardgroup: save lifecycle"
 	db := tx.conn().WithContext(ctx)

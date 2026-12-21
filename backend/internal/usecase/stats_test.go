@@ -42,8 +42,6 @@ func (f *fakeStatsFSRSRepo) CountCardsByCardgroupForUser(_ context.Context, _ st
 	return f.totals, nil
 }
 
-// fakeStatsSwipeRepo captures the TallyReviewsByUser arguments so tests can pin the
-// windowing (since) and tenant scoping, and returns canned tallies.
 type fakeStatsSwipeRepo struct {
 	tallies   []domain.ReviewTally
 	err       error
@@ -94,8 +92,6 @@ func TestStatsUsecase_MyLearningStats_BucketsGlobalAndPerDeck(t *testing.T) {
 		res.Mastery.InProgress+res.Mastery.Learned+res.Mastery.Mature,
 		"tiers are disjoint and cover every studied card")
 
-	// A DeckMastery is emitted for every deck in totals, in deterministic
-	// (CardgroupID-sorted) order — including cg3 with zero studied cards.
 	byDeck := make(map[domain.CardgroupID]service.DeckMastery, len(res.Decks))
 	order := make([]domain.CardgroupID, 0, len(res.Decks))
 	for _, d := range res.Decks {
@@ -200,10 +196,6 @@ func TestStatsUsecase_MyLearningStats_WindowsSwipesByStatsWindowDays(t *testing.
 	assert.Empty(t, res.StrugglingCards)
 }
 
-// TestStatsUsecase_MyLearningStats_WindowCutoffUsesUTCClock pins the clock basis:
-// the cutoff is derived from the UTC instant, matching the learn and swipe paths,
-// so AddDate arithmetic lines up with the UTC-recorded reviewed_at values even
-// when the injected clock reports a non-UTC zone.
 func TestStatsUsecase_MyLearningStats_WindowCutoffUsesUTCClock(t *testing.T) {
 	t.Parallel()
 	zone := time.FixedZone("UTC+5", 5*60*60)
@@ -240,14 +232,9 @@ func TestStatsUsecase_MyLearningStats_WindowsReflectComputeWindowedMetrics(t *te
 		"Windows is ComputeWindowedMetrics over the loaded tallies at the injected now")
 }
 
-// TestStatsUsecase_MyLearningStats_StreakCappedAtStatsWindowDays pins the cap the
-// schema and the client copy promise: the inclusive [now-365d, now] read spans 366
-// JST learn-days, so a learner who studied every one of them computes a raw streak
-// of 366. Every reported window clamps that to statsWindowDays.
 func TestStatsUsecase_MyLearningStats_StreakCappedAtStatsWindowDays(t *testing.T) {
 	t.Parallel()
-	// 12:00 UTC == 21:00 JST, so every daily fixture sits inside its own JST
-	// learn-day and the earliest one lands exactly on the inclusive cutoff.
+	// Noon UTC puts each fixture in a distinct JST study day and the earliest one exactly on the inclusive cutoff.
 	fixedNow := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
 	tallies := make([]domain.ReviewTally, 0, statsWindowDays+1)
 	for daysAgo := 0; daysAgo <= statsWindowDays; daysAgo++ {

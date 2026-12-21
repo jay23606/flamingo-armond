@@ -1,14 +1,7 @@
 package repository
 
-// White-box tests for userCardFSRSToDomain. The mapper is unexported and is a
-// pure function of the row struct, so the tests live in the same package and
-// need no live DB — the eight sibling guard cases in user_card_fsrs_test.go all
-// go through a testcontainer, which leaves a contributor without Docker with no
-// coverage of the guard at all. These pin the reject side and, crucially, the
-// exact message each rejection produces: the message is the only signal an
-// operator gets when a row edited outside the application reaches a read, so a
-// dropped guard could defer failure to a scheduler panic or a silently wrapped
-// counter on a later swipe instead of a failed read.
+// Integration coverage of these guards requires Docker.
+// The error message is the only diagnostic operators get for a corrupt row.
 
 import (
 	"testing"
@@ -19,12 +12,7 @@ import (
 	"backend/internal/domain"
 )
 
-// validUserCardFSRSRow returns a row every guard in userCardFSRSToDomain
-// accepts. Each reject case mutates exactly one column so the failure is
-// attributable to that column's guard. Every numeric and time column carries a
-// distinct value: the mapper copies same-typed fields across in one struct
-// literal, and equal fixture values would let a transposed pair (for example,
-// due/last-review timestamps) satisfy the accept-path assertion.
+// Distinct fixture values expose swapped fields of the same type.
 func validUserCardFSRSRow() gormUserCardFSRS {
 	now := time.Date(2026, 4, 26, 0, 0, 0, 0, time.UTC)
 	return gormUserCardFSRS{
@@ -122,12 +110,7 @@ func TestUserCardFSRSToDomain_RejectsCorruptColumns(t *testing.T) {
 	}
 }
 
-// TestUserCardFSRSToDomain_AcceptsValidRow guards the accept side. A narrowed
-// predicate would hard-fail a whole read for a legitimately persisted row, so
-// the reject cases above are only half the contract. The whole struct is
-// compared rather than a field subset: an unasserted field is one a transposed
-// or dropped assignment could corrupt with only the Docker-gated integration
-// tests to catch it.
+// Partial comparisons can miss dropped assignments.
 func TestUserCardFSRSToDomain_AcceptsValidRow(t *testing.T) {
 	t.Parallel()
 

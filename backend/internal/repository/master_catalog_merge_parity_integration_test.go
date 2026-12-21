@@ -1,11 +1,5 @@
 package repository_test
 
-// Parity invariant integration test: preview tally MUST equal merge tally.
-//
-// This test runs against the testcontainer Postgres with all migrations applied.
-// TestMain, testDB, insertAuthUser, and seedMasterDeck are defined in sibling
-// files and shared across this package.
-
 import (
 	"context"
 	"log/slog"
@@ -23,16 +17,12 @@ import (
 	"backend/internal/usecase"
 )
 
-// stubParityAdminChecker always returns non-admin. The parity test exercises
-// MergeMaster and PreviewMergeMaster, neither of which needs admin access.
 type stubParityAdminChecker struct{}
 
 func (stubParityAdminChecker) IsAdmin(_ context.Context, _ string) (bool, error) {
 	return false, nil
 }
 
-// newMasterCatalogUsecaseForParityTest constructs a full MasterCatalogUsecase
-// wired to real repositories, mirroring the production wiring in cmd/server/main.go.
 func newMasterCatalogUsecaseForParityTest(t *testing.T) usecase.MasterCatalogUsecase {
 	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
@@ -45,8 +35,6 @@ func newMasterCatalogUsecaseForParityTest(t *testing.T) usecase.MasterCatalogUse
 	return usecase.NewMasterCatalogUsecase(repository.NewTxRunner(testDB.GORM), mcgRepo, deckUC, adminGate)
 }
 
-// seedOwnedCardgroupWithCards creates a user-owned cardgroup and inserts the given
-// cards into it. Returns the cardgroup ID.
 func seedOwnedCardgroupWithCards(
 	t *testing.T, ctx context.Context,
 	ownerID, name string,
@@ -80,9 +68,6 @@ func requirePreviewMergeParity(t *testing.T, previewAdded, previewUpdated, merge
 	require.Equal(t, mergeUpdated, previewUpdated, "preview.Updated must equal merge.Updated")
 }
 
-// TestMergeCaseFold_PreservesCardIDAndFSRS proves a case-only catalog match is
-// renamed in place before upsert. The preview and merge tally it as one update,
-// and the scheduling row remains byte-for-byte attached to the original card id.
 func TestMergeCaseFold_PreservesCardIDAndFSRS(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -138,9 +123,6 @@ func TestMergeCaseFold_PreservesCardIDAndFSRS(t *testing.T) {
 	require.Equal(t, before[original.ID], after[original.ID])
 }
 
-// TestMergeCaseFold_ExactVariantWins proves an exact catalog front suppresses
-// folding even when another stored case variant exists. Only the exact row is
-// updated, both rows remain, and preview counts one distinct folded update.
 func TestMergeCaseFold_ExactVariantWins(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -180,9 +162,6 @@ func TestMergeCaseFold_ExactVariantWins(t *testing.T) {
 	require.Equal(t, domain.CardText("catalog-back"), gotExact.Back)
 }
 
-// TestMergeCaseFold_OldestVariantWins proves the deterministic boundary when
-// several case variants exist and none is exact. Only the oldest row is renamed
-// and updated; the newer variant remains untouched and preview stays in parity.
 func TestMergeCaseFold_OldestVariantWins(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -219,10 +198,7 @@ func TestMergeCaseFold_OldestVariantWins(t *testing.T) {
 	require.Equal(t, domain.CardText("newer-back"), gotNewer.Back)
 }
 
-// TestMergeMaster_Integration_OneConnectionPool_Completes pins that the merge
-// transaction issues every read on its own connection. A pooled read inside it
-// waits for a second connection while holding the first, so enough concurrent
-// merges exhaust the pool; a one-connection pool makes that hang deterministic.
+// With one connection, a pooled read would always block on the connection held by the merge transaction.
 func TestMergeMaster_Integration_OneConnectionPool_Completes(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

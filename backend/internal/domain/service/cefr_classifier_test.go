@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeWordList is an in-memory domain.CEFRWordList for classifier tests.
 type fakeWordList map[string]domain.CEFRLevel
 
 func (f fakeWordList) Lookup(w string) (domain.CEFRLevel, bool) {
@@ -26,13 +25,12 @@ func TestNewCEFRClassifier_NilWordListPanics(t *testing.T) {
 func TestCEFRClassifier_Classify(t *testing.T) {
 	t.Parallel()
 	words := fakeWordList{
-		"cat":     domain.CEFRA1,
-		"run":     domain.CEFRA2,
-		"water":   domain.CEFRB1,
-		"give up": domain.CEFRB2, // multi-word entry
-		"give":    domain.CEFRA1,
-		"up":      domain.CEFRA1,
-		// Whole-phrase C2 outranks the per-token max (B2), so a spacing miss shows up as B2.
+		"cat":                     domain.CEFRA1,
+		"run":                     domain.CEFRA2,
+		"water":                   domain.CEFRB1,
+		"give up":                 domain.CEFRB2,
+		"give":                    domain.CEFRA1,
+		"up":                      domain.CEFRA1,
 		"artificial intelligence": domain.CEFRC2,
 		"artificial":              domain.CEFRB2,
 		"intelligence":            domain.CEFRB1,
