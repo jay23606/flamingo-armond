@@ -34,7 +34,6 @@ describe("OnboardingShell", () => {
       </OnboardingShell>,
     );
 
-    // Heading only — no supporting paragraph element rendered.
     expect(screen.queryByText("Set up your name.")).not.toBeInTheDocument();
   });
 

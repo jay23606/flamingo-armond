@@ -29,13 +29,11 @@ import {
 import { useLogout } from "./use-logout";
 
 interface GlobalRailProps {
-  /** Required user record. Callers must pass a value or explicit null. */
   user: { email: string | null } | null;
-  /** Required admin flag — callers must explicitly pass false for non-admins. */
   isAdmin: boolean;
 }
 
-/** Hover-out close delay (ms) — avoids flicker when crossing the rail boundary. */
+// Delay closing to avoid flicker when crossing the rail boundary.
 const HOVER_CLOSE_DELAY_MS = 150;
 
 export function GlobalRail({ user, isAdmin }: GlobalRailProps) {
@@ -44,8 +42,7 @@ export function GlobalRail({ user, isAdmin }: GlobalRailProps) {
   const { state, setOpen, isMobile } = useSidebar();
   const logout = useLogout();
 
-  // Hover-flyout close timer. Use useRef (not useState) to avoid an async update
-  // dropping a pointerenter that arrives in the same frame as the timeout fires.
+  // Use a ref to avoid an async update dropping a pointerenter in the same frame as the timeout.
   const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearHoverTimer = () => {
@@ -55,8 +52,6 @@ export function GlobalRail({ user, isAdmin }: GlobalRailProps) {
     }
   };
 
-  // Drop any pending timer on unmount so a delayed setOpen(false) does not fire
-  // against a stale component.
   useEffect(() => {
     return () => {
       if (hoverCloseTimerRef.current !== null) {
@@ -85,9 +80,6 @@ export function GlobalRail({ user, isAdmin }: GlobalRailProps) {
 
   const active = resolveActiveItem(pathname);
 
-  // Admin fallback: light up Users when /admin/<unknown> falls through,
-  // so the rail always points at a valid admin destination. Encoded with a
-  // literal-string discriminator on `item.href`, not a numeric index.
   const matchedAnyAdmin = ADMIN_NAV_ITEMS.some((i) => matchesRoute(pathname, i.href));
   const fallbackToUsers = !matchedAnyAdmin && matchesRoute(pathname, "/admin");
 
@@ -155,11 +147,6 @@ export function GlobalRail({ user, isAdmin }: GlobalRailProps) {
       {user !== null && (
         <SidebarFooter>
           <SidebarMenu>
-            {/*
-              Footer item active state is computed inline via `matchesRoute`
-              because these links are not part of `resolveActiveItem`'s
-              center-item domain.
-            */}
             {FOOTER_NAV_ITEMS.map((item) => {
               const isItemActive = matchesRoute(pathname, item.href);
               const Icon = item.icon;
@@ -175,14 +162,6 @@ export function GlobalRail({ user, isAdmin }: GlobalRailProps) {
               );
             })}
 
-            {/*
-              Logout is an action, not a nav link, so it renders a <button>
-              (no `asChild`/`Link`) — but as a SidebarMenuButton it stays a
-              pixel-for-pixel peer of the Profile row above (same padding, gap,
-              height, hover background) and collapses to an icon + tooltip with
-              the rest of the rail. Sign-out logic is shared with the drawer's
-              LogoutButton via useLogout().
-            */}
             <SidebarMenuItem>
               <SidebarMenuButton type="button" onClick={logout} tooltip={t("logout")}>
                 <LogOut aria-hidden="true" />

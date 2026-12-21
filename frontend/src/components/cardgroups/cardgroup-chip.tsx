@@ -12,8 +12,6 @@ type CardgroupChipProps = {
 
 export function CardgroupChip({ name, onChangeRequested }: CardgroupChipProps) {
   const t = useTranslations("Cardgroups");
-  // Truthy coalescing (||) intentionally treats "" the same as null — see test
-  // "renders placeholder for empty-string name (treated as no name)".
   const displayName = name || t("pickerTitle");
   const isMuted = !name;
 

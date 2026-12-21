@@ -5,12 +5,6 @@ import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SwipeableRow, type SwipeableRowHandle } from "./swipeable-row";
 
-// ---------------------------------------------------------------------------
-// matchMedia stub — jsdom does not implement it.
-// Default: reduced-motion = false so the swipe layer renders.
-// Individual tests override `matches` to exercise the reduced-motion path.
-// ---------------------------------------------------------------------------
-
 function stubMatchMedia(reducedMotion: boolean) {
   Object.defineProperty(window, "matchMedia", {
     writable: true,
@@ -31,8 +25,7 @@ function stubMatchMedia(reducedMotion: boolean) {
 beforeEach(() => {
   stubMatchMedia(false);
 
-  // jsdom does not compute layout: stub offsetWidth to 300px so threshold
-  // calculations are deterministic.
+  // The test DOM does not compute layout, so stub the width for deterministic swipe thresholds.
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
     configurable: true,
     get() {
@@ -51,14 +44,7 @@ afterEach(() => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Pointer-event helpers
-//
-// @use-gesture/react with `pointer: { capture: false }` attaches:
-//   - onPointerDown on the element
-//   - pointermove / pointerup on window after pointerdown fires
-// ---------------------------------------------------------------------------
-
+// With @use-gesture/react pointer capture disabled, move and up listeners attach to window after pointerdown.
 function getSwipeTarget() {
   return screen.getByTestId("swipeable-row");
 }
@@ -67,10 +53,6 @@ function offsetX() {
   return Number(getSwipeTarget().style.transform.match(/translate3d\(([^,]+)px/)?.[1] ?? 0);
 }
 
-/**
- * Simulate a pointer drag gesture without releasing the pointer.
- * deltaX < 0 = leftward; deltaY non-zero used to test vertical pass-through.
- */
 function dragWithoutRelease(element: Element, deltaX: number, deltaY = 0) {
   const startX = 250;
   const startY = 100;
@@ -114,10 +96,6 @@ function simulateSwipe(element: Element, deltaX: number, deltaY = 0) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("<SwipeableRow>", () => {
   it("renders children inside the swipeable layer", () => {
     render(
@@ -137,7 +115,6 @@ describe("<SwipeableRow>", () => {
       </SwipeableRow>,
     );
 
-    // Swipe past the commit threshold so onDelete fires.
     await act(async () => {
       simulateSwipe(getSwipeTarget(), -130);
     });
@@ -155,7 +132,6 @@ describe("<SwipeableRow>", () => {
       </SwipeableRow>,
     );
 
-    // Swipe below the commit threshold so the row snaps back without firing onDelete.
     const { endX, endY } = dragWithoutRelease(getSwipeTarget(), -100);
     await waitFor(() => {
       expect(offsetX()).toBeLessThan(0);
@@ -179,7 +155,6 @@ describe("<SwipeableRow>", () => {
       </SwipeableRow>,
     );
 
-    // deltaX = -50px, deltaY = -200px — predominantly vertical.
     await act(async () => {
       simulateSwipe(getSwipeTarget(), -50, -200);
     });
@@ -240,11 +215,9 @@ describe("<SwipeableRow>", () => {
       </SwipeableRow>,
     );
 
-    // The reveal layer must carry bg-destructive.
     const revealLayer = container.querySelector(".bg-destructive");
     expect(revealLayer).toBeInTheDocument();
 
-    // A Trash2 SVG icon must be present inside the reveal layer.
     const trashIcon = revealLayer?.querySelector("svg");
     expect(trashIcon).not.toBeNull();
   });
@@ -272,7 +245,6 @@ describe("<SwipeableRow>", () => {
       </SwipeableRow>,
     );
 
-    // Partially drag the row without reaching the commit threshold.
     const { endX, endY } = dragWithoutRelease(getSwipeTarget(), -100);
     await waitFor(() => {
       expect(offsetX()).toBeLessThan(0);
@@ -280,7 +252,6 @@ describe("<SwipeableRow>", () => {
 
     expect(onDelete).not.toHaveBeenCalled();
 
-    // Call the imperative handle.
     act(() => {
       ref.current?.close();
     });
@@ -294,10 +265,6 @@ describe("<SwipeableRow>", () => {
     fireEvent.pointerUp(window, { pointerId: 1, clientX: endX, clientY: endY, bubbles: true });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Static regression guard
-// ---------------------------------------------------------------------------
 
 describe("SwipeableRow source — static regression guard", () => {
   it("does not reintroduce the half-open reveal state", () => {

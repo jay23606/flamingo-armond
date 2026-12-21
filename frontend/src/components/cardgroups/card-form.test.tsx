@@ -127,7 +127,6 @@ describe("<CardForm>", () => {
     const onDirtyChange = vi.fn();
     renderForm({ onDirtyChange });
 
-    // Mounts clean.
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
 
     await user.type(screen.getByLabelText(/front/i), "Dog");

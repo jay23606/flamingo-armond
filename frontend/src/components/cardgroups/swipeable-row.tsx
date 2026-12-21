@@ -6,54 +6,20 @@ import { Trash2 } from "lucide-react";
 import { forwardRef, useCallback, useImperativeHandle, useRef } from "react";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 
-// ---------------------------------------------------------------------------
-// Public API types
-// ---------------------------------------------------------------------------
-
 export interface SwipeableRowHandle {
-  /** Programmatically snap the row back to resting position. */
   close(): void;
 }
 
 export interface SwipeableRowProps {
-  /** Row content — the card front/back text, checkboxes, etc. */
   children: React.ReactNode;
-  /** Fires when the user commits a delete gesture. */
   onDelete: () => void;
-  /**
-   * When true, swipe gesture is completely disabled so the selection-mode
-   * checkboxes receive touch events without interference.
-   */
+  // Disabling gestures lets selection checkboxes receive touch events without interference.
   disabled?: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// Thresholds
-// ---------------------------------------------------------------------------
-
-/** Fraction of row width at which a released left-swipe commits delete. */
 const COMMIT_THRESHOLD = 0.4;
 
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
-
-/**
- * Unidirectional (left-only) swipe-to-delete row.
- *
- * Behaviour:
- * - Swipe left >= 40% of row width then release → row flies off screen →
- *   `onDelete()` fires.
- * - Swipe left < 40% then release → snaps back; `onDelete()` not called.
- * - Predominantly vertical drag → no-op; browser scroll passes through.
- * - `disabled` → gesture is a no-op; touch events pass through to children.
- * - `prefers-reduced-motion: reduce` → swipe layer not rendered; children are
- *   returned as-is. The parent is responsible for the delete affordance in that
- *   case (e.g. a hover Delete icon that is always-visible on reduced-motion).
- *
- * The component exposes an imperative `close()` handle via `ref` so a parent
- * list can snap back any in-progress row when needed.
- */
+// Callers must provide a delete affordance because reduced motion removes the swipe layer.
 export const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(function SwipeableRow(
   { children, onDelete, disabled = false },
   ref,
@@ -70,10 +36,6 @@ export const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(fu
     </SwipeableRowInner>
   );
 });
-
-// ---------------------------------------------------------------------------
-// Inner animated implementation (only mounted when motion is allowed)
-// ---------------------------------------------------------------------------
 
 const SwipeableRowInner = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
   function SwipeableRowInner({ children, onDelete, disabled }, ref) {
@@ -115,11 +77,10 @@ const SwipeableRowInner = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
         }
 
         // Ignore predominantly vertical movements so the user can still scroll.
-        // Treat as horizontal only when |dx| >= |dy|.
         const isHorizontal = Math.abs(mx) >= Math.abs(my);
         if (!isHorizontal && !last) return;
 
-        const clampedMx = Math.min(mx, 0); // clamp to leftward movement only
+        const clampedMx = Math.min(mx, 0);
 
         const rowWidth = rowRef.current?.offsetWidth ?? 300;
         const fraction = Math.abs(clampedMx) / rowWidth;
@@ -147,7 +108,6 @@ const SwipeableRowInner = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
 
     return (
       <div ref={rowRef} className="relative overflow-hidden" data-testid="swipeable-row-container">
-        {/* Reveal layer — visual feedback only, not interactive */}
         {!disabled && (
           <div
             aria-hidden
@@ -157,7 +117,6 @@ const SwipeableRowInner = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
           </div>
         )}
 
-        {/* Moving row — slides left to reveal the layer behind it */}
         <animated.div
           {...bind()}
           style={{ x, touchAction: "pan-y", position: "relative" }}

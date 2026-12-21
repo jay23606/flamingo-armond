@@ -11,11 +11,7 @@ import { FLAMINGO_EVENT } from "@/lib/events/flamingo-events";
 import { UndoDeleteProvider } from "@/lib/undo-delete";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-// Count every CardRow render by counting its single SwipeableRow child render.
-// The mock is unmemoized, so it re-renders iff its parent CardRow re-renders,
-// making this counter a faithful proxy for CardRow render count. Mocking the
-// gesture row also drops the @react-spring / @use-gesture dependency (canonical
-// gesture coverage lives in swipeable-row.test.tsx).
+// The render counter relies on each CardRow rendering one unmemoized SwipeableRow child.
 let cardRowRenders = 0;
 const closedRows = vi.fn();
 vi.mock("@/components/cardgroups/swipeable-row", async () => {
@@ -61,12 +57,6 @@ function makeEdges(n: number): Edge[] {
   }));
 }
 
-/**
- * Renders the shared list screen with stable connection + mutation identities
- * (as the production hooks provide) so the only thing that changes across a
- * re-render is what the individual test drives (the search input value or the
- * bulk-selection set).
- */
 function Harness({
   edges,
   realMutations,
@@ -147,14 +137,10 @@ describe("<CardListScreen> row memoization", () => {
     const edges = makeEdges(5);
     renderWithIntl(<Harness edges={edges} />);
 
-    // One render per row on mount.
     expect(cardRowRenders).toBe(5);
 
     fireEvent.change(screen.getByTestId("cards-search-input"), { target: { value: "a" } });
 
-    // The screen re-renders because `search.input` changed, but every CardRow is
-    // memoized with referentially-stable props, so no row re-renders. Without the
-    // memo this would be 10 (all five rows reconciled again).
     expect(cardRowRenders).toBe(5);
   });
 
@@ -163,14 +149,9 @@ describe("<CardListScreen> row memoization", () => {
     renderWithIntl(<Harness edges={edges} />);
     expect(cardRowRenders).toBe(5);
 
-    // The first selection flips every row's `disabled` prop (count 0 -> 1), which
-    // disables swipe list-wide, so all five rows legitimately re-render.
     fireEvent.click(screen.getByTestId("card-select-c-0"));
     expect(cardRowRenders).toBe(10);
 
-    // The second selection keeps count > 0 (`disabled` unchanged for every row);
-    // only the newly toggled row's `selected` prop changes, so exactly one row
-    // re-renders. Without the memo this step would re-render all five.
     const before = cardRowRenders;
     fireEvent.click(screen.getByTestId("card-select-c-1"));
     expect(cardRowRenders).toBe(before + 1);
